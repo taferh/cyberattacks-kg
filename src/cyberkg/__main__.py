@@ -86,11 +86,31 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--only", help="comma-separated question IDs")
     m.add_argument("--summary", metavar="DIR", help="write results.md from a filled score sheet")
 
+    g = sub.add_parser("gokgc", help="extract claims from stored articles with GO-KGC (ADR 0043), via a vLLM server")
+    g.add_argument("articles", nargs="+", help="gz JSONL article stores (raw/articles/*.jsonl.gz)")
+    g.add_argument("--endpoint", default="http://localhost:8000/v1", help="OpenAI-compatible server running GO-KGC")
+    g.add_argument("--model", default="FinaPolat/Qwen3-8B-GO-KGC")
+    g.add_argument("--out", required=True, help="N-Triples 1.2 file, e.g. rdf/gokgc-2026-W51.nt")
+    g.add_argument("--report", help="private JSON report with the verified incidents")
+    g.add_argument("--workers", type=int, default=16)
+    g.add_argument("--deadline", type=float, help="Unix time after which no new article is started")
+
     w = sub.add_parser("views", help="export the dashboard's prepared views from the PUBLIC graph")
     w.add_argument("--endpoint", required=True)
     w.add_argument("--out", required=True)
 
     a = ap.parse_args(argv)
+
+    if a.cmd == "gokgc":
+        from . import gokgc
+        from .fetch import read_articles
+        arts = [x for f in a.articles for x in read_articles(f)]
+        tmp = Path(a.out + ".part")
+        with open(tmp, "w", encoding="utf-8") as out:
+            stats = gokgc.run(arts, gokgc.endpoint(a.endpoint, a.model), out, a.report, a.workers, a.deadline)
+        tmp.replace(a.out)
+        print(json.dumps(stats))
+        return 0
 
     if a.cmd == "views":
         from . import views

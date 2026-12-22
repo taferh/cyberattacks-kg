@@ -11,6 +11,7 @@ to `build/run-report.json`.
 | triage | `triage.py` | The model drops obvious non-incidents by title, 40 at a time; when unsure, it keeps the story | 0032 |
 | fetch | `fetch.py` | Fetches the article (2 s between requests to one site), extracts the main text, stores it privately | 0023 |
 | extract | `extract.py` | The model fills a fixed form per incident, every fact with a verbatim quote; the code checks every quote, grades by rule, and keeps only values from the ontology's lists | 0012, 0006 |
+| extract (2nd) | `gokgc.py`, `scripts/gokgc-job.sh` | A separate GPU job: GO-KGC returns typed triples grounded in text spans, from our ontology block; the code maps them, quotes the sentence that holds them, sets the speaker and grade by rule; `rdf/gokgc-<week>.nt` is merged by the next run | 0043 |
 | merge | `merge.py` | Folds organisations, groups and attacks by rule into a rename map; partial matches go to `review/review.jsonl` | 0011 |
 | load | `rdf12.py`, `scripts/qlever.sh` | N-Triples 1.2 → N-Quads, one graph per claim, renames applied → QLever | 0019, 0020 |
 | infer | `infer.py` | Parent roll-ups, proposed campaigns, possible CVEs of an attack (from its group) and leak-site claims later reported to a regulator, as inferred facts with their rule and premises | 0017, 0036 |

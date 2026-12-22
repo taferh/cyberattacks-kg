@@ -174,9 +174,15 @@ class LLM:
     usage: dict = field(default_factory=lambda: {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
 
     formats: list = field(default_factory=lambda: ["json_schema", "json_object", None])
+    # "plain" in formats: the prompt is sent as it is, with no response format and no schema (GO-KGC, ADR 0043);
+    # extra: more request fields, such as a server's chat template switches
+    extra: dict = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def _body(self, system: str, user: str, schema: dict, fmt: str | None) -> dict:
+        if fmt == "plain":
+            return {"model": self.model, "temperature": 0, **self.extra,
+                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
         if fmt is None:  # the provider takes no response format: ask for JSON in the prompt
             user = user + "\n\nAnswer with one JSON object that follows this JSON schema:\n" + json.dumps(schema)
         body: dict[str, Any] = {
