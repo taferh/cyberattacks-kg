@@ -3,7 +3,7 @@
 #
 #   hf jobs run --flavor l4x1 --timeout 3h --secrets HF_TOKEN \
 #     -e CYBERKG_REF=claude/adoring-ramanujan-jbv9yx -e CYBERKG_PRIVATE_DATASET=<user>/cyberattack-graph-private \
-#     -e GOKGC_TAGS=2026-12-12_2026-12-19 \
+#     -e GOKGC_TAGS=202612120000-202612190000 \
 #     docker.io/vllm/vllm-openai:latest \
 #     bash -c 'curl -sSL https://raw.githubusercontent.com/taferh/cyberattacks-kg/$CYBERKG_REF/scripts/gokgc-job.sh | bash'
 #
