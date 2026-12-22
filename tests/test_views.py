@@ -97,3 +97,16 @@ def test_entities_link_the_attacks_to_reference_data(batches):
     v = e["vulns"]["vulnerability/CVE-2023-4966"]
     assert v["cve"] == "CVE-2023-4966" and v["vendor"] and v["kev"]
     assert set(e["groups"]) <= {k for r in rows.values() for k in r["groups"]}  # only groups the attacks use
+
+
+def test_attacks_before_2020_stay_out_of_the_views():
+    """ADR 0002: a news article about an old breach puts its date in the graph, not on the dashboard."""
+    def execute(q):
+        if q != views.ATTACKS:
+            return []
+        return [{"a": views.ns.ID + "attack/old", "date": "2019-07-01"},
+                {"a": views.ns.ID + "attack/new", "date": "2026-12-01"},
+                {"a": views.ns.ID + "attack/undated"}]
+    files = views.build(execute)
+    assert sorted(r["id"] for r in views.decode(files["attacks.json"])) == ["attack/new", "attack/undated"]
+    assert files["meta.json"]["first_date"] == "2026-12-01" and files["meta.json"]["before_2020_left_out"] == 1

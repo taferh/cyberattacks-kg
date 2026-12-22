@@ -33,6 +33,8 @@ from .checks import PREFIXES
 GRADES = ["confirmed", "attributed", "claimed", "speculative", "inferred"]
 P = PREFIXES + "PREFIX schema: <https://schema.org/>\n"
 
+SINCE = "2020-01-01"  # ADR 0002: attacks since 2020; an older one a news article mentions stays in the graph only
+
 ATTACKS = P + """
 SELECT ?a ?date ?listed ?disclosed ?discovered ?v ?vname ?vmention ?sector ?country ?size ?logo
        ?records ?down ?ransom ?paid ?agents ?human ?directed WHERE {
@@ -168,6 +170,9 @@ def build(execute: tools.Execute) -> dict[str, object]:
             "ai_agents": _short(r.get("agents")), "human_role": _short(r.get("human")),
             "directed_by": _short(r.get("directed")),
         }
+    before = [a for a, row in rows.items() if row["date"] and row["date"] < SINCE]
+    for a in before:
+        del rows[a]
     for a, row in rows.items():
         row["victim"] = display_name(names[a]) if row["named"] else None
         row["named"] = row["victim"] is not None
@@ -241,7 +246,7 @@ def build(execute: tools.Execute) -> dict[str, object]:
         "attacks": len(ordered), "named_victims": sum(r["named"] for r in ordered),
         "first_date": min((r["date"] for r in ordered if r["date"]), default=None),
         "last_date": max((r["date"] for r in ordered if r["date"]), default=None),
-        "known": known, "campaigns": len(campaigns), "grades": GRADES, "id_base": ns.ID, "vocab_base": ns.VOCAB,
+        "known": known, "before_2020_left_out": len(before), "campaigns": len(campaigns), "grades": GRADES, "id_base": ns.ID, "vocab_base": ns.VOCAB,
     }
     return {
         "attacks.json": {**encode(ordered), "dict": {k: v for k, v in sorted(labels.items()) if k in used}},
