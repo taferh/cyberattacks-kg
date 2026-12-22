@@ -18,7 +18,7 @@ hf jobs scheduled run "17 2 * * 1" --flavor cpu-upgrade --timeout 6h --name cybe
   --secrets HF_TOKEN --secrets CYBERKG_PUBLIC_SALT -e CYBERKG_REF=main \
   -e CYBERKG_PRIVATE_DATASET=<user>/cyberattack-graph-private -e CYBERKG_PUBLIC_DATASET=<user>/cyberattack-graph \
   -e CYBERKG_SPACE=<user>/cyberattack-graph docker.io/adfreiburg/qlever:latest \
-  bash -c 'curl -sSL https://raw.githubusercontent.com/taferh/cyberattack-dashboard/$CYBERKG_REF/scripts/hf-job.sh | bash'
+  bash -c 'curl -sSL https://raw.githubusercontent.com/taferh/cyberattacks-kg/$CYBERKG_REF/scripts/hf-job.sh | bash'
 ```
 
 `CYBERKG_PUBLIC_SALT` must stay the same on every run; otherwise anonymous victims get new IDs each week.

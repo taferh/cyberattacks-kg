@@ -1,4 +1,4 @@
-# cyberattack-dashboard
+# cyberattacks-kg
 
 A dashboard of reported cyberattacks, built on a knowledge graph (STIX 2.1 plus an extension, stored as
 RDF 1.2) and compared against AI alone and a database alone. The questions it is built to answer are in

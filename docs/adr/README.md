@@ -43,3 +43,4 @@
 | [0039](0039-run-time-budget.md) | A weekly run has a time budget, carries unfinished work over and never loses what it did |
 | [0040](0040-read-each-story-twice-at-most.md) | Read each story twice at most |
 | [0041](0041-extraction-and-triage-roadmap.md) | Extraction and triage: what runs now, and how the January benchmark decides the rest |
+| [0042](0042-repository-moved-identifiers-kept.md) | The project moves to cyberattacks-kg; its identifiers keep their namespace |

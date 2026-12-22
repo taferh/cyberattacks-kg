@@ -1,4 +1,4 @@
-# Context: cyberattack-dashboard
+# Context: cyberattacks-kg
 
 The shared vocabulary for this project. Terms are added as decisions settle.
 When code, the dashboard or the blog post uses one of these words, it means what is written here.

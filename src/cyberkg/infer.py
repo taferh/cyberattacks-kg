@@ -36,8 +36,8 @@ Execute = Callable[[str], list[dict[str, str]]]
 CAMPAIGN_WINDOW_DAYS = 30
 EXTRACTOR = "rules:infer@0.1"
 
-RULES = Source("pipeline-rules", "Rules of the cyberattack-dashboard pipeline", "pipeline-rule",
-               "https://github.com/taferh/cyberattack-dashboard/blob/main/src/cyberkg/infer.py", "code: see repository")
+RULES = Source("pipeline-rules", "Rules of the cyberattacks-kg pipeline", "pipeline-rule",
+               "https://github.com/taferh/cyberattacks-kg/blob/main/src/cyberkg/infer.py", "code: see repository")
 
 ROLLUP = PREFIXES + """SELECT ?a ?parent (SAMPLE(?c1) AS ?victimClaim) (SAMPLE(?c2) AS ?parentClaim) WHERE {
   GRAPH ?c1 { ?a cy:victim ?v }

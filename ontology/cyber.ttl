@@ -8,7 +8,7 @@
 @prefix dct:   <http://purl.org/dc/terms/> .
 @prefix schema: <https://schema.org/> .
 
-# The cyberattack-dashboard ontology: STIX 2.1 objects as OWL classes, plus the project extension
+# The cyberattacks-kg ontology: STIX 2.1 objects as OWL classes, plus the project extension
 # (ADR 0015). Each class that corresponds to a STIX object carries cy:stixType; classes without it
 # are the extension. Terms are defined in CONTEXT.md.
 
@@ -17,7 +17,7 @@
     rdfs:label "Cyberattack dashboard ontology (STIX 2.1 + extension)"@en ;
     dct:description "STIX 2.1 objects used as OWL classes, extended with attack, claim, directing party, AI involvement and attack type. See docs/adr/0015."@en ;
     owl:versionInfo "0.2.0" ;
-    rdfs:seeAlso <https://github.com/taferh/cyberattack-dashboard/blob/main/docs/competency-questions.md> .
+    rdfs:seeAlso <https://github.com/taferh/cyberattacks-kg/blob/main/docs/competency-questions.md> .
 
 cy:stixType a owl:AnnotationProperty ;
     rdfs:label "STIX 2.1 object type"@en ;

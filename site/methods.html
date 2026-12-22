@@ -13,7 +13,7 @@
 <h1>Methods</h1>
 <p class="lede">What the dashboard counts, where it comes from, how strong the evidence is, and what it cannot show.
 The decisions behind each rule are recorded in the project's
-<a href="https://github.com/taferh/cyberattack-dashboard/tree/main/docs/adr">decision records</a>.</p>
+<a href="https://github.com/taferh/cyberattacks-kg/tree/main/docs/adr">decision records</a>.</p>
 
 <h2>What is counted</h2>
 <p>An <strong>attack</strong> is one victim organisation hit in one intrusion, reported publicly since 1 January 2020,
@@ -69,7 +69,7 @@ kept privately and never republished.</p>
     report at most, the nearest in time.</li>
 </ul>
 <p>The questions the graph is built to answer, and the path through the graph for each, are listed in
-<a href="https://github.com/taferh/cyberattack-dashboard/blob/main/docs/competency-questions.md">competency
+<a href="https://github.com/taferh/cyberattacks-kg/blob/main/docs/competency-questions.md">competency
 questions</a>.</p>
 <p>The grade is set by rule from who said it and how, and never raised by the model. The dashboard starts with
 attacks whose victim is at least claimed, and marks the claims; the evidence filter narrows to attributed or confirmed
@@ -125,7 +125,7 @@ where the graph does not win.</p>
 <h2>Data and code</h2>
 <p>The public graph can be queried with <a id="sparql" href="/sparql">SPARQL</a> and downloaded from the public dataset.
 Every claim is a named graph with its source, grade, speaker and quote. The code, ontology and tests are on
-<a href="https://github.com/taferh/cyberattack-dashboard">GitHub</a>. The world map uses Natural Earth's 1:110m
+<a href="https://github.com/taferh/cyberattacks-kg">GitHub</a>. The world map uses Natural Earth's 1:110m
 country borders (public domain), through the world-atlas package, in the Equal Earth projection; borders are shown
 as Natural Earth draws them and imply no position on disputed territory. The explorer's graph is laid out with
 d3-force (ISC licence, © Mike Bostock), kept in the site with its licence.</p>

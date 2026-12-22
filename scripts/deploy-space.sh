@@ -40,7 +40,7 @@ short_description: Cyberattacks since 2020 as a knowledge graph, with evidence
 
 Public views, read-only SPARQL at \`/sparql\` and a graph agent for invited users, over the
 publication-filtered graph in [$DATASET](https://huggingface.co/datasets/$DATASET).
-Code and methods: https://github.com/taferh/cyberattack-dashboard
+Code and methods: https://github.com/taferh/cyberattacks-kg
 MD
 python3 - "$SPACE" "$DATASET" "$STAGE" <<'PY'
 import os, secrets, sys

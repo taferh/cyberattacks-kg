@@ -21,7 +21,7 @@ from urllib.parse import urljoin
 from . import ns
 from .model import IRI, Batch, Literal
 
-USER_AGENT = "cyberattack-dashboard logo fetcher (+https://taferh.github.io/cyberattack-dashboard/)"
+USER_AGENT = "cyberattacks-kg logo fetcher (+https://github.com/taferh/cyberattacks-kg)"
 MAX_BYTES = 500_000
 TYPES = {"image/png": "png", "image/x-icon": "ico", "image/vnd.microsoft.icon": "ico", "image/svg+xml": "svg",
          "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}

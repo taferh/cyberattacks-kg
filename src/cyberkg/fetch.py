@@ -19,7 +19,7 @@ from urllib.parse import urlparse
 
 from .extract import Article
 
-USER_AGENT = "cyberattack-dashboard research crawler (+https://taferh.github.io/cyberattack-dashboard/)"
+USER_AGENT = "cyberattacks-kg research crawler (+https://github.com/taferh/cyberattacks-kg)"
 PER_SITE_DELAY = 2.0
 MAX_BYTES = 3_000_000
 

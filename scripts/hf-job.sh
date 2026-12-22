@@ -6,7 +6,7 @@
 #     -e CYBERKG_REF=claude/adoring-ramanujan-jbv9yx -e RUN_FROM=2026-12-12 -e RUN_TO=2026-12-19 \
 #     -e CYBERKG_PRIVATE_DATASET=<user>/cyberattack-graph-private -e CYBERKG_PUBLIC_DATASET=<user>/cyberattack-graph \
 #     docker.io/adfreiburg/qlever:latest \
-#     bash -c 'curl -sSL https://raw.githubusercontent.com/taferh/cyberattack-dashboard/$CYBERKG_REF/scripts/hf-job.sh | bash'
+#     bash -c 'curl -sSL https://raw.githubusercontent.com/taferh/cyberattacks-kg/$CYBERKG_REF/scripts/hf-job.sh | bash'
 #
 # Weekly, on a schedule (RUN_FROM and RUN_TO default to the last 7 days; CYBERKG_SPACE is restarted after the
 # push so it loads the new public graph):
@@ -15,7 +15,7 @@
 #     --secrets HF_TOKEN --secrets CYBERKG_PUBLIC_SALT -e CYBERKG_REF=main \
 #     -e CYBERKG_PRIVATE_DATASET=<user>/cyberattack-graph-private -e CYBERKG_PUBLIC_DATASET=<user>/cyberattack-graph \
 #     -e CYBERKG_SPACE=<user>/cyberattack-graph docker.io/adfreiburg/qlever:latest \
-#     bash -c 'curl -sSL https://raw.githubusercontent.com/taferh/cyberattack-dashboard/$CYBERKG_REF/scripts/hf-job.sh | bash'
+#     bash -c 'curl -sSL https://raw.githubusercontent.com/taferh/cyberattacks-kg/$CYBERKG_REF/scripts/hf-job.sh | bash'
 #
 # Time (ADR 0039): the job's --timeout is read from HF_JOB_TIMEOUT (elsewhere: CYBERKG_TIMEOUT_MIN, default 360).
 # The pipeline stops fetching and extracting in time to finish before it, and leaves the rest for the next run;
@@ -38,7 +38,7 @@ mkdir -p /tmp/cyberkg && cd /tmp/cyberkg
 if [[ -n "${CYBERKG_SRC:-}" ]]; then
   cp -r "$CYBERKG_SRC"/. .           # a local checkout, for testing this script
 else
-  curl -sSL "https://codeload.github.com/taferh/cyberattack-dashboard/tar.gz/refs/heads/$REF" | tar xz --strip-components=1
+  curl -sSL "https://codeload.github.com/taferh/cyberattacks-kg/tar.gz/refs/heads/$REF" | tar xz --strip-components=1
 fi
 python3 -m venv /tmp/cyberkg-venv
 /tmp/cyberkg-venv/bin/pip install -q --disable-pip-version-check rdflib pyshacl trafilatura huggingface_hub pillow

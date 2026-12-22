@@ -10,6 +10,7 @@ import hashlib
 import re
 import unicodedata
 
+# The identifiers keep the project's first name: every saved and published graph uses them (ADR 0042).
 BASE = "https://taferh.github.io/cyberattack-dashboard/"
 CY = BASE + "ns#"
 VOCAB = BASE + "vocab/"
