@@ -20,6 +20,7 @@ from .rdf12 import TripleTerm, read_ntriples12, to_nquads
 
 ROOT = Path(__file__).resolve().parents[2]
 ONTOLOGY = ROOT / "ontology" / "cyber.ttl"
+LOZE_ALIGNMENT = ROOT / "ontology" / "loze-alignment.ttl"
 SHAPES = ROOT / "shapes" / "cyber-shapes.ttl"
 
 
@@ -43,8 +44,10 @@ def data_graph(lines: Iterable[str]) -> Graph:
 
 
 def ontology_nquads(out) -> int:
-    """Write the ontology and its vocabularies as N-Quads in their own graph, for QLever."""
+    """Write the ontology, its vocabularies and the Loze alignment as N-Quads in their own graph, for QLever."""
     g = Graph().parse(ONTOLOGY)
+    if LOZE_ALIGNMENT.exists():
+        g.parse(LOZE_ALIGNMENT)
     n = 0
     for line in g.serialize(format="nt").splitlines():
         if line.strip():

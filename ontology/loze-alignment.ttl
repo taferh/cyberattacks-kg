@@ -1,0 +1,43 @@
+@prefix cy:   <https://taferh.github.io/cyberattack-dashboard/ns#> .
+@prefix loze: <https://loze-ontology.org/> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dct:  <http://purl.org/dc/terms/> .
+
+# Non-breaking upper-level alignment between cyberattacks-kg (ontology/cyber.ttl) and the Loze
+# ontology (https://loze-ontology.org/, Semantic Partners, CC BY 4.0). See ADR 0045.
+#
+# Epistemic provenance (cy:Claim, cy:InferredFact) stays in RDF 1.2 / per-claim named graphs
+# rather than being rewritten as Loze eventualities.
+
+<https://taferh.github.io/cyberattack-dashboard/loze-alignment>
+    a owl:Ontology ;
+    rdfs:label "Cyberattacks-KG alignment to the Loze upper-level ontology"@en ;
+    dct:description "Maps cyberattacks-kg classes and properties under Loze eventualities, schematic particulars, artefacts and social entities (ADR 0045)."@en ;
+    dct:license <https://creativecommons.org/licenses/by/4.0/> ;
+    rdfs:seeAlso <https://loze-ontology.org/> .
+
+# ---------------------------------------------------------------- happenings (eventualities)
+
+cy:Attack rdfs:subClassOf loze:Eventuality .
+cy:Campaign rdfs:subClassOf loze:Eventuality .
+
+cy:victim rdfs:subPropertyOf loze:hasAffected .
+cy:attackedBy rdfs:subPropertyOf loze:hasAgent .
+cy:usesSoftware rdfs:subPropertyOf loze:hasInstrument .
+cy:partOf rdfs:subPropertyOf loze:isStageOf .
+
+# ---------------------------------------------------------------- repeatable patterns and artefacts
+
+cy:Product rdfs:subClassOf loze:SchematicParticular , loze:Artefact .
+cy:Software rdfs:subClassOf loze:SchematicParticular , loze:InformationArtefact .
+cy:Vulnerability rdfs:subClassOf loze:SchematicParticular .
+cy:Weakness rdfs:subClassOf loze:SchematicParticular .
+cy:Technique rdfs:subClassOf loze:SchematicParticular , loze:Eventuality .
+cy:Mitigation rdfs:subClassOf loze:SchematicParticular , loze:InformationArtefact .
+cy:Source rdfs:subClassOf loze:Text .
+
+# ---------------------------------------------------------------- social entities
+
+cy:Organisation rdfs:subClassOf loze:Organisation .
+cy:AttackerGroup rdfs:subClassOf loze:Group .

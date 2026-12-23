@@ -45,3 +45,5 @@
 | [0041](0041-extraction-and-triage-roadmap.md) | Extraction and triage: what runs now, and how the January benchmark decides the rest |
 | [0042](0042-repository-moved-identifiers-kept.md) | The project moves to cyberattacks-kg; its identifiers keep their namespace |
 | [0043](0043-go-kgc-second-extractor-non-commercial.md) | GO-KGC as a second news extractor; the project is non-commercial |
+| [0044](0044-ai-role-and-ai-incident-sources.md) | Expand AI involvement with an explicit AI role, and connect structured AI-incident sources |
+| [0045](0045-loze-upper-level-alignment.md) | Align cyberattacks-kg to the Loze upper-level ontology without rewriting claims |

@@ -51,3 +51,24 @@ def test_sample_keeps_what_inferred_facts_rest_on(batches):
     assert any(ns.cy("affectsProduct") in ln for ln in sample)
     ok, report = validate(sample)
     assert ok, report
+
+
+def test_loze_alignment_parses_and_maps_defined_cy_terms():
+    import io
+
+    from rdflib import Graph, RDFS, URIRef
+
+    from cyberkg.validate import LOZE_ALIGNMENT, ONTOLOGY, ontology_nquads
+
+    ont = Graph().parse(ONTOLOGY)
+    al = Graph().parse(LOZE_ALIGNMENT)
+    assert len(al) >= 15
+    ont_subjects = set(ont.subjects())
+    aligned = [s for s in set(al.subjects(RDFS.subClassOf)) | set(al.subjects(RDFS.subPropertyOf)) if str(s).startswith(ns.CY)]
+    assert aligned and all(s in ont_subjects for s in aligned)
+    assert (URIRef(ns.cy("Attack")), RDFS.subClassOf, URIRef("https://loze-ontology.org/Eventuality")) in al
+    assert (URIRef(ns.cy("Product")), RDFS.subClassOf, URIRef("https://loze-ontology.org/SchematicParticular")) in al
+
+    buf = io.StringIO()
+    ontology_nquads(buf)
+    assert "https://loze-ontology.org/Eventuality" in buf.getvalue()
