@@ -19,7 +19,7 @@ set -euo pipefail
 REF=${CYBERKG_REF:-main}
 MODEL=${GOKGC_MODEL:-FinaPolat/Qwen3-8B-GO-KGC}
 TIMEOUT_MIN=${CYBERKG_TIMEOUT_MIN:-$(( ${HF_JOB_TIMEOUT:-10800} / 60 ))}
-DEADLINE=$(( $(date +%s) + (TIMEOUT_MIN - 15) * 60 ))
+DEADLINE=$(( $(date +%s) + (TIMEOUT_MIN - 20) * 60 ))
 WORK=/tmp/gokgc-work
 mkdir -p /tmp/cyberkg "$WORK" && cd /tmp/cyberkg
 if [[ -n "${CYBERKG_SRC:-}" ]]; then cp -r "$CYBERKG_SRC"/. .
@@ -53,7 +53,7 @@ status=0
 for tag in $TAGS; do
   $PY -c "from huggingface_hub import hf_hub_download as d; print(d('$CYBERKG_PRIVATE_DATASET', 'raw/articles/$tag.jsonl.gz', repo_type='dataset', local_dir='$WORK'))"
   mkdir -p "$WORK/rdf" "$WORK/review"
-  if $PY -m cyberkg gokgc "$WORK/raw/articles/$tag.jsonl.gz" --model "$MODEL" --workers 32 --deadline "$DEADLINE" \
+  if $PY -m cyberkg gokgc "$WORK/raw/articles/$tag.jsonl.gz" --model "$MODEL" --workers 16 --deadline "$DEADLINE" \
        --out "$WORK/rdf/gokgc-$tag.nt" --report "$WORK/review/gokgc-$tag.json"; then
     $PY - <<PYEOF
 from huggingface_hub import HfApi

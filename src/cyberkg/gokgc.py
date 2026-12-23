@@ -407,14 +407,21 @@ def _country(name: str) -> str | None:
 
 # ---------------------------------------------------------------- one article
 
-def extract(article: Article, llm: Callable[[str, str, dict], dict], max_windows: int = 4) -> tuple[Batch, Report]:
+def extract(article: Article, llm: Callable[[str, str, dict], dict], max_windows: int = 4,
+            deadline: float | None = None) -> tuple[Batch, Report]:
     """Run GO-KGC on each window of the article, then check and map its triples."""
+    import time
+
     from .extract import looks_relevant
     if not looks_relevant(article.title, article.text):
         return Batch(), Report(article.url, skipped="not about a cyberattack")
     answers = []
     for w in windows(article, limit=max_windows):
+        if deadline and time.time() > deadline:
+            break
         answers.append((w, llm(SYSTEM, user_prompt(w), {})))
+    if not answers:
+        return Batch(), Report(article.url, skipped="out of time")
     return to_claims(article, answers, getattr(llm, "model", MODEL), prompt_id())
 
 
@@ -423,10 +430,11 @@ def endpoint(base_url: str, model: str = MODEL) -> Any:
     off, greedy decoding."""
     from .extract import LLM
     return LLM(model=model, base_url=base_url, api_key="local", reasoning_effort=None, formats=["plain"],
-               extra={"chat_template_kwargs": {"enable_thinking": False}, "max_tokens": 6000}, timeout=600)
+               extra={"chat_template_kwargs": {"enable_thinking": False}, "max_tokens": 6000}, timeout=180)
 
 
-def run(articles, llm: Callable, out, report_path=None, workers: int = 16, deadline: float | None = None) -> dict:
+def run(articles, llm: Callable, out, report_path=None, workers: int = 16, deadline: float | None = None,
+        log: Callable[[str], None] = print) -> dict:
     """GO-KGC over many articles, `workers` at a time (a vLLM server batches them), into one N-Triples 1.2 file.
     The verified incidents go to `report_path` (private, like the other extractor's, ADR 0041)."""
     import time
@@ -434,6 +442,8 @@ def run(articles, llm: Callable, out, report_path=None, workers: int = 16, deadl
 
     from .rdf12 import write_ntriples12
 
+    articles = list(articles)
+    t0 = time.time()
     stats = {"articles": 0, "skipped": 0, "errors": 0, "incidents": 0, "facts": 0, "kept": 0, "failed_quotes": 0,
              "out_of_time": 0}
     verified = []
@@ -442,17 +452,23 @@ def run(articles, llm: Callable, out, report_path=None, workers: int = 16, deadl
         if deadline and time.time() > deadline:
             return a, None, "out of time"
         try:
-            return a, extract(a, llm), None
+            return a, extract(a, llm, deadline=deadline), None
         except Exception as e:  # one bad answer must not stop the run
             return a, None, str(e)[:200]
 
     with ThreadPoolExecutor(workers) as pool:
         for a, res, err in pool.map(one, articles):
             stats["articles"] += 1
+            if stats["articles"] % 50 == 0 or stats["articles"] == len(articles):
+                rate = stats["articles"] / max(time.time() - t0, 1e-6)
+                log(f"[gokgc] {stats['articles']}/{len(articles)} ({rate * 60:.1f}/min, kept={stats['kept']}, err={stats['errors']})")
             if err:
                 stats["out_of_time" if err == "out of time" else "errors"] += 1
                 continue
             batch, rep = res
+            if rep.skipped == "out of time":
+                stats["out_of_time"] += 1
+                continue
             if rep.skipped:
                 stats["skipped"] += 1
                 continue

@@ -57,7 +57,7 @@ class GraphView {
     const n = this._add(kind, key, this.W / 2, this.H / 2);
     this.expand(n.id, false);
     this.select(n.id);
-    this._kick(1);
+    this._kick(1, true);
   }
 
   // show the neighbours of a node: up to PER_LINK per kind of link, the rest folded into a "+N more" node
@@ -76,9 +76,10 @@ class GraphView {
       const angle = others.length ? away - fan / 2 + fan * (bi + 0.5) / blocks.length : (2 * Math.PI * bi) / Math.max(1, blocks.length);
       const items = b.items.filter(([k]) => k);
       const show = items.slice(0, per), rest = items.slice(per);
-      const step = Math.min(0.18, fan / blocks.length / (show.length + 1));
-      show.forEach(([k, grade, w], j) => this._neighbour(n, b.kind, k, KG.verb(b.title), grade, w, angle + (j - (show.length - 1) / 2) * step));
-      if (rest.length) this._more(n, b, rest, angle);
+      const slots = show.length + (rest.length ? 1 : 0);
+      const step = others.length ? Math.min(0.22, fan / blocks.length / (slots + 1)) : (2 * Math.PI) / Math.max(1, slots);
+      show.forEach(([k, grade, w], j) => this._neighbour(n, b.kind, k, KG.verb(b.title), grade, w, angle + (j - (slots - 1) / 2) * step));
+      if (rest.length) this._more(n, b, rest, angle + (show.length - (slots - 1) / 2) * step);
     });
     this._render(); this._kick(0.8);
   }
@@ -275,9 +276,9 @@ class GraphView {
     if (this.sim) return this.sim;
     this.sim = d3.forceSimulation([])
       .force("link", d3.forceLink([]).id((n) => n.id)
-        .distance((l) => this.mode === "paths" ? 150 : l.l.more ? 110 : 150).strength((l) => l.l.more ? 0.5 : 0.35))
-      .force("charge", d3.forceManyBody().strength((n) => n.kind === "more" ? -180 : -460).distanceMax(700))
-      .force("collide", d3.forceCollide((n) => (n.kind === "more" ? 18 : n.r) + 24).iterations(2))
+        .distance((l) => this.mode === "paths" ? 150 : l.l.more ? 140 : 155).strength((l) => l.l.more ? 0.45 : 0.35))
+      .force("charge", d3.forceManyBody().strength((n) => n.kind === "more" ? -320 : -460).distanceMax(700))
+      .force("collide", d3.forceCollide((n) => (n.kind === "more" ? 36 : n.r) + 26).iterations(3))
       .force("x", d3.forceX(() => this.W / 2).strength(0.025))
       .force("y", d3.forceY(() => this.H / 2).strength(0.045))
       .alphaDecay(0.03)
@@ -286,7 +287,7 @@ class GraphView {
       .stop();
     return this.sim;
   }
-  _kick(a) {
+  _kick(a, settle = false) {
     const sim = this._sim();
     const nodes = [...this.nodes.values()];
     for (const n of nodes) {
@@ -302,7 +303,15 @@ class GraphView {
       sim.stop();
       while (sim.alpha() > sim.alphaMin()) sim.tick();
       this._draw(); this.fit(); this.refit = false;
-    } else sim.restart();
+    } else {
+      if (settle) {
+        sim.stop();
+        for (let i = 0; i < 60 && sim.alpha() > sim.alphaMin(); i++) sim.tick();
+        this._draw();
+        if (this.refit) { this.fit(); this.refit = false; }
+      }
+      sim.restart();
+    }
   }
 
   // ------------------------------------------------------------ interaction
