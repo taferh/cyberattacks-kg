@@ -72,3 +72,11 @@ RANSOMWARE_LIVE_PRESS = Source(
     "ransomware-live-press", "ransomware.live: attacks reported in the press (free API)", "news",
     "https://www.ransomware.live/", "to check (see docs/sources.md)",
 )
+ORCA_AI_ARCHIVE = Source(
+    "orca-ai-incident-archive", "Orca AI Incident Archive", "incident-dataset",
+    "https://github.com/Continuum-AI-Corp/Orca-AI-Incident-Archive", "CC BY 4.0 (see docs/sources.md)",
+)
+AI_AGENT_INCIDENTS = Source(
+    "ai-agent-incidents", "AI Agent Incidents dataset (basitalisandhu/ai-agent-incidents)", "incident-dataset",
+    "https://github.com/basitalisandhu/ai-agent-incidents", "CC BY 4.0 (see docs/sources.md)",
+)

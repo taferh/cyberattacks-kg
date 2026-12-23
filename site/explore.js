@@ -36,6 +36,8 @@ const DIMS = {
   type: { label: "Attack type", plural: "attack types", of: (r) => r.types },
   campaign: { label: "Campaign (proposed)", plural: "campaigns", of: (r) => r.campaigns },
   entry: { label: "Entry point", plural: "entry points", of: (r) => r.entry },
+  ai_role: { label: "AI role", plural: "AI roles", one: "AI role", of: (r) => r.ai_roles || [],
+    note: "How AI, an LLM or an ML system was involved: weapon, unsanctioned agent, target or attack surface (ADR 0044)." },
   ai: { label: "AI agents", plural: "AI agent counts", one: "AI agent count", of: (r) => (r.ai_agents ? [r.ai_agents] : []) },
   year: { label: "Year", plural: "years", of: (r) => (r.date ? [r.date.slice(0, 4)] : []), name: (k) => k, order: "key" },
   month: { label: "Month", plural: "months", of: (r) => (r.date ? [r.date.slice(0, 7)] : []), name: (k) => k, order: "key" },
@@ -68,7 +70,7 @@ const NODES = [
   { id: "vendor", x: 985, y: 460, dims: ["vendor"], fam: "exposure", g: "Ve", about: "The vendor of the vulnerable product (CISA KEV)." },
   { id: "type", x: 300, y: 75, dims: ["type"], fam: "behaviour", g: "Ty", about: "What kind of attack: ransomware, data theft, DDoS…" },
   { id: "campaign", x: 460, y: 75, dims: ["campaign"], fam: "threat", g: "C", about: "Attacks the pipeline proposes as one campaign: inferred, never reported as fact." },
-  { id: "ai", x: 620, y: 75, dims: ["ai"], fam: "behaviour", g: "AI", about: "Whether AI agents took part, and how many." },
+  { id: "ai", x: 620, y: 75, dims: ["ai_role", "ai"], fam: "behaviour", g: "AI", about: "How AI, an LLM or agents were involved: weapon, unsanctioned agent, target or attack surface, and agent count." },
   { id: "entry", x: 780, y: 75, dims: ["entry"], fam: "behaviour", g: "En", about: "How the attackers got in, when it is not a specific CVE." },
   { id: "date", x: 290, y: 505, dims: ["year", "month"], fam: "record", g: "D", about: "When: the attack date, else the leak-site listing, disclosure or discovery date." },
   { id: "grade", x: 680, y: 520, dims: ["grade"], fam: "record", g: "Ev", about: "How strong the evidence for the victim is: confirmed, attributed, claimed, speculative." },
@@ -192,15 +194,18 @@ function narrow(dim, key) {
   S.shown = 50;
   update();
 }
-function selection() {
+function topSelection() {
   const gmax = S.grade ? GRADES.indexOf(S.grade) : 9;
   return D.rows.filter((r) => {
     const y = r.date ? +r.date.slice(0, 4) : null;
     if (y != null && (y < S.from || y > S.to)) return false;
     if (S.region && REGION[r.country] !== S.region) return false;
     if (S.grade && !(r.victim_grade && GRADES.indexOf(r.victim_grade) <= gmax)) return false;
-    return S.narrow.every((n) => DIMS[n.dim].of(r).includes(n.key));
+    return true;
   });
+}
+function selection() {
+  return topSelection().filter((r) => S.narrow.every((n) => DIMS[n.dim].of(r).includes(n.key)));
 }
 function saveUrl() {
   const q = new URLSearchParams({ row: S.row });
@@ -587,6 +592,22 @@ function drawGraph() {
   if (first) { PATH.from = { kind: "sector", key: first[0] }; start.input.value = KG.name("sector", first[0]); GVIEW.focus("sector", first[0]); }
 }
 
+function syncGraph() {
+  KG.build(D.ent, topSelection());
+  if (!GVIEW) return;
+  if (GVIEW.mode === "paths" && PATH.from && PATH.to) { connect(); return; }
+  if (PATH.from) { GVIEW.focus(PATH.from.kind, PATH.from.key); return; }
+  const sectors = KG.all("sector"), first = sectors.find(([k]) => k === "sector/healthcare") || sectors[0];
+  if (first) {
+    PATH.from = { kind: "sector", key: first[0] };
+    if (PATH.inputs) PATH.inputs.start.value = KG.name("sector", first[0]);
+    GVIEW.focus("sector", first[0]);
+  } else {
+    GVIEW.clear();
+    graphPanel(null, null, null);
+  }
+}
+
 function connect() {
   if (!PATH.from || !PATH.to) return;
   const paths = KG.paths(PATH.from, PATH.to, 3);
@@ -647,7 +668,7 @@ function drawList() {
 
 // ------------------------------------------------------------------ the query behind the view
 
-const VOCAB_SCHEMES = /^(sector|size-band|attack-type|entry-point|agent-count|human-role|directing-party|swarm-sign|source-kind|evidence-grade)\//;
+const VOCAB_SCHEMES = /^(sector|size-band|attack-type|entry-point|ai-role|agent-count|human-role|directing-party|swarm-sign|source-kind|evidence-grade)\//;
 // an IRI as prefix:name where that is valid SPARQL (group:qilin, sector:healthcare), else in full
 const PREFIXES = new Map();
 function iri(k) {
@@ -675,7 +696,7 @@ const PATTERN = {
   possible: (X, v) => `GRAPH ?x${v} { ?a cy:exploits ${X} } ?x${v} cy:evidenceGrade ${iri("evidence-grade/inferred")} .`,
   category: (X) => `?a cy:exploits/cy:affectsProduct/cy:productCategory ${X} .`,
   vendor: (X) => `?a cy:exploits/cy:affectsProduct/cy:vendor ${X} .`, type: (X) => `?a cy:attackType ${X} .`,
-  campaign: (X) => `?a cy:partOf ${X} .`, entry: (X) => `?a cy:entryPoint ${X} .`, ai: (X) => `?a cy:aiAgentCount ${X} .`,
+  campaign: (X) => `?a cy:partOf ${X} .`, entry: (X) => `?a cy:entryPoint ${X} .`, ai_role: (X) => `?a cy:aiRole ${X} .`, ai: (X) => `?a cy:aiAgentCount ${X} .`,
   year: (X, v) => `${DATE(v)}\n  BIND (STR(YEAR(?d${v})) AS ${X})`, month: (X, v) => `${DATE(v)}\n  BIND (SUBSTR(STR(?d${v}), 1, 7) AS ${X})`,
   grade: (X, v) => `GRAPH ?g${v} { ?a cy:victim ?gv${v} } ?g${v} cy:evidenceGrade ${X} .`,
   source: (X, v) => `GRAPH ?s${v} { ?a ?sp${v} ?so${v} } ?s${v} cy:source/cy:sourceKind ${X} .`,
@@ -747,12 +768,12 @@ function setupFilters() {
   const show = () => { $("f-from").value = S.from; $("f-to").value = S.to; $("f-region").value = S.region; $("f-grade").value = S.grade; };
   show();
   $("filters").addEventListener("change", () => {
-    S.from = +$("f-from").value; S.to = +$("f-to").value; S.region = $("f-region").value; S.grade = $("f-grade").value; S.shown = 50; update();
+    S.from = +$("f-from").value; S.to = +$("f-to").value; S.region = $("f-region").value; S.grade = $("f-grade").value; S.shown = 50; syncGraph(); update();
   });
   $("filters").addEventListener("reset", (e) => {
     e.preventDefault();
     Object.assign(S, { row: "group", cols: ["sector", "country"], narrow: [], from: D.lo, to: D.hi, grade: DEFAULT_GRADE, region: "", layout: "table", sort: "attacks", desc: true, shown: 50, search: "" });
-    show(); update();
+    show(); syncGraph(); update();
   });
   $("filters").addEventListener("submit", (e) => e.preventDefault());
 }
@@ -765,7 +786,7 @@ async function main() {
     D = { rows: decodeRows(attacks), dict: attacks.dict, meta, ent: ent || {} };
     D.victims = new Map();  // name → its logo and best evidence grade, for the victim rows
     for (const r of D.rows) {
-      for (const f of ["source_kinds", "vulns", "vulns_inferred", "later_reported", "groups", "techniques", "types", "campaigns", "entry"]) if (!r[f]) r[f] = [];
+      for (const f of ["source_kinds", "vulns", "vulns_inferred", "later_reported", "groups", "techniques", "types", "campaigns", "entry", "ai_roles"]) if (!r[f]) r[f] = [];
       if (!r.named) continue;
       const v = D.victims.get(r.victim) || D.victims.set(r.victim, { logo: null, grade: null }).get(r.victim);
       v.logo = v.logo || r.logo;
@@ -776,12 +797,12 @@ async function main() {
     document.body.classList.remove("loading");
     return;
   }
-  D.ent = KG.build(D.ent, D.rows).ent;
   const m = D.meta;
   if (CFG.notice) $("meta").before(el("p", { class: "notice", text: CFG.notice }));
   $("meta").textContent = `${fmt.format(m.attacks)} attacks from ${m.first_date || "?"} to ${m.last_date || "?"}. Updated ${m.generated.slice(0, 10)}.`;
   if (CFG.sparql) $("sparql-link").href = CFG.sparql; else $("sparql-link").remove();
   setupFilters();
+  D.ent = KG.build(D.ent, topSelection()).ent;
   drawGraph();
   drawClaims();
   update();
@@ -795,7 +816,7 @@ async function main() {
   addEventListener("hashchange", fromHash);
   $("detail-close").addEventListener("click", closeDetail);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!$("pop").hidden) closePop(); else if (!$("detail").hidden) closeDetail(); } });
-  document.addEventListener("click", (e) => { if (!$("pop").hidden && !$("pop").contains(e.target) && !e.target.closest(".node")) closePop(); });
+  document.addEventListener("click", (e) => { if (!$("pop").hidden && !$("pop").contains(e.target) && !e.target.closest(".mm-node")) closePop(); });
   document.body.classList.remove("loading");
 }
 main();

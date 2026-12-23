@@ -70,8 +70,10 @@ def grade(suggested: str | None, speaker: str | None, source_kind: str, quote: s
 # ---------------------------------------------------------------- AI involvement and directing party
 
 AI_CONFIRMING_SPEAKERS = {"ai-provider", "victim", "investigator", "government", "regulator"}
-_AI_TERMS = re.compile(r"\b(ai|a\.i\.|artificial intelligence|llm|language model|agent(?:s|ic)?|autonomous|"
-                       r"claude|gpt|gemini|copilot|künstliche intelligenz|ki-agent\w*|intelligence artificielle|"
+_AI_TERMS = re.compile(r"\b(ai|a\.i\.|artificial intelligence|llm|llms|llmjacking|language model|machine learning|"
+                       r"generative ai|genai|agent(?:s|ic)?|autonomous|prompt injection|model context protocol|mcp|"
+                       r"chatbot|deepfake|voice[- ]clon\w*|claude|gpt|chatgpt|gemini|copilot|openai|anthropic|"
+                       r"deepseek|langchain|künstliche intelligenz|ki-agent\w*|intelligence artificielle|"
                        r"inteligencia artificial|intelligenza artificiale)\b", re.I)
 
 

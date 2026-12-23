@@ -46,7 +46,7 @@ Status: **answered** (the dashboard or Explore shows the answer), **partly** (so
 
 | # | Question | Path | Sources | Status |
 |---|---|---|---|---|
-| CQ14 | Which attacks used AI agents, and which targeted AI infrastructure (model hubs, ML clusters)? | Attack `aiAgentCount`, `humanRole`; victim `sector` ai-research; Campaign → `exploits` (ShadowRay → CVE-2023-48022) | news, ATT&CK campaigns | partly |
+| CQ14 | Which attacks involved AI, LLMs or agents — as weapon, unsanctioned agent, target or attack surface? | Attack `aiRole`, `aiAgentCount`, `humanRole`, `usedTechnique` (ATT&CK / ATLAS); victim `sector` ai-research; Campaign → `exploits` (ShadowRay → CVE-2023-48022) | Orca AI Incident Archive, AI Agent Incidents, news, ATT&CK campaigns | answered |
 
 ## How a CVE is linked to an attack
 

@@ -20,4 +20,6 @@ One row per source used (ADR 0023). Fill in the licence and terms before the sou
 | GDELT | Finding news articles | _to check_ | |
 | News articles | Claims, quotes, named victims | Stored privately; short quotes only | |
 | FinaPolat/Qwen3-8B-GO-KGC, a model (ADR 0043) | Second news extractor: grounded, typed triples | CC BY-NC-SA 4.0 (model and training data); credit given on methods.html and in the dataset card; the public dataset is CC BY-NC-SA 4.0 | 2026-12-22 |
+| Orca AI Incident Archive (`Continuum-AI-Corp/Orca-AI-Incident-Archive`; ADR 0044) | Real-world AI, LLM and agent security incidents, roles, confidence and primary source links | CC BY 4.0 (attribution to Orca AI Incident Archive contributors) | 2026-12-23 |
+| AI Agent Incidents (`basitalisandhu/ai-agent-incidents`; ADR 0044) | AI agent and LLM security incidents coded by role (weapon, target, surface), CVEs and MITRE ATLAS mappings | Data CC BY 4.0, code MIT | 2026-12-23 |
 | Government / CERT advisories, AI-provider and vendor reports | Primary evidence | _to check per publisher_ | |

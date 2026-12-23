@@ -142,7 +142,7 @@ const KG = {
     if (kind === "group" && e.groups[k]) {
       const g = e.groups[k];
       return [["Also known as", (g.aliases || []).slice(0, 12).join(", ") + ((g.aliases || []).length > 12 ? "…" : "")],
-        ["Suspected state sponsor", g.state ? country(g.state) : null], ["Attacks in the data, any evidence", fmt.format((i.groupAttacks.get(k) || []).length)]];
+        ["Suspected state sponsor", g.state ? country(g.state) : null], ["Attacks in the current selection", fmt.format((i.groupAttacks.get(k) || []).length)]];
     }
     if (kind === "technique" && e.techniques[k]) return [["Tactics", (e.techniques[k].tactics || []).join(", ")]];
     if (kind === "software" && e.software[k]) { const s = e.software[k]; return [["Kind", s.kind], ["Used for", (s.categories || []).join(", ")], ["ATT&CK ID", s.id]]; }

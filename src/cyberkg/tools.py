@@ -268,10 +268,12 @@ SELECT ?campaign (SAMPLE(?label) AS ?name) (COUNT(DISTINCT ?a) AS ?attacks) WHER
   ?campaign a cy:Campaign . ?a cy:partOf ?campaign . OPTIONAL {{ ?campaign rdfs:label ?label }}
 }} GROUP BY ?campaign ORDER BY DESC(?attacks) LIMIT {int(limit)}""",
     "ai_involvement": lambda from_year=None, to_year=None: f"""
-SELECT ?agents ?human_role (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
-  ?a cy:aiAgentCount ?agents ; cy:attackDate ?date . OPTIONAL {{ ?a cy:humanRole ?human_role }}
+SELECT ?ai_role ?agents ?human_role (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
+  ?a a cy:Attack ; cy:attackDate ?date .
+  {{ ?a cy:aiRole ?ai_role }} UNION {{ ?a cy:aiAgentCount ?agents }}
+  OPTIONAL {{ ?a cy:aiRole ?ai_role }} OPTIONAL {{ ?a cy:aiAgentCount ?agents }} OPTIONAL {{ ?a cy:humanRole ?human_role }}
   {_years(from_year, to_year)}
-}} GROUP BY ?agents ?human_role ORDER BY DESC(?attacks)""",
+}} GROUP BY ?ai_role ?agents ?human_role ORDER BY DESC(?attacks)""",
     "group_known_techniques": lambda group, limit=50: f"""
 SELECT ?technique (SAMPLE(?id) AS ?mitre_id) (SAMPLE(?label) AS ?name) WHERE {{
   <{group}> cy:usesTechnique ?technique . OPTIONAL {{ ?technique cy:mitreId ?id }} OPTIONAL {{ ?technique rdfs:label ?label }}

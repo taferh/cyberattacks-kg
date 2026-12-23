@@ -101,7 +101,7 @@ SELECT ?focus ?detail WHERE {
   { ?focus cy:country ?detail FILTER (!REGEX(STR(?detail), "^[A-Z]{2}$")) }
   UNION { ?focus cy:domain ?detail FILTER (!REGEX(STR(?detail), "^[a-z0-9-]+(\\\\.[a-z0-9-]+)+$")) }
   UNION { ?focus a cy:AttackerGroup ; cy:mitreId ?detail FILTER (!REGEX(STR(?detail), "^G[0-9]{4}$")) }
-  UNION { ?focus a cy:Technique ; cy:mitreId ?detail FILTER (!REGEX(STR(?detail), "^T[0-9]{4}(\\\\.[0-9]{3})?$")) }
+  UNION { ?focus a cy:Technique ; cy:mitreId ?detail FILTER (!REGEX(STR(?detail), "^(T[0-9]{4}(\\\\.[0-9]{3})?|AML\\\\.T[0-9]{4}(\\\\.[0-9]{3})?)$")) }
   UNION { ?focus cy:cveId ?detail FILTER (!REGEX(STR(?detail), "^CVE-[0-9]{4}-[0-9]{4,}$")) }
 }"""),
     _vocab_check("attack-type", "attackType", "attack-type"),
@@ -109,6 +109,7 @@ SELECT ?focus ?detail WHERE {
     _vocab_check("speaker", "speaker", "speaker"),
     _vocab_check("source-kind", "sourceKind", "source-kind"),
     _vocab_check("entry-point", "entryPoint", "entry-point"),
+    _vocab_check("ai-role", "aiRole", "ai-role"),
 ]
 
 

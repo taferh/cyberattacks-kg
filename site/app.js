@@ -173,7 +173,7 @@ function renderAll() {
   const named = R.filter((r) => r.named).length;
   const groups = new Set(R.flatMap((r) => r.groups)).size;
   const strong = R.filter((r) => r.victim_grade === "confirmed" || r.victim_grade === "attributed").length;
-  const ai = R.filter((r) => r.ai_agents).length;
+  const ai = R.filter((r) => r.ai_roles.length || r.ai_agents || r.swarm.length).length;
   const cveLinked = R.filter((r) => r.vulns.length || (r.vulns_inferred || []).length).length;
   const head = headline(R);
   $("kpis").replaceChildren(
@@ -272,11 +272,11 @@ function renderAll() {
     `Both dates are known for ${pct([...delays.values()].reduce((a, v) => a + v.length, 0), n)} of attacks.`);
 
   // Q7
-  const aiRows = R.filter((r) => r.ai_agents || r.swarm.length).slice(0, 100);
-  card("c-ai", "Attacks with AI agents", "Where a source reports AI agents: how many, the human role, who directed them, and how strong the evidence is.",
-    (b) => aiRows.length ? b.append(tableView({ head: ["Date", "Victim", "Agents", "Human role", "Directed by", "Evidence"],
-      rows: aiRows.map((r) => [r.date, victimLabel(r), name(r.ai_agents), name(r.human_role), name(r.directed_by), r.ai_grade]) })) : empty(b, "No attack with AI involvement in this selection."),
-    null, "The cases found so far are checked against their original reports one by one; see the methods page.");
+  const aiRows = R.filter((r) => r.ai_roles.length || r.ai_agents || r.swarm.length).slice(0, 100);
+  card("c-ai", "Attacks involving AI, LLMs or agents", "How AI was involved (weapon, unsanctioned agent, target or attack surface), agent count, human role, directing party and evidence strength (ADR 0044).",
+    (b) => aiRows.length ? b.append(tableView({ head: ["Date", "Victim", "AI role", "Agents", "Human role", "Directed by", "Evidence"],
+      rows: aiRows.map((r) => [r.date, victimLabel(r), r.ai_roles.map(name).join(", ") || "–", r.ai_agents ? name(r.ai_agents) : "–", r.human_role ? name(r.human_role) : "–", r.directed_by ? name(r.directed_by) : "–", r.ai_grade]) })) : empty(b, "No attack with AI involvement in this selection."),
+    null, "AI roles keep attacker-side tools, unsanctioned agent escapes, attacks targeting AI systems and AI attack-surface compromises apart; secondary dataset records stay graded attributed until checked against primary reports.");
 
   explorer();
 }
@@ -702,7 +702,7 @@ async function main() {
       get("entities.json").catch(() => null)]);
     WORLD = await fetch("world.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
     DATA = { rows: decodeRows(attacks), dict: attacks.dict, campaigns, meta };
-    for (const r of DATA.rows) for (const c of ["vulns_inferred", "later_reported", "source_kinds"]) r[c] = r[c] || [];
+    for (const r of DATA.rows) for (const c of ["vulns_inferred", "later_reported", "source_kinds", "ai_roles"]) r[c] = r[c] || [];
     KG.build(ent, DATA.rows);
   } catch (e) {
     $("meta").textContent = "The data could not be loaded: " + e.message;

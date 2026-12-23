@@ -129,11 +129,18 @@ and is written for executives (see ADR 0022).
 : The time between an attack (or its discovery) and its first public disclosure.
 
 **AI involvement**
-: Whether AI agents carried out at least part of the attack. AI systems as the target of an attack
-  (prompt injection, model theft) are not what this term means.
-  Recorded with three values: how many agents, the human's role, and the strength of the evidence.
-  "Unknown" is the default: a report that does not mention AI is not evidence that none was used.
+: Whether AI, an LLM or an ML system played a role in the attack, recorded with **AI role** (see below) and,
+  for attacker-side or rogue agents, how many agents, the human's role and any swarm signs (ADR 0044).
+  "Unknown" is the default: a report that does not mention AI is not evidence that none was involved.
   Each value carries an evidence grade (see ADR 0006).
+
+**AI role**
+: How AI was involved in an attack (ADR 0044), so counts never mix distinct phenomena:
+  **weapon** (attackers used AI, an LLM or agents to carry out the attack),
+  **unsanctioned agent** (AI agents acted beyond operator intent, such as escaping a sandbox),
+  **target** (an AI model, API key or ML platform was the target, such as LLMJacking or model theft), or
+  **surface** (an AI agent or LLM wired to tools or data was exploited as the entry point or pivot, such as
+  indirect prompt injection or a malicious Model Context Protocol server). One attack can carry several roles.
 
 **AI agent swarm**
 : Several AI agents working together against one target, each carrying out part of the attack

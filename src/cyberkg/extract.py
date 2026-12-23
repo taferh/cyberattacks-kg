@@ -43,6 +43,7 @@ SPEAKERS = ["victim", "ai-provider", "investigator", "government", "regulator", 
             "attacker"]
 GRADES = ["confirmed", "attributed", "claimed", "speculative"]
 DIRECTING = ["criminal", "state-linked", "hacktivist", "insider", "unsanctioned-ai-agents"]
+AI_ROLES = ["weapon", "unsanctioned-agent", "target", "surface"]
 AGENT_COUNT = ["tool-only", "single", "swarm"]
 HUMAN_ROLE = ["autonomous", "on-the-loop", "in-the-loop"]
 SWARM_SIGNS = ["parallel-steps", "machine-speed", "many-sessions", "coordination-code"]
@@ -82,6 +83,9 @@ FIELDS = {
     "downtime_days": ("days the victim's operations were disrupted", "integer"),
     "ransom_demanded_usd": ("ransom demanded, in US dollars", "integer"),
     "ransom_paid_usd": ("ransom paid, in US dollars", "integer"),
+    "ai_role": ("how AI, an LLM or an ML system was involved: weapon (used by attackers), unsanctioned-agent "
+                "(rogue/escaped agent), target (AI model/platform/keys targeted), or surface (agent/LLM exploited "
+                "via prompt injection, MCP or tools)", AI_ROLES),
     "ai_agent_count": ("whether AI agents carried out the attack: a tool used by humans, one agent, or a swarm",
                        AGENT_COUNT),
     "ai_human_role": ("for AI agents: autonomous, humans supervising (on the loop), or humans approving steps (in the loop)",
@@ -434,9 +438,9 @@ def to_claims(article: Article, extraction: dict, extractor: str, prompt: str) -
                 p = {"records_leaked": "recordsLeaked", "downtime_days": "downtimeDays",
                      "ransom_demanded_usd": "ransomDemandedUSD", "ransom_paid_usd": "ransomPaidUSD"}[fname]
                 claim(atk, p, lit(val), sp, sg, quote, why)
-            elif fname in ("ai_agent_count", "ai_human_role", "swarm_sign"):
-                p, scheme = {"ai_agent_count": ("aiAgentCount", "agent-count"), "ai_human_role": ("humanRole", "human-role"),
-                             "swarm_sign": ("swarmSign", "swarm-sign")}[fname]
+            elif fname in ("ai_role", "ai_agent_count", "ai_human_role", "swarm_sign"):
+                p, scheme = {"ai_role": ("aiRole", "ai-role"), "ai_agent_count": ("aiAgentCount", "agent-count"),
+                             "ai_human_role": ("humanRole", "human-role"), "swarm_sign": ("swarmSign", "swarm-sign")}[fname]
                 claim(atk, p, IRI(ns.vocab(scheme, val)), sp, sg, quote, why, rule=grading.grade_ai)
     return batch, rep
 

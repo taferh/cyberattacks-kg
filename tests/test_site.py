@@ -84,3 +84,11 @@ def test_both_pages_start_at_the_same_evidence_grade():
     for own in ("app.js", "explore.js"):
         js = (SITE / own).read_text(encoding="utf-8")
         assert "DEFAULT_GRADE" in js and 'grade: "confirmed"' not in js and '.value = "confirmed"' not in js, own
+
+
+def test_explorer_popover_and_graph_filter_sync():
+    """Clicking a data-model box (.mm-node) keeps its popover open, and top filters rebuild the knowledge graph."""
+    js = (SITE / "explore.js").read_text(encoding="utf-8")
+    assert '.closest(".mm-node")' in js and '.closest(".node")' not in js
+    assert "syncGraph();" in js
+    assert 'dims: ["ai_role", "ai"]' in js

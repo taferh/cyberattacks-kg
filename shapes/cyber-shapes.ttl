@@ -23,6 +23,7 @@ shp:SpeakerValue       sh:property [ sh:path skos:inScheme ; sh:hasValue vocab:s
 shp:SourceKindValue    sh:property [ sh:path skos:inScheme ; sh:hasValue vocab:source-kind ] .
 shp:SectorValue        sh:property [ sh:path skos:inScheme ; sh:hasValue vocab:sector ] .
 shp:SizeBandValue      sh:property [ sh:path skos:inScheme ; sh:hasValue vocab:size-band ] .
+shp:AiRoleValue        sh:property [ sh:path skos:inScheme ; sh:hasValue vocab:ai-role ] .
 shp:AgentCountValue    sh:property [ sh:path skos:inScheme ; sh:hasValue vocab:agent-count ] .
 shp:HumanRoleValue     sh:property [ sh:path skos:inScheme ; sh:hasValue vocab:human-role ] .
 shp:SwarmSignValue     sh:property [ sh:path skos:inScheme ; sh:hasValue vocab:swarm-sign ] .
@@ -86,6 +87,7 @@ shp:AttackShape a sh:NodeShape ;
     sh:property [ sh:path cy:listedDate ; sh:datatype xsd:date ] ;
     sh:property [ sh:path cy:usedTechnique ; sh:class cy:Technique ] ;
     sh:property [ sh:path cy:partOf ; sh:class cy:Campaign ] ;
+    sh:property [ sh:path cy:aiRole ; sh:node shp:AiRoleValue ] ;
     sh:property [ sh:path cy:aiAgentCount ; sh:node shp:AgentCountValue ] ;
     sh:property [ sh:path cy:humanRole ; sh:node shp:HumanRoleValue ] ;
     sh:property [ sh:path cy:swarmSign ; sh:node shp:SwarmSignValue ] ;
@@ -111,7 +113,7 @@ shp:AttackerGroupShape a sh:NodeShape ;
 shp:TechniqueShape a sh:NodeShape ;
     sh:targetClass cy:Technique ;
     sh:property [ sh:path rdfs:label ; sh:minCount 1 ] ;
-    sh:property [ sh:path cy:mitreId ; sh:minCount 1 ; sh:maxCount 1 ; sh:pattern "^T[0-9]{4}(\\.[0-9]{3})?$" ] .
+    sh:property [ sh:path cy:mitreId ; sh:minCount 1 ; sh:maxCount 1 ; sh:pattern "^(T[0-9]{4}(\\.[0-9]{3})?|AML\\.T[0-9]{4}(\\.[0-9]{3})?)$" ] .
 
 shp:VulnerabilityShape a sh:NodeShape ;
     sh:targetClass cy:Vulnerability ;

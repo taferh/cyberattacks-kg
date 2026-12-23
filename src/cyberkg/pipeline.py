@@ -53,6 +53,11 @@ DEFAULT_CONFIG = {
         # ransomware.live's free API: group profiles and press-reported attacks (ADR 0036)
         {"converter": "rlive-groups", "fetch": "ransomware-live-groups"},
         {"converter": "rlive-press", "fetch": "ransomware-live-press"},
+        # AI, LLM and agent security incident datasets (ADR 0044)
+        {"converter": "orca-ai",
+         "url": "https://raw.githubusercontent.com/Continuum-AI-Corp/Orca-AI-Incident-Archive/main/dist/incidents.json"},
+        {"converter": "ai-agent-incidents",
+         "url": "https://basitalisandhu.github.io/ai-agent-incidents/incidents.json"},
         # for the CVEs named by the sources above (and earlier news): CVE records and EPSS scores (ADR 0036)
         {"converter": "cvelist", "fetch": "cve-list"},
         {"converter": "epss", "fetch": "epss"},

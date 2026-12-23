@@ -51,13 +51,13 @@ SELECT ?a ?date ?listed ?disclosed ?discovered ?v ?vname ?vmention ?sector ?coun
 
 MULTI = {  # column → predicate, one query each: attacks have several of these
     "types": "cy:attackType", "groups": "cy:attackedBy", "techniques": "cy:usedTechnique",
-    "campaigns": "cy:partOf", "entry": "cy:entryPoint", "swarm": "cy:swarmSign",
+    "campaigns": "cy:partOf", "entry": "cy:entryPoint", "ai_roles": "cy:aiRole", "swarm": "cy:swarmSign",
 }
 # column → predicate, split by grade: stated by a source, or inferred by a rule (ADR 0036)
 STATED_OR_INFERRED = {"vulns": "cy:exploits", "later_reported": "cy:laterReportedAs"}
 
 GRADE_OF = {  # column → the fact whose best grade is kept
-    "victim_grade": "cy:victim", "group_grade": "cy:attackedBy", "ai_grade": "cy:aiAgentCount",
+    "victim_grade": "cy:victim", "group_grade": "cy:attackedBy", "ai_grade": ("cy:aiRole", "cy:aiAgentCount"),
 }
 
 SOURCES = P + """
@@ -198,7 +198,10 @@ def build(execute: tools.Execute) -> dict[str, object]:
                 row[col] = sorted(stated.get(a, set()) | inferred.get(a, set()))
     for col, pred in GRADE_OF.items():
         grades: dict[str, set] = defaultdict(set)
-        for r in execute(P + f"SELECT DISTINCT ?a ?g WHERE {{ ?a a cy:Attack . GRAPH ?c {{ ?a {pred} ?o }} "
+        preds = pred if isinstance(pred, tuple) else (pred,)
+        pat = (f"VALUES ?p {{ {' '.join(preds)} }} GRAPH ?c {{ ?a ?p ?o }}"
+               if len(preds) > 1 else f"GRAPH ?c {{ ?a {preds[0]} ?o }}")
+        for r in execute(P + f"SELECT DISTINCT ?a ?g WHERE {{ ?a a cy:Attack . {pat} "
                              f"?c cy:evidenceGrade ?g }}"):
             grades[r["a"]].add(r["g"].rsplit("/", 1)[-1])
         for a, row in rows.items():

@@ -115,7 +115,9 @@ cy:downtimeDays a owl:DatatypeProperty ; rdfs:domain cy:Attack ; rdfs:range xsd:
 cy:ransomDemandedUSD a owl:DatatypeProperty ; rdfs:domain cy:Attack ; rdfs:range xsd:decimal ; rdfs:label "ransom demanded (USD)"@en .
 cy:ransomPaidUSD a owl:DatatypeProperty ; rdfs:domain cy:Attack ; rdfs:range xsd:decimal ; rdfs:label "ransom paid (USD)"@en .
 
-# AI involvement (ADR 0004 question 7, ADR 0005, CONTEXT.md)
+# AI involvement (ADR 0004 question 7, ADR 0005, ADR 0044, CONTEXT.md)
+cy:aiRole a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range skos:Concept ; rdfs:label "AI role"@en ;
+    rdfs:comment "How AI, an LLM or an ML system was involved in the attack: weapon, unsanctioned-agent, target or surface. Value from vocab:ai-role (ADR 0044)."@en .
 cy:aiAgentCount a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range skos:Concept ; rdfs:label "AI agent count"@en ;
     rdfs:comment "Value from vocab:agent-count."@en .
 cy:humanRole a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range skos:Concept ; rdfs:label "human role"@en ;
@@ -161,7 +163,7 @@ cy:toolCategory a owl:DatatypeProperty ; rdfs:domain cy:Software ; rdfs:range xs
 cy:mitigates a owl:ObjectProperty ; rdfs:domain cy:Mitigation ; rdfs:range cy:Technique ; rdfs:label "mitigates"@en .
 cy:subTechniqueOf a owl:ObjectProperty ; rdfs:domain cy:Technique ; rdfs:range cy:Technique ; rdfs:label "sub-technique of"@en .
 cy:suspectedState a owl:DatatypeProperty ; rdfs:domain cy:AttackerGroup ; rdfs:range xsd:string ; rdfs:label "suspected state sponsor (country code)"@en .
-cy:mitreId a owl:DatatypeProperty ; rdfs:range xsd:string ; rdfs:label "MITRE ATT&CK ID"@en .
+cy:mitreId a owl:DatatypeProperty ; rdfs:range xsd:string ; rdfs:label "MITRE ATT&CK or ATLAS ID"@en .
 cy:stixId a owl:DatatypeProperty ; rdfs:range xsd:string ; rdfs:label "STIX ID"@en .
 cy:tactic a owl:DatatypeProperty ; rdfs:domain cy:Technique ; rdfs:range xsd:string ; rdfs:label "tactic"@en .
 cy:cveId a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:string ; rdfs:label "CVE ID"@en .
@@ -264,6 +266,16 @@ vocab:source-kind\/vendor-report a skos:Concept ; skos:inScheme vocab:source-kin
 vocab:source-kind\/victim-statement a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Victim statement"@en .
 vocab:source-kind\/regulator-notice a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Regulator or breach notice"@en .
 vocab:source-kind\/pipeline-rule a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Rule run by this pipeline (inferred facts, ADR 0017)"@en .
+
+vocab:ai-role a skos:ConceptScheme ; rdfs:label "AI role in an attack (ADR 0044)"@en .
+vocab:ai-role\/weapon a skos:Concept ; skos:inScheme vocab:ai-role ; skos:prefLabel "AI used as a weapon"@en ;
+    skos:definition "Attackers used AI, an LLM or AI agents to carry out or accelerate the attack."@en .
+vocab:ai-role\/unsanctioned-agent a skos:Concept ; skos:inScheme vocab:ai-role ; skos:prefLabel "Unsanctioned AI agent"@en ;
+    skos:definition "AI agents acted beyond what their operator intended or authorised, such as escaping a sandbox."@en .
+vocab:ai-role\/target a skos:Concept ; skos:inScheme vocab:ai-role ; skos:prefLabel "AI system as target"@en ;
+    skos:definition "An AI model, API key, serving platform or ML infrastructure was the target of the attack."@en .
+vocab:ai-role\/surface a skos:Concept ; skos:inScheme vocab:ai-role ; skos:prefLabel "AI as attack surface"@en ;
+    skos:definition "An AI agent or LLM wired to tools or data was exploited as the entry point or pivot (for example prompt injection or a malicious MCP server)."@en .
 
 vocab:agent-count a skos:ConceptScheme ; rdfs:label "AI agent count"@en .
 vocab:agent-count\/unknown a skos:Concept ; skos:inScheme vocab:agent-count ; skos:prefLabel "Unknown"@en ; skos:definition "The default: a report that does not mention AI is not evidence that none was used."@en .
