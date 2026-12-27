@@ -1,4 +1,4 @@
-# Weekly pipeline run in GitHub Actions, using Docker QLever and an OpenAI-compatible model endpoint
+# Daily pipeline run in GitHub Actions, using Docker QLever and an OpenAI-compatible model endpoint
 # (defaulting to the Gemini API when GEMINI_API_KEY is set, otherwise Hugging Face Inference Providers).
 #
 # Required repository secrets:
@@ -18,11 +18,11 @@
 name: pipeline
 on:
   schedule:
-    - cron: "17 2 * * 1"
+    - cron: "17 2 * * *"
   workflow_dispatch:
     inputs:
       run_from:
-        description: "Start date (YYYY-MM-DD, optional; defaults to 7 days before run_to)"
+        description: "Start date (YYYY-MM-DD, optional; defaults to 1 day before run_to)"
         required: false
         type: string
       run_to:
@@ -102,7 +102,7 @@ jobs:
           fi
 
           RUN_TO="${INPUT_RUN_TO:-$(date -u +%F)}"
-          RUN_FROM="${INPUT_RUN_FROM:-$(date -u -d "$RUN_TO - 7 days" +%F)}"
+          RUN_FROM="${INPUT_RUN_FROM:-$(date -u -d "$RUN_TO - 1 day" +%F)}"
           WORK="${RUNNER_TEMP:-/tmp}/cyberkg-work"
           mkdir -p "$WORK"
 
