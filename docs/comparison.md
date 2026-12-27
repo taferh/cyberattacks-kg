@@ -21,9 +21,10 @@ records "no fixed query" with the reason, and that counts as unanswered.
 
 ## The questions
 
-20 questions (ADR 0014 asked for about 50; the Christmas plan, ADR 0030, cut it to 20): 5 lookups, 4 that follow
-several links, 7 counts and trends, 2 campaign questions and 2 evidence questions. Together they cover the
-seven questions of ADR 0004. They were written on 19 December 2026, before any setup ran. Their answers are
+26 questions (ADR 0014 asked for about 50; the Christmas plan, ADR 0030, started with 20: 5 lookups, 4 that follow
+several links, 7 counts and trends, 2 campaign questions and 2 evidence questions, and q21–q26 were added on
+21 December from the competency questions). Together they cover the seven questions of ADR 0004 and the
+DevSecOps competency questions. The first 20 were written on 19 December 2026, before any setup ran. Their answers are
 checked by hand against the sources on the first real data load, before the first run. Any later change is
 listed in the file's `changes`, and in the post.
 

@@ -14,7 +14,7 @@ first, pushes both datasets after, and restarts the Space so it loads the new gr
 (the command is in the script's header):
 
 ```sh
-hf jobs scheduled run "17 2 * * 1" --flavor cpu-upgrade --timeout 6h --name cyberkg-weekly \
+hf jobs scheduled run "17 2 * * 1" --flavor cpu-upgrade --timeout 12h --name cyberkg-weekly \
   --secrets HF_TOKEN --secrets CYBERKG_PUBLIC_SALT -e CYBERKG_REF=main \
   -e CYBERKG_PRIVATE_DATASET=<user>/cyberattack-graph-private -e CYBERKG_PUBLIC_DATASET=<user>/cyberattack-graph \
   -e CYBERKG_SPACE=<user>/cyberattack-graph docker.io/adfreiburg/qlever:latest \
