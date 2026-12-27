@@ -307,3 +307,119 @@ def epss_scores(cves: set[str], get: Callable[[str], bytes] = _get, url: str = E
             data = json.loads(get(url.format(cves=",".join(want[i:i + batch]))))
             rows += [{k: r.get(k) for k in ("cve", "epss", "percentile", "date")} for r in data.get("data") or []]
     return rows, {"cves": len(want), "scores": len(rows), "date": rows[0]["date"] if rows else None}
+
+
+# ---------------------------------------------------------------- EuRepoC Global Dataset (Zenodo, CC BY-NC 4.0)
+
+EUREPOC_ZENODO = "https://zenodo.org/api/records/14965395/versions/latest"
+EUREPOC_CSV_FALLBACK = "https://zenodo.org/api/records/14965395/files/eurepoc_global_dataset_1_3.csv/content"
+EUREPOC_FIELDS = (
+    "incident_id", "name", "description", "start_date", "source_disclosure", "incident_type",
+    "receiver_name", "receiver_country_alpha_2_code", "receiver_category", "receiver_subcategory",
+    "initiator_name", "initiator_category", "attribution_basis", "settled_initiator",
+    "mitre_initial_access", "mitre_impact", "has_disruption", "data_theft",
+    "source_url", "attribution_source_url",
+)
+
+
+def eurepoc_global(get: Callable[[str], bytes] = _get, url: str = EUREPOC_ZENODO,
+                   fallback_csv: str = EUREPOC_CSV_FALLBACK) -> tuple[list[dict], dict]:
+    """Download the latest EuRepoC global CSV from Zenodo and trim to the columns the converter uses."""
+    version, csv_url = None, fallback_csv
+    try:
+        meta = json.loads(get(url))
+        version = (meta.get("metadata") or {}).get("version")
+        match = next((f["links"]["self"] for f in meta.get("files") or []
+                      if "global_dataset" in (f.get("key") or "") and (f.get("key") or "").endswith(".csv")), None)
+        if match:
+            csv_url = match
+    except Exception:
+        pass
+    text = get(csv_url).decode("utf-8-sig", "replace")
+    csv.field_size_limit(10**8)
+    reader = csv.DictReader(io.StringIO(text))
+    rows = [{k: (r.get(k) or "").strip() for k in EUREPOC_FIELDS if k in r} for r in reader if r.get("incident_id")]
+    return rows, {"version": version, "url": csv_url, "records": len(rows)}
+
+
+# ---------------------------------------------------------------- CISSM / GoTech Cyber Events Database
+
+CISSM_XLSX = "https://raw.githubusercontent.com/avekassy1/cyber-events-viz/main/Cyber-Events-Database.xlsx"
+CISSM_CSV_FALLBACK = "https://raw.githubusercontent.com/holisticinfosec/CISSM-EDA/main/CISSM-export.csv"
+CISSM_FIELDS = (
+    "slug", "event_date", "evtDate", "actor", "actor_type", "organization", "industry_code",
+    "industry", "motive", "event_type", "event_subtype", "description", "source_url", "country",
+)
+
+
+def _col_index(ref: str) -> int:
+    col = 0
+    for ch in ref:
+        if ch.isalpha():
+            col = col * 26 + (ord(ch.upper()) - ord("A") + 1)
+        else:
+            break
+    return max(0, col - 1)
+
+
+def parse_xlsx_rows(data: bytes) -> list[dict[str, str]]:
+    """Read the first worksheet of an .xlsx file into dicts using only the Python standard library."""
+    import xml.etree.ElementTree as ET
+    import zipfile
+
+    ns_xl = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        shared: list[str] = []
+        if "xl/sharedStrings.xml" in z.namelist():
+            root = ET.fromstring(z.read("xl/sharedStrings.xml"))
+            for si in root.findall("m:si", ns_xl):
+                shared.append("".join(t.text or "" for t in si.findall(".//m:t", ns_xl)))
+        sheet_name = next((n for n in sorted(z.namelist()) if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")), None)
+        if not sheet_name:
+            raise ValueError("no worksheet found in xlsx")
+        sheet = ET.fromstring(z.read(sheet_name))
+
+    headers: list[str] = []
+    out: list[dict[str, str]] = []
+    for row in sheet.findall(".//m:sheetData/m:row", ns_xl):
+        cells: dict[int, str] = {}
+        for idx, c in enumerate(row.findall("m:c", ns_xl)):
+            col = _col_index(c.get("r") or "") if c.get("r") else idx
+            t = c.get("t")
+            if t == "inlineStr":
+                val = "".join(x.text or "" for x in c.findall(".//m:t", ns_xl))
+            else:
+                v = c.find("m:v", ns_xl)
+                if v is None or v.text is None:
+                    val = ""
+                elif t == "s":
+                    val = shared[int(v.text)]
+                else:
+                    val = v.text
+            cells[col] = val.strip()
+        if not headers:
+            if cells:
+                headers = [cells.get(i, "") for i in range(max(cells) + 1)]
+            continue
+        if not any(cells.values()):
+            continue
+        out.append({headers[i]: cells.get(i, "") for i in range(len(headers)) if headers[i]})
+    return out
+
+
+def cissm_events(get: Callable[[str], bytes] = _get, url: str = CISSM_XLSX,
+                 fallback_csv: str = CISSM_CSV_FALLBACK) -> tuple[list[dict], dict]:
+    """Download the CISSM / GoTech Cyber Events Database (XLSX primary, CSV fallback) and trim columns."""
+    used = url
+    try:
+        raw = get(url)
+    except Exception:
+        used = fallback_csv
+        raw = get(fallback_csv)
+    if raw[:2] == b"PK":
+        parsed = parse_xlsx_rows(raw)
+    else:
+        csv.field_size_limit(10**8)
+        parsed = list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig", "replace"))))
+    rows = [{k: (r.get(k) or "").strip() for k in CISSM_FIELDS if k in r} for r in parsed]
+    return rows, {"url": used, "records": len(rows)}

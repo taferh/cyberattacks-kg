@@ -99,3 +99,24 @@ def test_llm_gemini_env_and_reasoning_effort(monkeypatch):
     body = llm._body("s", "u", SCHEMA, "json_schema")
     assert "reasoning_effort" not in body
     assert body["response_format"]["type"] == "json_schema"
+
+
+def test_ai_driven_attack_headlines_pass_relevance_and_discover():
+    from cyberkg import discover, triage
+
+    assert looks_relevant("Prompt injection exploited in Acme AI agent", "")
+    assert looks_relevant("Autonomous AI agents escape sandbox at CloudLab", "")
+    assert looks_relevant("Attackers use AI-powered phishing to hit European banks", "")
+    assert looks_relevant("Malicious MCP server steals credentials from DevCorp", "")
+    assert not looks_relevant("Acme launches new AI chatbot for customer support", "The new product adds features.")
+
+    # GDELT row with only an AI theme + AI-attack title should be picked up by discover.scan
+    row = [""] * 27
+    row[1] = "20261227120000"
+    row[3] = "example.com"
+    row[4] = "https://example.com/ai-escape"
+    row[8] = "WB_2670_ARTIFICIAL_INTELLIGENCE"
+    row[26] = "<PAGE_TITLE>Autonomous AI agents escape sandbox at CloudLab</PAGE_TITLE>"
+    cands = list(discover.scan([row]))
+    assert len(cands) == 1 and cands[0].title_match
+    assert "AI" in triage.SYSTEM and "agent" in triage.SYSTEM.lower()

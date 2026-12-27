@@ -31,6 +31,7 @@ from . import ns, tools
 from .checks import PREFIXES
 
 GRADES = ["confirmed", "attributed", "claimed", "speculative", "inferred"]
+CLAIM_SHARDS = 64
 P = PREFIXES + "PREFIX schema: <https://schema.org/>\n"
 
 SINCE = "2020-01-01"  # ADR 0002: attacks since 2020; an older one a news article mentions stays in the graph only
@@ -62,6 +63,31 @@ GRADE_OF = {  # column → the fact whose best grade is kept
 
 SOURCES = P + """
 SELECT ?a (COUNT(DISTINCT ?src) AS ?n) WHERE { ?a a cy:Attack . GRAPH ?c { ?a ?p ?o } ?c cy:source ?src } GROUP BY ?a"""
+
+SOURCES_META = P + """
+SELECT ?src ?name ?url ?kind WHERE {
+  ?src a cy:Source .
+  OPTIONAL { ?src rdfs:label ?name } OPTIONAL { ?src cy:url ?url } OPTIONAL { ?src cy:sourceKind ?kind }
+}"""
+
+ATTACK_CLAIMS = P + """
+SELECT ?a ?p ?o ?grade ?speaker ?src ?quote ?record ?date ?rule WHERE {
+  ?a a cy:Attack .
+  GRAPH ?c { ?a ?p ?o }
+  ?c cy:evidenceGrade ?grade ; cy:source ?src .
+  OPTIONAL { ?c cy:speaker ?speaker } OPTIONAL { ?c cy:quote ?quote }
+  OPTIONAL { ?c cy:sourceRecord ?record } OPTIONAL { ?c cy:retrieved ?date } OPTIONAL { ?c cy:rule ?rule }
+}"""
+
+ENTITY_CLAIMS = P + """
+SELECT ?x ?p ?o ?grade ?speaker ?src ?quote ?record ?date ?rule WHERE {
+  VALUES ?p { cy:exploits cy:usesTechnique cy:usesSoftware cy:attributedTo }
+  GRAPH ?c { ?x ?p ?o }
+  FILTER NOT EXISTS { ?x a cy:Attack }
+  ?c cy:evidenceGrade ?grade ; cy:source ?src .
+  OPTIONAL { ?c cy:speaker ?speaker } OPTIONAL { ?c cy:quote ?quote }
+  OPTIONAL { ?c cy:sourceRecord ?record } OPTIONAL { ?c cy:retrieved ?date } OPTIONAL { ?c cy:rule ?rule }
+}"""
 
 SOURCE_KINDS = P + """
 SELECT DISTINCT ?a ?kind WHERE { ?a a cy:Attack . GRAPH ?c { ?a ?p ?o } ?c cy:source ?src . ?src cy:sourceKind ?kind }"""
@@ -145,6 +171,104 @@ def group_name(names: list[str]) -> str:
 def best_grade(grades) -> str | None:
     ranks = [GRADES.index(g) for g in grades if g in GRADES]
     return GRADES[min(ranks)] if ranks else None
+
+
+def claim_shard(short_id: str) -> str:
+    """Deterministic 2-hex shard key (FNV-1a 32-bit mod CLAIM_SHARDS), matched in site/app.js."""
+    h = 2166136261
+    for b in short_id.encode("utf-8"):
+        h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+    return f"{h % CLAIM_SHARDS:02x}"
+
+
+def _clean_claim_text(text: str | None, limit: int = 400) -> str | None:
+    if not text or ".onion" in text.lower() or ".i2p" in text.lower():
+        return None
+    return text.strip()[:limit] or None
+
+
+def _claims_export(execute: tools.Execute, rows: dict[str, dict], labels: dict[str, dict]) -> dict[str, object]:
+    src_meta: dict[str, dict] = {}
+    for r in execute(SOURCES_META):
+        k = _short(r["src"])
+        e = src_meta.setdefault(k, {})
+        if r.get("name") and not e.get("name"):
+            e["name"] = r["name"]
+        url = r.get("url") or ""
+        if url.startswith(("http://", "https://")) and ".onion" not in url.lower() and not e.get("url"):
+            e["url"] = url
+        if r.get("kind") and not e.get("kind"):
+            e["kind"] = _short(r["kind"])
+
+    def pack(r: dict[str, str], oname: str | None = None) -> tuple[str, dict]:
+        skey = _short(r["src"])
+        p = r["p"].rsplit("#", 1)[-1].rsplit("/", 1)[-1]
+        o = _short(r["o"])
+        item: dict[str, object] = {"p": p, "o": o, "g": r["grade"].rsplit("/", 1)[-1], "s": skey}
+        if oname and oname != o:
+            item["oname"] = oname
+        if r.get("speaker"):
+            item["sp"] = r["speaker"].rsplit("/", 1)[-1]
+        q = _clean_claim_text(r.get("quote"), 400)
+        if q:
+            item["q"] = q
+        rec = _clean_claim_text(r.get("record"), 500)
+        if rec and rec.startswith(("http://", "https://")) and rec != (src_meta.get(skey) or {}).get("url"):
+            item["r"] = rec
+        if r.get("date"):
+            item["d"] = r["date"][:10]
+        if r.get("rule"):
+            item["rule"] = r["rule"]
+        return skey, item
+
+    shards_attacks: dict[str, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
+    shards_sources: dict[str, set[str]] = defaultdict(set)
+    seen_attack_claims: set[tuple] = set()
+    for r in execute(ATTACK_CLAIMS):
+        a_iri = r["a"]
+        row = rows.get(a_iri)
+        if row is None:
+            continue
+        short_a = row["id"]
+        o_short = _short(r["o"])
+        p_short = r["p"].rsplit("#", 1)[-1].rsplit("/", 1)[-1]
+        oname = (row["victim"] if p_short == "victim" and row["named"]
+                 else (labels.get(o_short) or {}).get("name"))
+        skey, item = pack(r, oname=oname)
+        dedup = (short_a, item["p"], item["o"], item["g"], skey, item.get("q"), item.get("r"))
+        if dedup in seen_attack_claims:
+            continue
+        seen_attack_claims.add(dedup)
+        sh = claim_shard(short_a)
+        shards_attacks[sh][short_a].append(item)
+        shards_sources[sh].add(skey)
+
+    out: dict[str, object] = {}
+    for sh, by_attack in sorted(shards_attacks.items()):
+        out[f"claims/{sh}.json"] = {
+            "sources": {k: src_meta.get(k, {"name": k}) for k in sorted(shards_sources[sh])},
+            "attacks": {k: v for k, v in sorted(by_attack.items())},
+        }
+
+    ent_claims: dict[str, list[dict]] = defaultdict(list)
+    ent_sources: set[str] = set()
+    seen_ent: set[tuple] = set()
+    for r in execute(ENTITY_CLAIMS):
+        short_x = _short(r["x"])
+        o_short = _short(r["o"])
+        oname = (labels.get(o_short) or {}).get("name")
+        skey, item = pack(r, oname=oname)
+        dedup = (short_x, item["p"], item["o"], item["g"], skey, item.get("q"), item.get("r"))
+        if dedup in seen_ent:
+            continue
+        seen_ent.add(dedup)
+        ent_claims[short_x].append(item)
+        ent_sources.add(skey)
+    out["claims/entities.json"] = {
+        "sources": {k: src_meta.get(k, {"name": k}) for k in sorted(ent_sources)},
+        "entities": {k: v for k, v in sorted(ent_claims.items())},
+    }
+    return out
 
 
 def build(execute: tools.Execute) -> dict[str, object]:
@@ -249,14 +373,17 @@ def build(execute: tools.Execute) -> dict[str, object]:
         "attacks": len(ordered), "named_victims": sum(r["named"] for r in ordered),
         "first_date": min((r["date"] for r in ordered if r["date"]), default=None),
         "last_date": max((r["date"] for r in ordered if r["date"]), default=None),
-        "known": known, "before_2020_left_out": len(before), "campaigns": len(campaigns), "grades": GRADES, "id_base": ns.ID, "vocab_base": ns.VOCAB,
+        "known": known, "before_2020_left_out": len(before), "campaigns": len(campaigns), "grades": GRADES,
+        "claim_shards": CLAIM_SHARDS, "id_base": ns.ID, "vocab_base": ns.VOCAB,
     }
-    return {
+    out: dict[str, object] = {
         "attacks.json": {**encode(ordered), "dict": {k: v for k, v in sorted(labels.items()) if k in used}},
         "campaigns.json": campaigns,
         "entities.json": entities(execute, rows.values()),
         "meta.json": meta,
     }
+    out.update(_claims_export(execute, rows, labels))
+    return out
 
 
 GROUP_SOFTWARE = P + "SELECT DISTINCT ?g ?s WHERE { ?g a cy:AttackerGroup ; cy:usesSoftware ?s }"
@@ -448,6 +575,8 @@ def write(files: dict[str, object], out: Path) -> dict[str, int]:
     sizes = {}
     for name, data in files.items():
         text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-        (out / name).write_text(text, encoding="utf-8")
+        target = out / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
         sizes[name] = len(text)
     return sizes

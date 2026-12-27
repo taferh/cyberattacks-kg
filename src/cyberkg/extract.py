@@ -278,6 +278,10 @@ def parse_json(text: str) -> dict:
 _CYBER = re.compile(r"(ransomware|cyber\s?-?attack|cyberangriff|hacker|hackers|hacked|data breach|datenleck|"
                     r"cyberattaque|piratage|ciberataque|attacco informatico|data leak|breach|malware|ddos|"
                     r"extortion|leak site|cybersecurity incident|security incident|sicherheitsvorfall|intrusion|"
+                    r"prompt\s+injection|llmjacking|malicious\s+mcp|rogue\s+ai|unsanctioned\s+ai|"
+                    r"(?:ai|llm|autonomous)\s+agents?\s+(?:escape\w*|hijack\w*|attack\w*|exploit\w*|compromis\w*|exfiltrat\w*)|"
+                    r"(?:ai|llm)[- ](?:powered|driven|assisted)\s+(?:attack\w*|phishing|malware|scam\w*|fraud|extortion|espionage)|"
+                    r"deepfake\s+(?:fraud|scam\w*|heist|extortion|impersonat\w*)|"
                     r"компьютерн|кибератак|網路攻擊|サイバー攻撃|사이버 공격)", re.I)
 
 

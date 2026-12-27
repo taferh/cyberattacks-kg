@@ -110,3 +110,38 @@ def test_attacks_before_2020_stay_out_of_the_views():
     files = views.build(execute)
     assert sorted(r["id"] for r in views.decode(files["attacks.json"])) == ["attack/new", "attack/undated"]
     assert files["meta.json"]["first_date"] == "2026-12-01" and files["meta.json"]["before_2020_left_out"] == 1
+
+
+def test_static_claim_shards_export_attack_and_entity_provenance(batches, tmp_path):
+    from cyberkg import ns
+    from cyberkg.model import IRI, Batch, Claim
+    from conftest import to_lines
+
+    news = IRI(ns.source_iri("news-static-1"))
+    extra = Batch()
+    a = IRI(ns.attack_iri("test", "static-1"))
+    org = IRI(ns.org_iri(name="Static Clinic", country="DE"))
+    extra.typed(a, "Attack")
+    extra.typed(org, "Organisation")
+    extra.typed(news, "Source")
+    extra.label(news, "Security Daily")
+    extra.state(news, ns.cy("url"), views.ns.CY and __import__("cyberkg.model", fromlist=["Literal"]).Literal("https://news.example/static-1"))
+    extra.state(news, ns.cy("sourceKind"), IRI(ns.vocab("source-kind", "news")))
+    extra.claim(Claim(a, IRI(ns.cy("victim")), org, news, "confirmed", "test", speaker="victim", quote="Static Clinic confirmed the breach."))
+    extra.claim(Claim(a, IRI(ns.cy("exploits")), IRI(ns.vulnerability_iri("CVE-2023-4966")), news, "attributed", "test", speaker="investigator", quote="Exploited CVE-2023-4966."))
+    lines = [l for b in (*batches.values(), extra) for l in to_lines(b)]
+    ds = dataset(lines)
+    files = views.build(lambda q: [{str(k): str(v) for k, v in r.asdict().items() if v is not None} for r in ds.query(q)])
+
+    assert files["meta.json"]["claim_shards"] == views.CLAIM_SHARDS
+    short_a = a.value.removeprefix(ns.ID)
+    shard_file = f"claims/{views.claim_shard(short_a)}.json"
+    assert shard_file in files
+    shard = files[shard_file]
+    assert short_a in shard["attacks"]
+    claims = shard["attacks"][short_a]
+    assert any(c["p"] == "exploits" and c["g"] == "attributed" and "CVE-2023-4966" in (c.get("q") or "") for c in claims)
+    assert any(s["name"] == "Security Daily" for s in shard["sources"].values())
+    assert "claims/entities.json" in files
+    sizes = views.write(files, tmp_path)
+    assert (tmp_path / shard_file).exists() and sizes[shard_file] > 0

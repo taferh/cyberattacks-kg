@@ -10,6 +10,10 @@ Rules:
 - `campaign-cve-group` (candidate link): attacks by the same group exploiting the same vulnerability,
   each within 30 days of the previous one, are proposed as one campaign. Shown as a proposal until a source or a
   reviewer confirms it.
+- `campaign-cve-wave` (candidate link): 2 or more attacks exploiting the same stated vulnerability within
+  30 days, when not already grouped by `campaign-cve-group`.
+- `campaign-group-sector` (candidate link): 3 or more attacks by the same stated attacker group against
+  distinct victims in the same sector and country within 14 days, when not already grouped by `campaign-cve-group`.
 - `group-exploits-cve` (candidate link, ADR 0036): an attack by a group that a source says exploits a CVE, dated
   from the CVE's publication (or, without one, its addition to KEV) to two years after, possibly went through
   that CVE (cy:exploits, graded inferred). Speculative group claims are not used.
@@ -34,6 +38,8 @@ from .sources import Source
 
 Execute = Callable[[str], list[dict[str, str]]]
 CAMPAIGN_WINDOW_DAYS = 30
+GROUP_SECTOR_WINDOW_DAYS = 14
+GROUP_SECTOR_MIN_ATTACKS = 3
 EXTRACTOR = "rules:infer@0.1"
 
 RULES = Source("pipeline-rules", "Rules of the cyberattacks-kg pipeline", "pipeline-rule",
@@ -50,11 +56,48 @@ CAMPAIGN = PREFIXES + """SELECT ?group ?vuln ?a (MIN(?date) AS ?first) (SAMPLE(?
        (SAMPLE(?cv) AS ?vulnClaim) (SAMPLE(?cveId) AS ?cve) (SAMPLE(?gl) AS ?groupLabel) WHERE {
   GRAPH ?cg { ?a cy:attackedBy ?group }
   GRAPH ?cv { ?a cy:exploits ?vuln }
-  ?a cy:attackDate|cy:discoveryDate|cy:listedDate ?date .
+  ?a cy:attackDate|cy:discoveryDate|cy:listedDate|cy:disclosureDate ?date .
   ?cg cy:evidenceGrade ?gg . ?cv cy:evidenceGrade ?gv .
   FILTER (?gg != grade:inferred && ?gv != grade:inferred)
   OPTIONAL { ?vuln cy:cveId ?cveId } OPTIONAL { ?group rdfs:label ?gl }
 } GROUP BY ?group ?vuln ?a"""
+
+CAMPAIGN_CVE_WAVE = PREFIXES + """SELECT ?vuln ?a (MIN(?date) AS ?first) (SAMPLE(?cv) AS ?vulnClaim)
+       (SAMPLE(?cveId) AS ?cve) WHERE {
+  GRAPH ?cv { ?a cy:exploits ?vuln }
+  ?a cy:attackDate|cy:discoveryDate|cy:listedDate|cy:disclosureDate ?date .
+  ?cv cy:evidenceGrade ?gv .
+  FILTER (?gv != grade:inferred && ?gv != grade:speculative)
+  OPTIONAL { ?vuln cy:cveId ?cveId }
+} GROUP BY ?vuln ?a"""
+
+CAMPAIGN_GROUP_ATTACKS = PREFIXES + """SELECT ?a ?group (MIN(?date) AS ?first)
+       (SAMPLE(?cg) AS ?groupClaim) (SAMPLE(?gl) AS ?groupLabel) WHERE {
+  GRAPH ?cg { ?a cy:attackedBy ?group }
+  ?cg cy:evidenceGrade ?gg .
+  FILTER (?gg != grade:inferred && ?gg != grade:speculative)
+  ?a cy:attackDate|cy:discoveryDate|cy:listedDate|cy:disclosureDate ?date .
+  OPTIONAL { ?group rdfs:label ?gl }
+} GROUP BY ?a ?group"""
+
+CAMPAIGN_ATTACK_VICTIM = PREFIXES + """SELECT ?a ?v (SAMPLE(?cv) AS ?victimClaim) WHERE {
+  GRAPH ?cv { ?a cy:victim ?v }
+  ?cv cy:evidenceGrade ?gv .
+  FILTER (?gv != grade:inferred)
+} GROUP BY ?a ?v"""
+
+CAMPAIGN_ORG_SECTOR = PREFIXES + """SELECT ?v ?sector (SAMPLE(?cs) AS ?sectorClaim) (SAMPLE(?sl) AS ?sectorLabel) WHERE {
+  GRAPH ?cs { ?v cy:sector ?sector }
+  ?cs cy:evidenceGrade ?gs .
+  FILTER (?gs != grade:inferred)
+  OPTIONAL { ?sector skos:prefLabel ?sl FILTER (LANG(?sl) = "en") }
+} GROUP BY ?v ?sector"""
+
+CAMPAIGN_ORG_COUNTRY = PREFIXES + """SELECT ?v ?country (SAMPLE(?cc) AS ?countryClaim) WHERE {
+  GRAPH ?cc { ?v cy:country ?country }
+  ?cc cy:evidenceGrade ?gc .
+  FILTER (?gc != grade:inferred)
+} GROUP BY ?v ?country"""
 
 
 GROUP_CVE_WINDOW_DAYS = 730
@@ -84,6 +127,17 @@ def _d(text: str) -> date:
     return date.fromisoformat(text[:10])
 
 
+def _cluster(rows: list[dict], window_days: int) -> list[list[dict]]:
+    rows = sorted(rows, key=lambda r: (r["first"], r["a"]))
+    clusters: list[list[dict]] = []
+    for r in rows:
+        if clusters and (_d(r["first"]) - _d(clusters[-1][-1]["first"])).days <= window_days:
+            clusters[-1].append(r)
+        else:
+            clusters.append([r])
+    return clusters
+
+
 def run(execute: Execute, retrieved: str | None = None) -> tuple[Batch, dict[str, int]]:
     b = Batch()
     RULES.describe(b)
@@ -97,19 +151,12 @@ def run(execute: Execute, retrieved: str | None = None) -> tuple[Batch, dict[str
     for r in execute(ROLLUP):
         infer(IRI(r["a"]), "victimRollUp", IRI(r["parent"]), "rollup-parent", [r["victimClaim"], r["parentClaim"]])
 
-    rows = execute(CAMPAIGN)
+    cve_group_covered: set[str] = set()
     by_pair: dict[tuple[str, str], list[dict]] = defaultdict(list)
-    for r in rows:
+    for r in execute(CAMPAIGN):
         by_pair[(r["group"], r["vuln"])].append(r)
     for (group, vuln), rs in sorted(by_pair.items()):
-        rs.sort(key=lambda r: (r["first"], r["a"]))
-        clusters: list[list[dict]] = []
-        for r in rs:
-            if clusters and (_d(r["first"]) - _d(clusters[-1][-1]["first"])).days <= CAMPAIGN_WINDOW_DAYS:
-                clusters[-1].append(r)
-            else:
-                clusters.append([r])
-        for cl in clusters:
+        for cl in _cluster(rs, CAMPAIGN_WINDOW_DAYS):
             if len(cl) < 2:
                 continue
             first = cl[0]
@@ -118,7 +165,65 @@ def run(execute: Execute, retrieved: str | None = None) -> tuple[Batch, dict[str
             label = f"Proposed campaign: {first.get('groupLabel') or 'one group'} exploiting {first.get('cve') or 'one vulnerability'}, from {first['first'][:7]}"
             b.label(camp, label)
             for r in cl:
+                cve_group_covered.add(r["a"])
                 infer(IRI(r["a"]), "partOf", camp, "campaign-cve-group", [r["groupClaim"], r["vulnClaim"]])
+            stats["campaigns proposed"] += 1
+
+    by_vuln: dict[str, list[dict]] = defaultdict(list)
+    for r in execute(CAMPAIGN_CVE_WAVE):
+        by_vuln[r["vuln"]].append(r)
+    for vuln, rs in sorted(by_vuln.items()):
+        for cl in _cluster(rs, CAMPAIGN_WINDOW_DAYS):
+            if len(cl) < 2 or all(r["a"] in cve_group_covered for r in cl):
+                continue
+            first = cl[0]
+            camp = IRI(ns.ID + "campaign/" + ns.short_hash("cve-wave", vuln, first["a"]))
+            b.typed(camp, "Campaign")
+            label = f"Proposed campaign: exploitation wave of {first.get('cve') or 'one vulnerability'}, from {first['first'][:7]}"
+            b.label(camp, label)
+            for r in cl:
+                infer(IRI(r["a"]), "partOf", camp, "campaign-cve-wave", [r["vulnClaim"]])
+            stats["campaigns proposed"] += 1
+
+    attack_victim: dict[str, list[dict]] = defaultdict(list)
+    for r in execute(CAMPAIGN_ATTACK_VICTIM):
+        attack_victim[r["a"]].append(r)
+    org_sector: dict[str, list[dict]] = defaultdict(list)
+    for r in execute(CAMPAIGN_ORG_SECTOR):
+        org_sector[r["v"]].append(r)
+    org_country: dict[str, list[dict]] = defaultdict(list)
+    for r in execute(CAMPAIGN_ORG_COUNTRY):
+        org_country[r["v"]].append(r)
+
+    by_gs: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
+    for r in execute(CAMPAIGN_GROUP_ATTACKS):
+        for vr in attack_victim.get(r["a"], ()):
+            v = vr["v"]
+            secs = org_sector.get(v)
+            ccs = org_country.get(v)
+            if not (secs and ccs):
+                continue
+            for sr in secs:
+                for cr in ccs:
+                    by_gs[(r["group"], sr["sector"], cr["country"])].append({
+                        **r, "v": v, "victimClaim": vr["victimClaim"],
+                        "sectorClaim": sr["sectorClaim"], "sectorLabel": sr.get("sectorLabel"),
+                        "countryClaim": cr["countryClaim"],
+                    })
+    for (group, sector, country), rs in sorted(by_gs.items()):
+        for cl in _cluster(rs, GROUP_SECTOR_WINDOW_DAYS):
+            distinct_victims = {r["v"] for r in cl}
+            if len(distinct_victims) < GROUP_SECTOR_MIN_ATTACKS or all(r["a"] in cve_group_covered for r in cl):
+                continue
+            first = cl[0]
+            camp = IRI(ns.ID + "campaign/" + ns.short_hash("group-sector", group, sector, country, first["a"]))
+            b.typed(camp, "Campaign")
+            sec_name = first.get("sectorLabel") or sector.rsplit("/", 1)[-1]
+            label = f"Proposed campaign: {first.get('groupLabel') or 'one group'} targeting {sec_name} in {country}, from {first['first'][:7]}"
+            b.label(camp, label)
+            for r in cl:
+                infer(IRI(r["a"]), "partOf", camp, "campaign-group-sector",
+                      [r["groupClaim"], r["victimClaim"], r["sectorClaim"], r["countryClaim"]])
             stats["campaigns proposed"] += 1
 
     for r in execute(GROUP_CVE):

@@ -4,8 +4,8 @@ One row per source used (ADR 0023). Fill in the licence and terms before the sou
 
 | Source | Used for | Licence / terms | Checked on |
 |---|---|---|---|
-| CISSM Cyber Events Database | Backbone, all types | _to check_ | |
-| EuRepoC | Backbone, state-linked and political | _to check_ | |
+| CISSM / GoTech Cyber Events Database (University of Maryland) | Backbone, all types since 2020 (XLSX snapshot + CSV fallback) | Public academic dataset, citation required (`cybereventsdatabase.org`) | 2026-12-27 |
+| EuRepoC Global Dataset (Zenodo `10.5281/zenodo.14965395`) | Backbone, state-linked, political and critical-infrastructure incidents since 2020 | CC BY-NC 4.0 (allowed under ADR 0043) | 2026-12-27 |
 | Leak-site tracker: ransomware.live, month by month since 2020 (ADR 0033) | Extortion listings, metadata only | _to check_: free API, attribution to ransomware.live | |
 | ransomware.live free API: group profiles (ADR 0036) | Techniques with detail, tools by purpose, other names, CVEs named in the detail. Leak-site addresses and descriptions are dropped at download | _to check_: free API, attribution to ransomware.live; paid API not used | |
 | ransomware.live free API: attacks reported in the press (ADR 0036) | Victim, domain, country, date, group, article URL (the last 100, accumulated weekly) | _to check_: free API, attribution to ransomware.live | |

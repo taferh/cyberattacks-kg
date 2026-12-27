@@ -14,8 +14,10 @@ PROMPT_VERSION = "triage-v1"
 
 SYSTEM = """You sort news headlines, in any language, for a database of cyberattacks on organisations.
 Answer "keep" for a headline that may report a specific cyberattack, data breach, ransomware or extortion
-case, hack or IT outage caused by attackers, affecting a specific organisation (named or clearly identified),
-or new facts about such a case (arrests, attribution, fines, lawsuits, recovery).
+case, hack or IT outage caused by attackers, an AI-driven attack (attackers using AI, an unsanctioned AI
+agent escaping a sandbox, prompt injection, or an AI model/platform targeted), affecting a specific
+organisation (named or clearly identified), or new facts about such a case (arrests, attribution, fines,
+lawsuits, recovery).
 Answer "drop" for general explainers, statistics, market or product news, policy, opinion, cybersecurity
 funding, and crypto prices. When unsure, answer "keep"."""
 

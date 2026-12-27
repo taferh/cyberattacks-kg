@@ -30,6 +30,7 @@ from .quotes import normalise
 
 BASE = "https://storage.googleapis.com/data.gdeltproject.org/gdeltv2/"
 CYBER_THEMES = re.compile(r"^(CYBER_ATTACK|TAX_FNCACT_HACKERS?|WB_2457_CYBER_?\w*|CYBERSECURITY)$")
+AI_THEMES = re.compile(r"^(WB_2670_ARTIFICIAL_INTELLIGENCE|ARTIFICIAL_INTELLIGENCE)$")
 MIN_THEME_MENTIONS = 4
 csv.field_size_limit(10**8)
 
@@ -69,11 +70,13 @@ def scan(rows: Iterable[list[str]]) -> Iterator[Candidate]:
             continue
         themes = [x.split(",", 1)[0] for x in r[_THEMES].split(";") if x]
         mentions = sum(1 for t in themes if CYBER_THEMES.match(t))
-        if not mentions:
+        ai_mentions = sum(1 for t in themes if AI_THEMES.match(t))
+        if not (mentions or ai_mentions):
             continue
         m = _TITLE.search(r[_EXTRAS] or "")
         title = html.unescape(m.group(1)).strip() if m else ""
         title_match = bool(_CYBER.search(title))
+        # AI-themed stories require an explicit attack/exploit title match so generic AI product news is skipped.
         if not (title_match or mentions >= MIN_THEME_MENTIONS):
             continue
         countries = sorted({loc.split("#")[2] for loc in r[_LOCS].split(";") if loc.count("#") >= 3 and loc.split("#")[2]})

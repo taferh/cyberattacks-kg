@@ -80,3 +80,11 @@ AI_AGENT_INCIDENTS = Source(
     "ai-agent-incidents", "AI Agent Incidents dataset (basitalisandhu/ai-agent-incidents)", "incident-dataset",
     "https://github.com/basitalisandhu/ai-agent-incidents", "CC BY 4.0 (see docs/sources.md)",
 )
+EUREPOC = Source(
+    "eurepoc-global", "European Repository of Cyber Incidents (EuRepoC) Global Dataset", "incident-dataset",
+    "https://zenodo.org/records/14965395", "CC BY-NC 4.0 (see docs/sources.md)",
+)
+CISSM = Source(
+    "cissm-cyber-events", "CISSM / GoTech Cyber Events Database (University of Maryland)", "incident-dataset",
+    "https://cybereventsdatabase.org/", "Public academic dataset with citation (see docs/sources.md)",
+)

@@ -58,6 +58,9 @@ DEFAULT_CONFIG = {
          "url": "https://raw.githubusercontent.com/Continuum-AI-Corp/Orca-AI-Incident-Archive/main/dist/incidents.json"},
         {"converter": "ai-agent-incidents",
          "url": "https://basitalisandhu.github.io/ai-agent-incidents/incidents.json"},
+        # Academic non-commercial backbone datasets (ADR 0023, ADR 0043)
+        {"converter": "eurepoc", "fetch": "eurepoc"},
+        {"converter": "cissm", "fetch": "cissm"},
         # for the CVEs named by the sources above (and earlier news): CVE records and EPSS scores (ADR 0036)
         {"converter": "cvelist", "fetch": "cve-list"},
         {"converter": "epss", "fetch": "epss"},
@@ -108,8 +111,17 @@ def _epss(run: "Run", spec: dict, name: str):
     return feeds.epss_scores(_graph_cves(run), url=spec.get("url", feeds.EPSS_API))
 
 
+def _eurepoc(run: "Run", spec: dict, name: str):
+    return feeds.eurepoc_global(url=spec.get("url", feeds.EUREPOC_ZENODO))
+
+
+def _cissm(run: "Run", spec: dict, name: str):
+    return feeds.cissm_events(url=spec.get("url", feeds.CISSM_XLSX))
+
+
 FETCHERS = {"ransomware-live-years": _ransomware_live, "hhs-ocr": _hhs, "ransomware-live-groups": _rl_groups,
-            "ransomware-live-press": _rl_press, "cve-list": _cve_list, "epss": _epss}
+            "ransomware-live-press": _rl_press, "cve-list": _cve_list, "epss": _epss, "eurepoc": _eurepoc,
+            "cissm": _cissm}
 
 
 class Run:

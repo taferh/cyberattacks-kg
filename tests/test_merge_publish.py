@@ -95,6 +95,44 @@ def test_infer_campaign_and_rollup():
     assert ok, report
 
 
+def test_infer_proposes_cve_wave_and_group_sector_campaigns():
+    src = Source("s", "Test", "news", "https://example.org/s")
+    b = Batch()
+    src.describe(b)
+    v = IRI(ns.vulnerability_iri("CVE-2025-1111"))
+    b.typed(v, "Vulnerability")
+    b.state(v, ns.cy("cveId"), Literal("CVE-2025-1111"))
+    # Two attacks exploiting the same CVE within 15 days, without attacker group attribution
+    for i, day in enumerate(["2025-02-01", "2025-02-15"]):
+        org, a = IRI(ns.org_iri(domain=f"cve{i}.example")), IRI(ns.attack_iri("cve", str(i)))
+        b.typed(org, "Organisation")
+        b.typed(a, "Attack")
+        for s, p, o in ((a, "victim", org), (a, "exploits", v), (a, "attackDate", date_lit(day))):
+            b.claim(Claim(s, IRI(ns.cy(p)), o, src.iri, "attributed", "t", record=f"cve-{i}-{p}"))
+
+    # Three attacks by one group hitting US healthcare within 10 days, without a stated CVE
+    g = IRI(ns.group_iri("BlackCat"))
+    b.typed(g, "AttackerGroup")
+    b.label(g, "BlackCat")
+    for i, day in enumerate(["2025-03-01", "2025-03-04", "2025-03-09"]):
+        org, a = IRI(ns.org_iri(domain=f"hosp{i}.example")), IRI(ns.attack_iri("grp", str(i)))
+        b.typed(org, "Organisation")
+        b.typed(a, "Attack")
+        for s, p, o in (
+            (a, "victim", org), (a, "attackedBy", g), (a, "listedDate", date_lit(day)),
+            (org, "sector", IRI(ns.vocab("sector", "healthcare"))), (org, "country", Literal("US")),
+        ):
+            b.claim(Claim(s, IRI(ns.cy(p)), o, src.iri, "claimed", "t", record=f"grp-{i}-{p}"))
+
+    out, stats = infer.run(_dataset(to_lines(b)))
+    assert stats["campaign-cve-wave"] == 2
+    assert stats["campaign-group-sector"] == 3
+    assert stats["campaigns proposed"] == 2
+    from cyberkg.validate import validate
+    ok, report = validate(to_lines(b) + to_lines(out))
+    assert ok, report
+
+
 def _unconfirmed_victims():
     """A leak-site listing that names a person, and a news report that only suspects an organisation."""
     person = {"post_title": "Jane Doe", "group_name": "play", "country": "US", "activity": "Healthcare",

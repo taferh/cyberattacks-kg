@@ -614,6 +614,32 @@ function explorer() {
     el("div", { class: "pager" }, prev, `Page ${page + 1} of ${pages}`, next));
 }
 
+const _CLAIM_SHARD_CACHE = new Map();
+function claimShard(shortId, shards) {
+  let h = 2166136261 >>> 0;
+  for (const b of new TextEncoder().encode(shortId)) h = Math.imul(h ^ b, 16777619) >>> 0;
+  return (h % shards).toString(16).padStart(2, "0");
+}
+async function loadStaticAttackClaims(shortId) {
+  const n = DATA.meta && DATA.meta.claim_shards;
+  if (!n) return null;
+  const sh = claimShard(shortId, n);
+  if (!_CLAIM_SHARD_CACHE.has(sh)) {
+    const r = await fetch(`${CFG.data}claims/${sh}.json`);
+    if (!r.ok) return null;
+    _CLAIM_SHARD_CACHE.set(sh, await r.json());
+  }
+  const shard = _CLAIM_SHARD_CACHE.get(sh);
+  const items = (shard.attacks && shard.attacks[shortId]) || [];
+  return items.map((c) => {
+    const s = (shard.sources && shard.sources[c.s]) || {};
+    return {
+      p: c.p, o: c.o, oname: c.oname || null, grade: c.g, speaker: c.sp || null,
+      srcname: s.name || c.s, url: c.r || s.url || null, quote: c.q || null, date: c.d || null, rule: c.rule || null,
+    };
+  });
+}
+
 function setHash(h) { try { history.replaceState(null, "", location.pathname + location.search + (h ? "#" + h : "")); } catch { /* sandboxed viewers */ } }
 function closeDetail() { $("detail").hidden = true; setHash(""); }
 async function detail(r) {
@@ -629,23 +655,30 @@ async function detail(r) {
     caveat, el("p", {}, copy), el("p", { class: "note", text: "Loading the claims…" })].filter(Boolean));
   box.hidden = false;
   $("detail-close").focus();
-  const iri = DATA.meta.id_base + r.id;
-  if (!/^[\w:/.#-]+$/.test(iri)) return;
-  const q = `PREFIX cy: <${DATA.meta.id_base.replace(/id\/$/, "ns#")}> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+  let rows = null;
+  try { rows = await loadStaticAttackClaims(r.id); } catch { rows = null; }
+  if (!rows) {
+    const iri = DATA.meta.id_base + r.id;
+    if (!/^[\w:/.#-]+$/.test(iri)) return;
+    const q = `PREFIX cy: <${DATA.meta.id_base.replace(/id\/$/, "ns#")}> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 SELECT ?p ?o ?oname ?grade ?speaker ?src ?srcname ?url ?quote ?date WHERE {
   GRAPH ?c { <${iri}> ?p ?o } ?c cy:evidenceGrade ?grade ; cy:source ?src .
   OPTIONAL { ?c cy:speaker ?speaker } OPTIONAL { ?c cy:quote ?quote } OPTIONAL { ?o rdfs:label|cy:nameMentioned ?oname }
   OPTIONAL { ?src rdfs:label ?srcname } OPTIONAL { ?src cy:url ?url } OPTIONAL { ?c cy:retrieved ?date }
 } LIMIT 300`;
-  let rows;
-  try { if (!CFG.sparql) throw new Error("no endpoint"); rows = await sparql(q); } catch (e) {
-    body.lastChild.textContent = "The claims could not be loaded (the SPARQL endpoint is not reachable from this page)."; return;
+    try { if (!CFG.sparql) throw new Error("no endpoint"); rows = await sparql(q); } catch (e) {
+      body.lastChild.textContent = "The claims could not be loaded (the live SPARQL endpoint is asleep or unreachable)."; return;
+    }
   }
   body.lastChild.remove();
   const byFact = new Map();
   for (const x of rows) {
-    const p = x.p.split(/[#/]/).pop(), o = x.oname || (x.o.startsWith(DATA.meta.vocab_base) ? name(x.o.slice(DATA.meta.vocab_base.length))
-      : x.o.includes("/anon/") ? "not named (only suspected, or the name may be a person's)" : x.o.split("/").pop());
+    const p = x.p.split(/[#/]/).pop();
+    const rawO = x.o || "";
+    const o = x.oname || (rawO.startsWith(DATA.meta.vocab_base) ? name(rawO.slice(DATA.meta.vocab_base.length))
+      : rawO.includes("/anon/") || rawO.startsWith("anon/") ? "not named (only suspected, or the name may be a person's)"
+      : DATA.attacks.dict && DATA.attacks.dict[rawO] && DATA.attacks.dict[rawO].name ? DATA.attacks.dict[rawO].name
+      : rawO.split("/").pop());
     const key = p + "|" + o;
     (byFact.get(key) || byFact.set(key, { p, o, claims: [] }).get(key)).claims.push(x);
   }
@@ -654,7 +687,7 @@ SELECT ?p ?o ?oname ?grade ?speaker ?src ?srcname ?url ?quote ?date WHERE {
     for (const c of f.claims) {
       const g = c.grade.split("/").pop();
       const src = c.url && /^https?:\/\//.test(c.url) ? el("a", { href: c.url, rel: "noopener nofollow", target: "_blank", text: c.srcname || c.url }) : el("span", { text: c.srcname || "source withheld" });
-      div.append(el("div", {}, el("span", { class: "grade " + g, text: g }), " ", c.speaker ? c.speaker.split("/").pop() + " · " : "", src, c.date ? ` (retrieved ${c.date.slice(0, 10)})` : ""));
+      div.append(el("div", {}, el("span", { class: "grade " + g, text: g }), " ", c.speaker ? c.speaker.split("/").pop() + " · " : "", c.rule ? `rule:${c.rule} · ` : "", src, c.date ? ` (retrieved ${c.date.slice(0, 10)})` : ""));
       if (c.quote) div.append(el("p", { class: "q", text: "“" + c.quote + "”" }));
     }
     body.append(div);
