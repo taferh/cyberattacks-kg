@@ -1,0 +1,145 @@
+# Weekly pipeline run in GitHub Actions, using Docker QLever and an OpenAI-compatible model endpoint
+# (defaulting to the Gemini API when GEMINI_API_KEY is set, otherwise Hugging Face Inference Providers).
+#
+# Required repository secrets:
+#   HF_TOKEN             Hugging Face write token for the private and public datasets (and Space restart)
+#   CYBERKG_PUBLIC_SALT  Fixed salt for anonymous victim identifiers (must never change)
+#   GEMINI_API_KEY       Google AI Studio / Gemini API key (uses Google AI Ultra credits when linked)
+#
+# Repository variables:
+#   CYBERKG_PRIVATE_DATASET  e.g. htafer/cyberattack-graph-private
+#   CYBERKG_DATASET          e.g. htafer/cyberattack-graph
+#   CYBERKG_SPACE            optional, e.g. htafer/cyberattack-graph (restarted on publish)
+#   CYBERKG_EXTRACT_MODEL    optional, defaults to gemini-2.5-flash when GEMINI_API_KEY is set
+#   CYBERKG_LLM_BASE_URL     optional, overrides the OpenAI-compatible base URL
+#   CYBERKG_REASONING_EFFORT optional, defaults to "low" (set empty to disable)
+#   CYBERKG_EXTRACT_WORKERS  optional, defaults to 8 for Gemini
+#   CYBERKG_TRIAGE_WORKERS   optional, defaults to 4 for Gemini
+name: pipeline
+on:
+  schedule:
+    - cron: "17 2 * * 1"
+  workflow_dispatch:
+    inputs:
+      run_from:
+        description: "Start date (YYYY-MM-DD, optional; defaults to 7 days before run_to)"
+        required: false
+        type: string
+      run_to:
+        description: "End date (YYYY-MM-DD, optional; defaults to today UTC)"
+        required: false
+        type: string
+      skip_news:
+        description: "Skip GDELT news discovery/extraction (fast structured-only refresh)"
+        required: false
+        default: false
+        type: boolean
+      restart_space:
+        description: "Restart the Hugging Face Space after pushing the public dataset"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: cyberkg-pipeline
+  cancel-in-progress: false
+
+jobs:
+  build-graph:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install cyberkg
+        run: pip install --disable-pip-version-check -e .
+
+      - name: Pull QLever Docker image
+        run: |
+          df -h /
+          docker pull docker.io/adfreiburg/qlever:latest
+
+      - name: Run pipeline and sync datasets
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          CYBERKG_PUBLIC_SALT: ${{ secrets.CYBERKG_PUBLIC_SALT }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CYBERKG_LLM_API_KEY: ${{ secrets.CYBERKG_LLM_API_KEY }}
+          CYBERKG_PRIVATE_DATASET: ${{ vars.CYBERKG_PRIVATE_DATASET }}
+          CYBERKG_PUBLIC_DATASET: ${{ vars.CYBERKG_DATASET }}
+          CYBERKG_SPACE: ${{ vars.CYBERKG_SPACE }}
+          CYBERKG_LLM_BASE_URL: ${{ vars.CYBERKG_LLM_BASE_URL }}
+          CYBERKG_EXTRACT_MODEL: ${{ vars.CYBERKG_EXTRACT_MODEL }}
+          CYBERKG_REASONING_EFFORT: ${{ vars.CYBERKG_REASONING_EFFORT }}
+          CYBERKG_EXTRACT_WORKERS: ${{ vars.CYBERKG_EXTRACT_WORKERS }}
+          CYBERKG_TRIAGE_WORKERS: ${{ vars.CYBERKG_TRIAGE_WORKERS }}
+          INPUT_RUN_FROM: ${{ inputs.run_from }}
+          INPUT_RUN_TO: ${{ inputs.run_to }}
+          INPUT_SKIP_NEWS: ${{ inputs.skip_news }}
+          INPUT_RESTART_SPACE: ${{ inputs.restart_space }}
+        run: |
+          set -euo pipefail
+          : "${HF_TOKEN:?Set HF_TOKEN in repository secrets}"
+          : "${CYBERKG_PUBLIC_SALT:?Set CYBERKG_PUBLIC_SALT in repository secrets}"
+          : "${CYBERKG_PRIVATE_DATASET:?Set CYBERKG_PRIVATE_DATASET in repository variables}"
+          : "${CYBERKG_PUBLIC_DATASET:?Set CYBERKG_DATASET in repository variables}"
+
+          if [[ "${INPUT_SKIP_NEWS}" == "true" ]]; then
+            export CYBERKG_SKIP_NEWS=1
+          fi
+
+          if [[ -n "${GEMINI_API_KEY:-}" && -z "${CYBERKG_LLM_BASE_URL:-}" ]]; then
+            export CYBERKG_LLM_BASE_URL="https://generativelanguage.googleapis.com/v1beta/openai/"
+            export CYBERKG_EXTRACT_MODEL="${CYBERKG_EXTRACT_MODEL:-gemini-2.5-flash}"
+            export CYBERKG_LLM_API_KEY="${CYBERKG_LLM_API_KEY:-$GEMINI_API_KEY}"
+            export CYBERKG_EXTRACT_WORKERS="${CYBERKG_EXTRACT_WORKERS:-8}"
+            export CYBERKG_TRIAGE_WORKERS="${CYBERKG_TRIAGE_WORKERS:-4}"
+          fi
+
+          RUN_TO="${INPUT_RUN_TO:-$(date -u +%F)}"
+          RUN_FROM="${INPUT_RUN_FROM:-$(date -u -d "$RUN_TO - 7 days" +%F)}"
+          WORK="${RUNNER_TEMP:-/tmp}/cyberkg-work"
+          mkdir -p "$WORK"
+
+          # Stop fetching/extracting with enough time left for QLever, checks, and dataset push (ADR 0039)
+          export CYBERKG_DEADLINE=$(( $(date +%s) + 300 * 60 ))
+          export ENGINE=docker
+          export QLEVER_MEMORY=4GB
+          echo "Running window $RUN_FROM to $RUN_TO (skip_news=${CYBERKG_SKIP_NEWS:-0}, model=${CYBERKG_EXTRACT_MODEL:-default})"
+
+          python -c "from cyberkg import hub; from pathlib import Path; print('pulled', len(hub.pull(Path('$WORK'), '$CYBERKG_PRIVATE_DATASET')), 'files')"
+
+          status=0
+          timeout --kill-after=60 $(( CYBERKG_DEADLINE + 600 - $(date +%s) )) \
+            python -m cyberkg run --work "$WORK" --from "$RUN_FROM" --to "$RUN_TO" || status=$?
+          [[ $status -eq 124 || $status -eq 137 ]] && echo "The pipeline ran out of time and was stopped cleanly."
+
+          if [[ $status -eq 0 ]]; then
+            python -c "from cyberkg import hub; from pathlib import Path; hub.push(Path('$WORK'), '$CYBERKG_PRIVATE_DATASET', '$CYBERKG_PUBLIC_DATASET', 'run $RUN_FROM to $RUN_TO')"
+            if [[ "${INPUT_RESTART_SPACE:-true}" != "false" && -n "${CYBERKG_SPACE:-}" ]]; then
+              python -c "from huggingface_hub import HfApi; HfApi().restart_space('$CYBERKG_SPACE')" || echo "Space restart failed"
+            fi
+          else
+            echo "Pipeline failed (exit $status): saving partial work to private dataset only"
+            python -c "from cyberkg import hub; from pathlib import Path; hub.push(Path('$WORK'), '$CYBERKG_PRIVATE_DATASET', None, 'partial run $RUN_FROM to $RUN_TO (failed, exit $status)')"
+          fi
+
+          if [[ -f "$WORK/build/run-report.json" ]]; then
+            {
+              echo "### Pipeline run ($RUN_FROM to $RUN_TO, exit $status)"
+              echo '```json'
+              cat "$WORK/build/run-report.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            cat "$WORK/build/run-report.json"
+          fi
+          exit $status
+
+      - name: Stop QLever containers
+        if: always()
+        run: docker rm -f qlever-full qlever-public 2>/dev/null || true

@@ -80,3 +80,22 @@ def test_llm_steps_down_response_formats(monkeypatch):
     assert llm("s", "u", SCHEMA) == {"incidents": []}
     assert seen == ["json_schema", "json_object", "json_object"]  # stepped down once, then stays there
     assert llm.usage["calls"] == 2 and llm.usage["prompt_tokens"] == 10
+
+
+def test_llm_gemini_env_and_reasoning_effort(monkeypatch):
+    from cyberkg.extract import LLM
+
+    monkeypatch.delenv("CYBERKG_LLM_API_KEY", raising=False)
+    monkeypatch.setenv("HF_TOKEN", "hf-token")
+    monkeypatch.setenv("GEMINI_API_KEY", "gem-token")
+    monkeypatch.setenv("CYBERKG_LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/")
+    monkeypatch.setenv("CYBERKG_EXTRACT_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("CYBERKG_REASONING_EFFORT", "")
+
+    llm = LLM()
+    assert llm.api_key == "gem-token"
+    assert llm.model == "gemini-2.5-flash"
+    assert llm.reasoning_effort is None
+    body = llm._body("s", "u", SCHEMA, "json_schema")
+    assert "reasoning_effort" not in body
+    assert body["response_format"]["type"] == "json_schema"

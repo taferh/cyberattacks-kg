@@ -23,7 +23,12 @@ for _ in $(seq 120); do
   sleep 1
 done
 export CYBERKG_QLEVER=http://127.0.0.1:7001
-# The dashboard's data, from the graph just loaded (the same export the weekly job publishes)
+# Reuse the pre-built views shipped in the public dataset when present so wake-ups stay fast; rebuild only if missing.
 export CYBERKG_VIEWS="$DATA/views"
-python -m cyberkg views --endpoint "$CYBERKG_QLEVER" --out "$CYBERKG_VIEWS"
+if [[ -f "$DATA/public/views/meta.json" ]]; then
+  rm -rf "$CYBERKG_VIEWS"
+  cp -r "$DATA/public/views" "$CYBERKG_VIEWS"
+else
+  python -m cyberkg views --endpoint "$CYBERKG_QLEVER" --out "$CYBERKG_VIEWS"
+fi
 exec python -m cyberkg.space

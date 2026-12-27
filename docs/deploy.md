@@ -9,6 +9,21 @@ Everything runs on Hugging Face (ADR 0028) and also runs locally with podman or 
 
 ## The weekly job
 
+### Option A: GitHub Actions (free runner + Gemini API)
+
+`.github/workflows/pipeline.yml` runs every Monday at 02:17 UTC (or manually via workflow dispatch) on a free
+`ubuntu-latest` runner with Docker QLever (`timeout-minutes: 330`). When `GEMINI_API_KEY` is set in repository
+secrets, it automatically uses Google's OpenAI-compatible Gemini endpoint
+(`https://generativelanguage.googleapis.com/v1beta/openai/`) with `gemini-2.5-flash`.
+
+- Repository secrets: `HF_TOKEN`, `CYBERKG_PUBLIC_SALT`, and `GEMINI_API_KEY`.
+- Repository variables: `CYBERKG_PRIVATE_DATASET`, `CYBERKG_DATASET`, and optionally `CYBERKG_SPACE`,
+  `CYBERKG_EXTRACT_MODEL`, `CYBERKG_REASONING_EFFORT`.
+- Manual dispatch also supports `skip_news: true` for a fast structured-only refresh (for example after adding
+  a new structured converter).
+
+### Option B: Hugging Face Jobs
+
 `scripts/hf-job.sh` runs the pipeline for the last 7 days inside the QLever image, pulls the private dataset
 first, pushes both datasets after, and restarts the Space so it loads the new graph. Schedule it once
 (the command is in the script's header):

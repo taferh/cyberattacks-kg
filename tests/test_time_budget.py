@@ -103,3 +103,16 @@ def test_a_failed_run_says_where_it_broke_in_the_report(tmp_path, monkeypatch):
         run.run(articles=[art(1)])
     failed = json.loads((tmp_path / "build/run-report.json").read_text())["failed"]
     assert failed["after"] == "merge" and "qlever index took more than 30 min" in failed["error"]
+
+
+def test_skip_news_and_worker_env_overrides(tmp_path, monkeypatch):
+    monkeypatch.setenv("CYBERKG_SKIP_NEWS", "1")
+    monkeypatch.setenv("CYBERKG_EXTRACT_WORKERS", "6")
+    monkeypatch.setenv("CYBERKG_TRIAGE_WORKERS", "3")
+    run = pipeline.Run(tmp_path, datetime(2026, 12, 14), datetime(2026, 12, 21), llm=object(), log=lambda m: None)
+    assert run.config["extract_workers"] == 6 and run.config["triage_workers"] == 3
+    monkeypatch.setattr(run, "structured", lambda *a: None)
+    monkeypatch.setattr(run, "discover", lambda: (_ for _ in ()).throw(AssertionError("should skip news")))
+    monkeypatch.setattr(run, "merge", lambda: {})
+    run.run(serve=False)
+    assert run.report["steps"]["news"]["skipped"] == "skip_news enabled"

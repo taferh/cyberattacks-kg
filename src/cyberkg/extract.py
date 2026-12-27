@@ -165,17 +165,37 @@ def prompt_id() -> str:
 
 # ---------------------------------------------------------------- the model
 
+def _default_api_key(base_url: str) -> str | None:
+    if os.environ.get("CYBERKG_LLM_API_KEY"):
+        return os.environ["CYBERKG_LLM_API_KEY"]
+    if "googleapis.com" in (base_url or "") and os.environ.get("GEMINI_API_KEY"):
+        return os.environ["GEMINI_API_KEY"]
+    return os.environ.get("HF_TOKEN")
+
+
+def _default_reasoning_effort() -> str | None:
+    raw = os.environ.get("CYBERKG_REASONING_EFFORT")
+    if raw is None:
+        return "low"
+    raw = raw.strip()
+    return raw or None
+
+
 @dataclass
 class LLM:
     """An OpenAI-compatible chat endpoint. Settings come from the environment unless given."""
 
     model: str = field(default_factory=lambda: os.environ.get("CYBERKG_EXTRACT_MODEL", "openai/gpt-oss-120b:cheapest"))
     base_url: str = field(default_factory=lambda: os.environ.get("CYBERKG_LLM_BASE_URL", "https://router.huggingface.co/v1"))
-    api_key: str | None = field(default_factory=lambda: os.environ.get("CYBERKG_LLM_API_KEY") or os.environ.get("HF_TOKEN"))
-    reasoning_effort: str | None = "low"
+    api_key: str | None = None
+    reasoning_effort: str | None = field(default_factory=_default_reasoning_effort)
     timeout: float = 180
-    retries: int = 3
+    retries: int = 5
     usage: dict = field(default_factory=lambda: {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
+
+    def __post_init__(self) -> None:
+        if self.api_key is None:
+            self.api_key = _default_api_key(self.base_url)
 
     formats: list = field(default_factory=lambda: ["json_schema", "json_object", None])
     # "plain" in formats: the prompt is sent as it is, with no response format and no schema (GO-KGC, ADR 0043);
@@ -232,9 +252,15 @@ class LLM:
                     continue
                 if e.code in (401, 403):
                     raise RuntimeError(f"the model endpoint refused the token ({e.code})") from e
+                if e.code == 429:
+                    retry_after = e.headers.get("Retry-After") if e.headers else None
+                    delay = float(retry_after) if retry_after and retry_after.isdigit() else min(60, 2 ** (attempt + 1))
+                    time.sleep(delay)
+                    attempt += 1
+                    continue
             except Exception as e:  # network, rate limit, malformed output: retry with backoff
                 last = e
-            time.sleep(2 ** attempt)
+            time.sleep(min(30, 2 ** attempt))
             attempt += 1
         raise RuntimeError(f"extraction failed after {self.retries} attempts: {last}")
 

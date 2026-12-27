@@ -117,6 +117,12 @@ class Run:
                  llm: Callable | None = None, triage_llm: Callable | None = None, log: Callable[[str], None] = print):
         self.work, self.start, self.end = work, start, end
         self.config = {**DEFAULT_CONFIG, **(config or {})}
+        for env_key, cfg_key in (("CYBERKG_EXTRACT_WORKERS", "extract_workers"),
+                                 ("CYBERKG_TRIAGE_WORKERS", "triage_workers")):
+            if os.environ.get(env_key):
+                self.config[cfg_key] = int(os.environ[env_key])
+        if os.environ.get("CYBERKG_SKIP_NEWS", "").lower() in ("1", "true", "yes"):
+            self.config["skip_news"] = True
         if llm is None and self.config.get("replay_answers"):
             llm = Replay(self.config["replay_answers"])
         self.llm = llm or extract.LLM()
@@ -475,7 +481,9 @@ class Run:
         if articles is None and self.config.get("articles"):
             articles = [extract.Article(**a) for a in json.loads(Path(self.config["articles"]).read_text(encoding="utf-8"))]
         news = self.p(f"rdf/news-{self.tag}.nt")
-        if articles is None and news.exists() and self.config.get("reuse_news", True):
+        if self.config.get("skip_news"):
+            self.step("news", {"skipped": "skip_news enabled"}, time.time())
+        elif articles is None and news.exists() and self.config.get("reuse_news", True):
             # a rerun of the same dates after a failed run: the news was extracted and saved, do not pay for it twice
             self.step("reuse", {"reused": news.name, "claims": sum(1 for line in news.open(encoding="utf-8") if "22-rdf-syntax-ns#reifies>" in line)}, time.time())
             # ... and what that run had no time for: carried-over candidates and articles, into files of their own
