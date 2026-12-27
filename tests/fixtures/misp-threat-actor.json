@@ -1,0 +1,10 @@
+{
+  "name": "Threat Actor",
+  "type": "threat-actor",
+  "values": [
+    {"value": "APT28", "uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+     "meta": {"synonyms": ["Fancy Bear", "Sofacy"], "country": "RU",
+              "refs": ["https://attack.mitre.org/groups/G0007/", "https://example.org/report"]}},
+    {"value": "Some Unknown Crew", "uuid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "meta": {}}
+  ]
+}

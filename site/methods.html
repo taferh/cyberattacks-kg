@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Methods: how the cyberattack graph is built</title>
+<link rel="stylesheet" href="style.css">
+<style>.doc { max-width: 46rem; margin: 0 auto; padding: 24px 32px 48px; } .doc h2 { margin-top: 32px; } .doc table { margin: 8px 0; }</style>
+</head>
+<body class="viz-root">
+<article class="doc">
+<p><a href="./">← Back to the dashboard</a> · <a href="explore.html">Explore the graph</a></p>
+<h1>Methods</h1>
+<p class="lede">What the dashboard counts, where it comes from, how strong the evidence is, and what it cannot show.
+The decisions behind each rule are recorded in the project's
+<a href="https://github.com/taferh/cyberattacks-kg/tree/main/docs/adr">decision records</a>.</p>
+
+<h2>What is counted</h2>
+<p>An <strong>attack</strong> is one victim organisation hit in one intrusion, reported publicly since 1 January 2020,
+anywhere and of any type. A campaign that hits many organisations is many attacks, linked into a campaign.
+Reports of the same attack from different sources are merged when they name the same organisation within 60 days
+and do not name different attacker groups; unclear cases go to a review queue and are not merged automatically.</p>
+
+<h2>Sources</h2>
+<p>This build collects from:</p>
+<ul>
+  <li>CISA's catalogue of Known Exploited Vulnerabilities (vulnerabilities and their known use by ransomware);</li>
+  <li>the CVE List, for every vulnerability the other sources name: publication date, severity (CVSS), weakness
+    (CWE), affected products, and CISA's judgement whether exploitation can be automated;</li>
+  <li>EPSS scores from FIRST, the probability that a vulnerability is exploited in the next 30 days, where available;</li>
+  <li>MITRE ATT&amp;CK (attacker groups, techniques, malware and tools, mitigations, MITRE's campaigns, and the CVEs
+    its descriptions say a group or campaign exploited) and the MISP threat-actor galaxy (other names, suspected
+    state sponsor);</li>
+  <li>ransomware.live's free group profiles (techniques with a sentence of detail, tools by purpose, CVEs named in the
+    detail) and its list of attacks reported in the press;</li>
+  <li>a ransomware leak-site tracker, ransomware.live, with its listings since 2020 (listing metadata only; links to
+    leak sites are never stored or shown);</li>
+  <li>the US Department of Health and Human Services breach portal: breaches of health information affecting 500 or
+    more people, reported by the organisation itself. Only hacking incidents are used. Its count of people affected
+    is shown as records leaked, and its report date as the disclosure date;</li>
+  <li>news articles in any language, found through GDELT and read in full.</li>
+</ul>
+<p>Every fact is a <strong>claim</strong>: one statement by one source, with the passage it was taken from. From news
+articles, a language model fills a fixed form; every value must come with a verbatim quote, and the code checks that the
+quote is in the article and that the value appears in it. Values without a matching quote are dropped. Article texts are
+kept privately and never republished.</p>
+
+<h2>Evidence grades</h2>
+<table class="data">
+  <thead><tr><th>Grade</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><span class="grade confirmed">confirmed</span></td><td>Stated by the victim, a forensic investigator, a government agency, or the AI provider or operator.</td></tr>
+    <tr><td><span class="grade attributed">attributed</span></td><td>A threat-intelligence report says so and gives reasons.</td></tr>
+    <tr><td><span class="grade claimed">claimed</span></td><td>A news report or the attackers themselves say so, without supporting detail. All leak-site listings are claims.</td></tr>
+    <tr><td><span class="grade speculative">speculative</span></td><td>Only suspected: the source hedges ("may", "possibly", "is believed to").</td></tr>
+    <tr><td><span class="grade inferred">inferred</span></td><td>Derived by a rule, not reported: a roll-up to a parent organisation, a proposed campaign link, a possible CVE, a product category, or a leak-site claim the victim later reported. Always shown as such.</td></tr>
+  </tbody>
+</table>
+<h3>Rules</h3>
+<p>Each inferred fact records its rule and the claims it rests on, so it can be traced and recomputed:</p>
+<ul>
+  <li><strong>Product category:</strong> the kind of product a vulnerability is in (VPN or remote access, email
+    server, file transfer…), from keywords in the vendor and product name.</li>
+  <li><strong>Possible CVE:</strong> an attack by a group that a source says exploits a CVE, dated up to two years after
+    the CVE was published, possibly went through it. A lead for a defender to check, not a finding: the dashboard
+    counts it apart from CVEs a source states.</li>
+  <li><strong>Later reported:</strong> a leak-site claim against an organisation that the organisation itself reports to
+    a regulator, from 60 days before to a year after the listing, confirms the claim. Each claim pairs with one
+    report at most, the nearest in time.</li>
+</ul>
+<p>The questions the graph is built to answer, and the path through the graph for each, are listed in
+<a href="https://github.com/taferh/cyberattacks-kg/blob/main/docs/competency-questions.md">competency
+questions</a>.</p>
+<p>The grade is set by rule from who said it and how, and never raised by the model. The dashboard starts with
+attacks whose victim is at least claimed, and marks the claims; the evidence filter narrows to attributed or confirmed
+victims, or widens to speculative ones.</p>
+
+<h2>Who is named</h2>
+<p>A victim is named when a source says it was attacked, at the grade confirmed, attributed or claimed. Most names
+come from the attackers' own leak sites: these are <strong>claims, not confirmed attacks</strong>, and every page marks
+them "claimed". Leak-site claims are sometimes false, recycled from older breaches, or exaggerated; a listing means
+the attackers say they hit the organisation, nothing more. The evidence filter shows only confirmed victims when set to
+"confirmed only".</p>
+<p>Victims that are only suspected, and anything that looks like a person, are not named: organisations the model marks
+as individuals, names with a personal title or professional suffix, and short names that start with a given name and
+have no word that marks an organisation ("Jane Doe"). These are shown by sector, country and size, under an identifier
+that cannot be traced back to the name; their quotes and source links are withheld. Leak sites are never linked.
+Logos are shown for named victims, small and unaltered, taken from the organisation's own website, to help recognise
+it; attacker groups get no logos. (This rule replaced a stricter one on 21 December 2026, ADR 0035.)</p>
+
+<h2>Regions</h2>
+<p>The region tabs follow the United Nations' regional groupings (M49), as most attack trackers do: Europe, North
+America (the United States, Canada, Greenland, Bermuda), Latin America and the Caribbean, Asia-Pacific (the rest of
+Asia and Oceania) and the Middle East and Africa (Africa and Western Asia, with Iran). Cyprus, Turkey, Georgia,
+Armenia and Azerbaijan are counted in Europe. Attacks whose victim has no known country are in "Whole world" only.</p>
+
+<h2>What "unknown" means</h2>
+<p>Most fields are rarely reported: impact (records, downtime, ransom), the date of disclosure, techniques and AI
+involvement. Each view says how many attacks it covers. An empty field means the sources do not say, not that the
+answer is no. In particular, an attack without reported AI involvement is not known to have had none.</p>
+
+<h2>Reporting bias</h2>
+<ul>
+  <li>What is counted is what is reported. Countries with disclosure laws, large organisations, and English-language
+    and ransomware cases are over-represented; espionage and quiet compromises are under-represented.</li>
+  <li>Leak-site data covers only victims who did not pay, and only groups that run leak sites.</li>
+  <li>US healthcare is over-represented: US law requires those breaches to be reported and published, so they appear
+    here named and with impact figures that most other sectors and countries never disclose.</li>
+  <li>Recent months are incomplete: attacks are often disclosed weeks or months later.</li>
+  <li>Attribution to groups changes over time, and groups rebrand; other names are merged through MITRE and MISP.</li>
+</ul>
+
+<h2>What was cut for the first release</h2>
+<p>To meet the December 2026 date, this release uses the default extraction model without the planned 200-article
+benchmark, checks accuracy on about 30 attacks (a direction, not a rate), answers about 20 test questions in the
+comparison instead of 50, and has news extracted for recent years first. The rules on naming victims, the quote check,
+the evidence grades and the marking of inferred facts were not reduced.</p>
+
+<h2>The comparison</h2>
+<p>The same test questions are answered by AI alone (reading the articles), by the database alone (fixed queries), and
+by AI navigating the graph. The questions were written before any of the three was run, and every answer is scored by
+hand for correctness, completeness and whether it cites a source. All results are published, including the questions
+where the graph does not win.</p>
+
+<h2>Data and code</h2>
+<p>The public graph can be queried with <a id="sparql" href="/sparql">SPARQL</a> and downloaded from the public dataset.
+Every claim is a named graph with its source, grade, speaker and quote. The code, ontology and tests are on
+<a href="https://github.com/taferh/cyberattacks-kg">GitHub</a>. The world map uses Natural Earth's 1:110m
+country borders (public domain), through the world-atlas package, in the Equal Earth projection; borders are shown
+as Natural Earth draws them and imply no position on disputed territory. The explorer's graph is laid out with
+d3-force (ISC licence, © Mike Bostock), kept in the site with its licence.</p>
+<p>MITRE ATT&amp;CK® © The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE
+Corporation. CISA's KEV catalogue is CC0; CISA does not endorse this site. CVE records per the CVE Program Terms of Use.
+Group profiles and press reports courtesy of ransomware.live. EPSS scores by FIRST.</p>
+<p>Some claims from news articles are extracted with GO-KGC (<a href="https://huggingface.co/FinaPolat/Qwen3-8B-GO-KGC">FinaPolat/Qwen3-8B-GO-KGC</a>,
+F. Polat, I. Tiddi and P. Groth), licensed CC BY-NC-SA 4.0; each such claim names it as its extractor. The public
+graph is therefore shared under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>.</p>
+</article>
+<script src="config.js"></script>
+<script>document.getElementById("sparql").href = (window.CYBERKG || {}).sparql || "/sparql";</script>
+</body>
+</html>

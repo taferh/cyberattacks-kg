@@ -1,0 +1,35 @@
+# The dashboard on GitHub Pages. The page reads its data from the public Hugging Face dataset at run time and
+# links to the Space for SPARQL and the live agent, so it only needs rebuilding when the site's code changes.
+# Repository variables: CYBERKG_DATASET (e.g. you/cyberattack-graph), CYBERKG_SPACE_URL (e.g. https://you-cyberattack-graph.hf.space)
+name: pages
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: {group: pages, cancel-in-progress: true}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: {name: github-pages, url: "${{ steps.deployment.outputs.page_url }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Point the page at the dataset and the Space
+        env:
+          DATASET: ${{ vars.CYBERKG_DATASET }}
+          SPACE: ${{ vars.CYBERKG_SPACE_URL }}
+        run: |
+          test -n "$DATASET" && test -n "$SPACE"
+          base="https://huggingface.co/datasets/$DATASET/resolve/main/"
+          printf 'window.CYBERKG = { data: "%sviews/", logos: "%s", sparql: "%s/sparql", ask: null, askPage: "%s/#ask" };\n' \
+            "$base" "$base" "$SPACE" "$SPACE" > site/config.js
+          cat site/config.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: site}
+      - id: deployment
+        uses: actions/deploy-pages@v4

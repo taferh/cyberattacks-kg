@@ -1,0 +1,309 @@
+"""Downloads for structured sources that are more than one file (ADR 0023).
+
+- `ransomware_live_years`: leak-site listings since 2020 from ransomware.live's yearly archives, so the graph has
+  the history and not only the latest listings. Past years are cached under the work folder and fetched once; the
+  current and previous year are fetched again on every run, since listings arrive late.
+- `hhs_breaches`: the US HHS Office for Civil Rights breach portal (breaches of health information affecting 500 or
+  more people, reported by the organisation itself). The portal is a JSF (PrimeFaces) page whose table is exported
+  as CSV through form posts; both the cases under investigation and the archive are read.
+
+Each returns plain records (dicts) for a converter. Network access goes through `get`/`post`, so tests can replace them.
+"""
+
+from __future__ import annotations
+
+import csv
+import html
+import io
+import json
+import re
+import time
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from datetime import date
+from http.cookiejar import CookieJar
+from pathlib import Path
+
+from .fetch import USER_AGENT
+
+RANSOMWARE_LIVE = "https://data.ransomware.live/{year}-victims.json"  # one archive per year of the leak-site post
+# Only listing metadata is cached; descriptions, screenshots and leak-site links are dropped at download (ADR 0021).
+LISTING_FIELDS = ("post_title", "victim", "name", "group_name", "group", "published", "discovered", "date",
+                  "attackdate", "country", "activity", "sector", "website", "domain")
+
+
+def _get(url: str, timeout: float = 300) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def ransomware_live_years(cache: Path, since: int = 2020, today: date | None = None,
+                          get: Callable[[str], bytes] = _get, pause: float = 1.0,
+                          url: str = RANSOMWARE_LIVE) -> tuple[list[dict], dict]:
+    """All listings posted since `since`. Past years are cached and fetched once; the current and the previous
+    year are fetched again on every run, since listings arrive late. Returns (records, stats); a failed year is
+    reported, not fatal, and its cached copy is used if there is one."""
+    today = today or date.today()
+    cache.mkdir(parents=True, exist_ok=True)
+    years = list(range(since, today.year + 1))
+    fresh = set(years[-2:])
+    records: list[dict] = []
+    stats: dict = {"years": len(years), "fetched": 0, "cached": 0, "failed": [], "per_year": {}}
+    for y in years:
+        path = cache / f"{y}.json"
+        if path.exists() and y not in fresh:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            stats["cached"] += 1
+        else:
+            try:
+                data = json.loads(get(url.format(year=y)))
+            except Exception as e:
+                stats["failed"].append(f"{y}: {type(e).__name__}: {str(e)[:120]}")
+                if not path.exists():
+                    continue
+                data = json.loads(path.read_text(encoding="utf-8"))
+            else:
+                if isinstance(data, dict):  # some endpoints wrap the list
+                    data = data.get("victims") or data.get("data") or []
+                data = [{k: r[k] for k in LISTING_FIELDS if k in r} for r in data if isinstance(r, dict)]
+                path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                stats["fetched"] += 1
+                time.sleep(pause)
+        stats["per_year"][y] = len(data)
+        records.extend({k: r[k] for k in LISTING_FIELDS if k in r} for r in data if isinstance(r, dict))
+    stats["records"] = len(records)
+    return records, stats
+
+
+# ---------------------------------------------------------------- HHS OCR breach portal
+
+class _Session:
+    """Cookies kept between the page and its form post, as JSF needs."""
+
+    def __init__(self):
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+
+    def get(self, url: str) -> str:
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with self.opener.open(req, timeout=120) as r:
+            return r.read().decode("utf-8", "replace")
+
+    def post(self, url: str, data: dict[str, str]) -> bytes:
+        req = urllib.request.Request(url, data=urllib.parse.urlencode(data).encode(),
+                                     headers={"User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded"})
+        with self.opener.open(req, timeout=300) as r:
+            return r.read()
+
+
+HHS_FRONT = "https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf"  # redirects to the portal's front page
+HHS_FIELDS = ("Name of Covered Entity", "State", "Covered Entity Type", "Individuals Affected",
+              "Breach Submission Date", "Type of Breach", "Location of Breached Information",
+              "Business Associate Present")  # the export's columns in order; "Web Description" is not kept
+
+
+def ocr_form(page: str) -> tuple[str, dict[str, str]]:
+    """The action and hidden fields (view state included) of the page's main JSF form, `ocrForm`."""
+    form = re.search(r'<form[^>]*\bid="ocrForm"[^>]*>(.*?)</form>', page, re.S | re.I)
+    if not form:
+        raise ValueError("no ocrForm on the page (the portal may have changed)")
+    action = re.search(r'\baction="([^"]+)"', form.group(0)[:500])
+    fields = {}
+    for m in re.finditer(r"<input[^>]*type=\"hidden\"[^>]*>", form.group(1), re.I):
+        name = re.search(r'name="([^"]+)"', m.group(0))
+        value = re.search(r'value="([^"]*)"', m.group(0))
+        if name:
+            fields[html.unescape(name.group(1))] = html.unescape(value.group(1)) if value else ""
+    if not any("ViewState" in k for k in fields):
+        raise ValueError("no JSF view state on the page")
+    return html.unescape(action.group(1)) if action else "", fields
+
+
+def command_link(page: str, label: str) -> str:
+    """The id of the JSF command link whose text, or whose image's title or alt, matches `label`."""
+    for m in re.finditer(r"<a\b[^>]*onclick=\"[^\"]*\{'([^']+)':'[^']*'\}[^\"]*\"[^>]*>(.*?)</a>", page, re.S | re.I):
+        if re.search(label, m.group(2), re.I):
+            return html.unescape(m.group(1))
+    raise ValueError(f"no link {label!r} on the page (the portal may have changed)")
+
+
+def tab_change(fields: dict[str, str], tabview: str, tab: str, index: int, render: str) -> dict[str, str]:
+    """A PrimeFaces ajax request that switches a tab view, so the next export reads that tab's table. `render`
+    lists the components the page's own tabChange behaviour updates; the table is only reloaded when they are."""
+    return {**fields, "javax.faces.partial.ajax": "true", "javax.faces.source": tabview,
+            "javax.faces.partial.execute": tabview, "javax.faces.partial.render": render,
+            "javax.faces.behavior.event": "tabChange",
+            "javax.faces.partial.event": "tabChange", f"{tabview}_newTab": f"{tabview}:{tab}",
+            f"{tabview}_tabindex": str(index)}
+
+
+def parse_hhs_csv(data: bytes) -> list[dict]:
+    """Rows of the export, keyed by HHS_FIELDS. The export labels two columns with internal component names
+    ("javax.faces.component.UIPanel@..."), so columns are read by position once the header is recognised."""
+    text = data.decode("utf-8-sig", "replace")
+    rows = list(csv.reader(io.StringIO(text)))
+    if not rows or "Breach Submission Date" not in rows[0] or "Individuals Affected" not in rows[0]:
+        raise ValueError("the export is not the breach CSV (the portal may have changed)")
+    header = rows[0]
+    for i, name in enumerate(HHS_FIELDS):
+        if i < len(header) and "UIPanel" not in header[i] and header[i].strip() != name:
+            raise ValueError(f"unexpected column {i}: {header[i]!r}, expected {name!r}")
+    return [{k: (row[i] if i < len(row) else "").strip() for i, k in enumerate(HHS_FIELDS)} for row in rows[1:] if row]
+
+
+def hhs_breaches(front: str = HHS_FRONT, session_factory=_Session) -> tuple[list[dict], dict]:
+    """Both lists of the portal: cases under investigation and the archive. The front page's "View HIPAA Breach
+    Reports" link opens the report page; its CSV export gives the open tab's table; a tab change switches to the
+    archive. Returns (records, stats); a list that fails is reported, not fatal."""
+    s = session_factory()
+    root = re.match(r"https?://[^/]+", front).group(0)
+    stats: dict = {}
+    records: list[dict] = []
+    try:
+        page = s.get(front)
+        action, fields = ocr_form(page)
+        link = command_link(page, r"View HIPAA Breach Reports")
+        page = s.post(root + action, {**fields, link: link}).decode("utf-8", "replace")
+        action, fields = ocr_form(page)
+        export = command_link(page, r"Export as CSV")
+        tabview = re.search(r'PrimeFaces\.cw\("TabView","[^"]*",\{id:"([^"]+)"', page).group(1)
+        tabs = re.findall(r'href="#' + re.escape(tabview) + r':([^"]+)"', page)
+        render = re.search(r'e:"tabChange"[^}]*?\bu:"([^"]+)"', page)
+        render = render.group(1) if render else tabview
+    except Exception as e:
+        return [], {"failed": f"report page: {type(e).__name__}: {str(e)[:160]}"}
+
+    for name, tab in (("under investigation", None), ("archive", "archiveTab")):
+        try:
+            if tab:
+                if tab not in tabs:
+                    raise ValueError(f"no tab {tab} (tabs: {tabs})")
+                reply = s.post(root + action, tab_change(fields, tabview, tab, tabs.index(tab), render)).decode("utf-8", "replace")
+                vs = re.search(r'ViewState[^>]*><!\[CDATA\[([^\]]*)\]', reply)
+                if vs:
+                    fields = {**fields, **{k: vs.group(1) for k in fields if "ViewState" in k}}
+            rows = parse_hhs_csv(s.post(root + action, {**fields, export: export}))
+        except Exception as e:
+            stats[name] = f"failed: {type(e).__name__}: {str(e)[:160]}"
+            continue
+        stats[name] = len(rows)
+        records.extend(rows)
+    stats["records"] = len(records)
+    return records, stats
+
+
+# ---------------------------------------------------------------- ransomware.live free API (ADR 0036)
+
+RANSOMWARE_LIVE_GROUPS = "https://api.ransomware.live/v2/groups"
+RANSOMWARE_LIVE_PRESS = "https://api.ransomware.live/v2/recentcyberattacks"
+GROUP_FIELDS = ("name", "altname", "ttps", "tools", "added_date")  # never "locations" (leak-site addresses) nor "description"
+PRESS_FIELDS = ("victim", "domain", "country", "date", "added", "claim_gang", "url", "title")
+
+
+def ransomware_live_groups(get: Callable[[str], bytes] = _get, url: str = RANSOMWARE_LIVE_GROUPS) -> tuple[list[dict], dict]:
+    data = json.loads(get(url))
+    groups = [{k: g[k] for k in GROUP_FIELDS if k in g} for g in data if isinstance(g, dict) and g.get("name")]
+    return groups, {"groups": len(groups)}
+
+
+def ransomware_live_press(cache: Path, get: Callable[[str], bytes] = _get, url: str = RANSOMWARE_LIVE_PRESS) -> tuple[list[dict], dict]:
+    """The latest press-reported attacks, added to those kept from earlier runs (the API gives only the latest 100)."""
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    kept = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else []
+    stats: dict = {"kept before": len(kept)}
+    try:
+        fresh = [{k: r[k] for k in PRESS_FIELDS if k in r} for r in json.loads(get(url)) if isinstance(r, dict)]
+    except Exception as e:
+        stats["failed"] = f"{type(e).__name__}: {str(e)[:120]}"
+        fresh = []
+    seen = {(r.get("url"), r.get("victim")) for r in kept}
+    new = [r for r in fresh if (r.get("url"), r.get("victim")) not in seen]
+    kept.extend(new)
+    cache.write_text(json.dumps(kept, ensure_ascii=False), encoding="utf-8")
+    stats.update({"new": len(new), "records": len(kept)})
+    return kept, stats
+
+
+# ---------------------------------------------------------------- CVE List and EPSS, for the CVEs the graph mentions
+
+CVE_LIST = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/{year}/{bucket}xxx/{cve}.json"
+EPSS_API = "https://api.first.org/data/v1/epss?cve={cves}"
+EPSS = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"  # the whole file; formerly epss.cyentia.com
+_CVE_IN_IRI = re.compile(r"/id/vulnerability/(CVE-\d{4}-\d{4,})>")
+
+
+def cves_in(files: list[Path]) -> set[str]:
+    """CVE IDs of the vulnerabilities named in N-Triples files."""
+    out: set[str] = set()
+    for f in files:
+        with open(f, encoding="utf-8") as fh:
+            for line in fh:
+                if "/id/vulnerability/CVE-" in line:
+                    out.update(_CVE_IN_IRI.findall(line))
+    return out
+
+
+def cve_url(cve: str, url: str = CVE_LIST) -> str:
+    _, year, num = cve.split("-")
+    return url.format(year=year, bucket=int(num) // 1000, cve=cve)
+
+
+def cve_records(cves: set[str], cache: Path, get: Callable[[str], bytes] = _get, today: date | None = None,
+                max_age_days: int = 30, workers: int = 16, url: str = CVE_LIST) -> tuple[list[dict], dict]:
+    """The CVE records of `cves`, trimmed (converters.cvelist.trim) and cached; a record older than `max_age_days`
+    is fetched again, since severity and CISA's enrichment are added after publication."""
+    from concurrent.futures import ThreadPoolExecutor
+    from .converters.cvelist import trim
+    today = today or date.today()
+    cache.mkdir(parents=True, exist_ok=True)
+    stats: dict = {"cves": len(cves), "cached": 0, "fetched": 0, "failed": 0}
+    out: list[dict] = []
+
+    def one(cve: str):
+        path = cache / f"{cve}.json"
+        if path.exists() and (today - date.fromtimestamp(path.stat().st_mtime)).days < max_age_days:
+            return "cached", json.loads(path.read_text(encoding="utf-8"))
+        try:
+            rec = trim(json.loads(get(cve_url(cve, url))))
+        except Exception:
+            return "failed", json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+        path.write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+        return "fetched", rec
+
+    with ThreadPoolExecutor(workers) as ex:
+        for status, rec in ex.map(one, sorted(cves)):
+            stats[status] += 1
+            if rec:
+                out.append(rec)
+    stats["records"] = len(out)
+    return out, stats
+
+
+def parse_epss(data: bytes, keep: set[str] | None = None) -> list[dict]:
+    """Rows of FIRST's daily EPSS file (gzipped CSV, a '#model_version:…,score_date:…' line first)."""
+    import gzip
+    if data[:2] == b"\x1f\x8b":
+        data = gzip.decompress(data)
+    text = data.decode("utf-8", "replace")
+    day = re.search(r"score_date:(\d{4}-\d{2}-\d{2})", text[:300])
+    lines = [ln for ln in text.splitlines() if ln and not ln.startswith("#")]
+    rows = csv.DictReader(io.StringIO("\n".join(lines)))
+    if not rows.fieldnames or not {"cve", "epss", "percentile"} <= set(rows.fieldnames):
+        raise ValueError("not the EPSS file (expected columns cve, epss, percentile)")
+    return [{**r, "date": day.group(1) if day else None} for r in rows if keep is None or r["cve"].upper() in keep]
+
+
+def epss_scores(cves: set[str], get: Callable[[str], bytes] = _get, url: str = EPSS_API,
+                batch: int = 100) -> tuple[list[dict], dict]:
+    """EPSS scores of `cves`: from FIRST's API, `batch` CVEs a request (its page size), or, when `url` is not the
+    API's, from the whole daily file (parse_epss)."""
+    want = sorted({c.upper() for c in cves})
+    if "{cves}" not in url:
+        rows = parse_epss(get(url), set(want))
+    else:
+        rows = []
+        for i in range(0, len(want), batch):
+            data = json.loads(get(url.format(cves=",".join(want[i:i + batch]))))
+            rows += [{k: r.get(k) for k in ("cve", "epss", "percentile", "date")} for r in data.get("data") or []]
+    return rows, {"cves": len(want), "scores": len(rows), "date": rows[0]["date"] if rows else None}

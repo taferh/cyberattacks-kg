@@ -1,0 +1,1030 @@
+{
+ "arguments": {
+  "top_group": {
+   "g": "https://taferh.github.io/cyberattack-dashboard/id/group/embercrew",
+   "label": "EmberCrew",
+   "n": "8358"
+  },
+  "median_group": {
+   "g": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1016",
+   "label": "BlackPanda",
+   "n": "31"
+  },
+  "org": {
+   "o": "https://taferh.github.io/cyberattack-dashboard/id/org/bluepeak-engineering.com",
+   "name": "Bluepeak Engineering SA",
+   "n": "9"
+  },
+  "technique": {
+   "t": "https://taferh.github.io/cyberattack-dashboard/id/technique/T1245",
+   "n": "127"
+  }
+ },
+ "checks": {
+  "claim-source": {
+   "cold_ms": 793,
+   "cold_server_ms": 791,
+   "warm_ms": 3,
+   "violations": 0
+  },
+  "claim-grade": {
+   "cold_ms": 704,
+   "cold_server_ms": 702,
+   "warm_ms": 4,
+   "violations": 0
+  },
+  "claim-extractor": {
+   "cold_ms": 44,
+   "cold_server_ms": 42,
+   "warm_ms": 27,
+   "violations": 0
+  },
+  "claim-evidence": {
+   "cold_ms": 50,
+   "cold_server_ms": 48,
+   "warm_ms": 4,
+   "violations": 0
+  },
+  "claim-graph": {
+   "cold_ms": 651,
+   "cold_server_ms": 649,
+   "warm_ms": 4,
+   "violations": 0
+  },
+  "no-leak-links": {
+   "cold_ms": 213,
+   "cold_server_ms": 211,
+   "warm_ms": 202,
+   "violations": 0
+  },
+  "leak-site-grade": {
+   "cold_ms": 75,
+   "cold_server_ms": 73,
+   "warm_ms": 4,
+   "violations": 0
+  },
+  "inferred-fact": {
+   "cold_ms": 81,
+   "cold_server_ms": 79,
+   "warm_ms": 4,
+   "violations": 0
+  },
+  "source": {
+   "cold_ms": 8,
+   "cold_server_ms": 6,
+   "warm_ms": 3,
+   "violations": 0
+  },
+  "attack-victim": {
+   "cold_ms": 16,
+   "cold_server_ms": 14,
+   "warm_ms": 3,
+   "violations": 0
+  },
+  "identifiers": {
+   "cold_ms": 75,
+   "cold_server_ms": 72,
+   "warm_ms": 6,
+   "violations": 0
+  },
+  "attack-type": {
+   "cold_ms": 9,
+   "cold_server_ms": 6,
+   "warm_ms": 3,
+   "violations": 0
+  },
+  "sector": {
+   "cold_ms": 5,
+   "cold_server_ms": 3,
+   "warm_ms": 3,
+   "violations": 0
+  },
+  "speaker": {
+   "cold_ms": 18,
+   "cold_server_ms": 16,
+   "warm_ms": 28,
+   "violations": 0
+  },
+  "source-kind": {
+   "cold_ms": 5,
+   "cold_server_ms": 4,
+   "warm_ms": 3,
+   "violations": 0
+  },
+  "entry-point": {
+   "cold_ms": 5,
+   "cold_server_ms": 3,
+   "warm_ms": 2,
+   "violations": 0
+  }
+ },
+ "tools": {
+  "search: group name": {
+   "cold_ms": 669,
+   "cold_server_ms": 667,
+   "warm_ms": 4,
+   "rows": 1,
+   "sample": [
+    {
+     "node": "https://taferh.github.io/cyberattack-dashboard/id/group/embercrew",
+     "names": [
+      "EmberCrew"
+     ],
+     "types": [
+      "AttackerGroup"
+     ],
+     "score": 0.288
+    }
+   ]
+  },
+  "search: organisation word": {
+   "cold_ms": 723,
+   "cold_server_ms": 720,
+   "warm_ms": 5,
+   "rows": 10,
+   "sample": [
+    {
+     "node": "https://taferh.github.io/cyberattack-dashboard/id/org/bluepeak-engineering.com",
+     "names": [
+      "Bluepeak Engineering",
+      "Bluepeak Engineering Oy",
+      "Bluepeak Engineering plc",
+      "Bluepeak Engineering SA"
+     ],
+     "types": [
+      "Organisation"
+     ],
+     "score": 0.005
+    },
+    {
+     "node": "https://taferh.github.io/cyberattack-dashboard/id/org/bluepeak-health.ca",
+     "names": [
+      "Bluepeak Health"
+     ],
+     "types": [
+      "Organisation"
+     ],
+     "score": 0.005
+    }
+   ]
+  },
+  "search: two words, typed": {
+   "cold_ms": 565,
+   "cold_server_ms": 557,
+   "warm_ms": 14,
+   "rows": 10,
+   "sample": [
+    {
+     "node": "https://taferh.github.io/cyberattack-dashboard/id/org/bluepeak-health.ca",
+     "names": [
+      "Bluepeak Health"
+     ],
+     "types": [
+      "Organisation"
+     ],
+     "score": 2.886
+    },
+    {
+     "node": "https://taferh.github.io/cyberattack-dashboard/id/org/name/bluepeak-health--us",
+     "names": [
+      "Bluepeak Health"
+     ],
+     "types": [
+      "Organisation"
+     ],
+     "score": 2.886
+    }
+   ]
+  },
+  "neighbours: organisation": {
+   "cold_ms": 95,
+   "cold_server_ms": 90,
+   "warm_ms": 19,
+   "rows": 18,
+   "sample": [
+    {
+     "direction": "out",
+     "predicate": "country",
+     "node": "US",
+     "names": [],
+     "claims": [
+      {
+       "grade": "confirmed",
+       "speaker": "victim",
+       "quote": "Bluepeak Engineering SA is headquartered in US.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-2497",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/085de354539c6883da4c9433"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "victim",
+       "quote": "Bluepeak Engineering is headquartered in US.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-10267",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/16cd6a4c4a92e007f4ee21f4"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "regulator",
+       "quote": "Bluepeak Engineering is headquartered in US.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-16778",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/1fdb77e72a83fa070249cf9d"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "journalist",
+       "quote": "Bluepeak Engineering SA is headquartered in US.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-17148",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/2c578b9203186d85e09914f0"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "threat-intel",
+       "quote": "Bluepeak Engineering SA is headquartered in US.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-58492",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/33e0d27df5232b0522c179d6"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "victim",
+       "quote": "Bluepeak Engineering SA is headquartered in US.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-38261",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/5b255d052a8a43bfd3e8f9c3"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "regulator",
+       "quote": "Bluepeak Engineering plc is headquartered in US.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-47022",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/5f142ea4e26fea0d9115d080"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "threat-intel",
+       "quote": "Bluepeak Engineering plc is headquartered in US.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-44873",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/630c05d838e1cb478133df91"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "journalist",
+       "quote": "Bluepeak Engineering SA is headquartered in US.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-34482",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/83f358bec3ef3cc575dc5b6a"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "victim",
+       "quote": "Bluepeak Engineering SA is headquartered in US.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-40592",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/9bcb0227450947dbffd7417d"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "threat-intel",
+       "quote": "Bluepeak Engineering Oy is headquartered in US.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-57292",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/a70be50f376868667c6d71d9"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "threat-intel",
+       "quote": "Bluepeak Engineering SA is headquartered in US.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-72129",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/ba8cf09da9848b851ddb02ae"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "journalist",
+       "quote": "Bluepeak Engineering Oy is headquartered in US.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-65102",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/bd89e1feb5985fdaa54176d5"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "regulator",
+       "quote": "Bluepeak Engineering is headquartered in US.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-16436",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/dacaab85662d923e0c87a8ae"
+      }
+     ]
+    },
+    {
+     "direction": "out",
+     "predicate": "nameMentioned",
+     "node": "Bluepeak Engineering SA",
+     "names": [],
+     "claims": [
+      {
+       "grade": "confirmed",
+       "speaker": "victim",
+       "quote": "Bluepeak Engineering SA, a government organisation based in US, ...",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-38261",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/3205ca151c50eeb0d9e34997"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "threat-intel",
+       "quote": "Bluepeak Engineering SA, a government organisation based in US, ...",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-58492",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/3678514640525704190e4825"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "victim",
+       "quote": "Bluepeak Engineering SA, a government organisation based in US, ...",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-40592",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/36e8a5acf83661746cf8fcdd"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "threat-intel",
+       "quote": "Bluepeak Engineering SA, a government organisation based in US, ...",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-72129",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/5af03c79c4edc0b4b4a206ce"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "journalist",
+       "quote": "Bluepeak Engineering SA, a government organisation based in US, ...",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-17148",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/61bb7506a1c9a2fa5e0482f2"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "attacker",
+       "quote": null,
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/leak-tracker-three",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/6f93bd9796e1ec732b5ebf62"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "journalist",
+       "quote": "Bluepeak Engineering SA, a government organisation based in US, ...",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-34482",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/712b324916640a250e2a479b"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "attacker",
+       "quote": null,
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/leak-tracker-three",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/9cc2359b0dc60b15594da3ea"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "victim",
+       "quote": "Bluepeak Engineering SA, a government organisation based in US, ...",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-2497",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/b8071ad2ea43e7fb9be5ceb8"
+      }
+     ]
+    }
+   ]
+  },
+  "neighbours: median group, type Attack": {
+   "cold_ms": 98,
+   "cold_server_ms": 93,
+   "warm_ms": 17,
+   "rows": 25,
+   "sample": [
+    {
+     "direction": "in",
+     "predicate": "attackedBy",
+     "node": "https://taferh.github.io/cyberattack-dashboard/id/attack/811c102e1ad57568",
+     "names": [
+      "Alpinecrest Credit Union 950 AG attack, April 2025"
+     ],
+     "claims": [
+      {
+       "grade": "speculative",
+       "speaker": "threat-intel",
+       "quote": "Researchers linked the intrusion at Alpinecrest Credit Union 950 AG to BlackPanda.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-7940",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/e312cc7464b38ba24db76b9f"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "regulator",
+       "quote": "Researchers linked the intrusion at Alpinecrest Credit Union 950 AG to BlackPanda.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-74762",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/fc7cf3e8c5021bd07cfc9c85"
+      },
+      {
+       "grade": "attributed",
+       "speaker": "victim",
+       "quote": "Researchers linked the intrusion at Alpinecrest Credit Union 950 AG to BlackPanda.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-41326",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/2ef5f860544dde8c64043392"
+      },
+      {
+       "grade": "attributed",
+       "speaker": "regulator",
+       "quote": "Researchers linked the intrusion at Alpinecrest Credit Union 950 AG to BlackPanda.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-4380",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/9a8559029671f59a1a394c97"
+      },
+      {
+       "grade": "speculative",
+       "speaker": "investigator",
+       "quote": "Researchers linked the intrusion at Alpinecrest Credit Union 950 AG to BlackPanda.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-9541",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/98e149cd066292259af5d991"
+      },
+      {
+       "grade": "speculative",
+       "speaker": "regulator",
+       "quote": "Researchers linked the intrusion at Alpinecrest Credit Union 950 AG to BlackPanda.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-8928",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/eba161b7acdc22864e216a77"
+      }
+     ]
+    },
+    {
+     "direction": "in",
+     "predicate": "attackedBy",
+     "node": "https://taferh.github.io/cyberattack-dashboard/id/attack/4f863b610985b859",
+     "names": [
+      "Coastalmark Water LLC attack, August 2026"
+     ],
+     "claims": [
+      {
+       "grade": "speculative",
+       "speaker": "victim",
+       "quote": "Researchers linked the intrusion at Coastalmark Water LLC to BlackPanda.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-21502",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/8cb9410256140ee3f578674c"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "investigator",
+       "quote": "Researchers linked the intrusion at Coastalmark Water LLC to BlackPanda.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-44585",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/37f6153e73b92ffd20c22468"
+      },
+      {
+       "grade": "speculative",
+       "speaker": "investigator",
+       "quote": "Researchers linked the intrusion at Coastalmark Water LLC to BlackPanda.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-7331",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/2e0e07127c583d0f726f2450"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "attacker",
+       "quote": null,
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/leak-tracker-three",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/4c278faec770edfd1b68c77c"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "investigator",
+       "quote": "Researchers linked the intrusion at Coastalmark Water LLC to BlackPanda.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-60337",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/968636b9cdc65359e10d5e12"
+      }
+     ]
+    }
+   ]
+  },
+  "neighbours: top group, type Attack": {
+   "cold_ms": 385,
+   "cold_server_ms": 289,
+   "warm_ms": 227,
+   "rows": 25,
+   "sample": [
+    {
+     "direction": "in",
+     "predicate": "attackedBy",
+     "node": "https://taferh.github.io/cyberattack-dashboard/id/attack/009c0b3fe98f55d2",
+     "names": [
+      "Greenstone Bank GmbH attack, July 2022"
+     ],
+     "claims": [
+      {
+       "grade": "claimed",
+       "speaker": "threat-intel",
+       "quote": "Researchers linked the intrusion at Greenstone Bank GmbH to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-56559",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/fd92c1c428bf01d7c0d5e127"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "victim",
+       "quote": "Researchers linked the intrusion at Greenstone Bank GmbH to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-29623",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/0ea91e3d55e324713225a74c"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "regulator",
+       "quote": "Researchers linked the intrusion at Greenstone Bank GmbH to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-59759",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/d2372315f86bb949222679e1"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "regulator",
+       "quote": "Researchers linked the intrusion at Greenstone Bank GmbH to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-80628",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/256f22030ffce1f56a43ed67"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "attacker",
+       "quote": null,
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/leak-tracker-one",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/c2c81909988256443c2d75ed"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "investigator",
+       "quote": "Researchers linked the intrusion at Greenstone Bank GmbH to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-69418",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/4ecf73541c1082590309bb70"
+      },
+      {
+       "grade": "speculative",
+       "speaker": "investigator",
+       "quote": "Researchers linked the intrusion at Greenstone Bank GmbH to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-41891",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/e18ce6d91d39925b56269c12"
+      }
+     ]
+    },
+    {
+     "direction": "in",
+     "predicate": "attackedBy",
+     "node": "https://taferh.github.io/cyberattack-dashboard/id/attack/01129a4c29344059",
+     "names": [
+      "Northcrest Credit Union Ltd attack, March 2022"
+     ],
+     "claims": [
+      {
+       "grade": "claimed",
+       "speaker": "regulator",
+       "quote": "Researchers linked the intrusion at Northcrest Credit Union Ltd to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-18530",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/480fb964c7c943a6a1d6a6f0"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "attacker",
+       "quote": null,
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/leak-tracker-two",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/92b6fe68ae60da87a1e7df3b"
+      },
+      {
+       "grade": "speculative",
+       "speaker": "regulator",
+       "quote": "Researchers linked the intrusion at Northcrest Credit Union Ltd to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-8492",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/49fd2b6fb935d9d79c8ad32d"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "threat-intel",
+       "quote": "Researchers linked the intrusion at Northcrest Credit Union Ltd to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-51955",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/5373cf21d7d839f316a062b8"
+      },
+      {
+       "grade": "attributed",
+       "speaker": "victim",
+       "quote": "Researchers linked the intrusion at Northcrest Credit Union Ltd to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-58680",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/b9c53d9b8f1074df148c9784"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "investigator",
+       "quote": "Researchers linked the intrusion at Northcrest Credit Union Ltd to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-28206",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/b8b1bb834a0b679bae82ea68"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "threat-intel",
+       "quote": "Researchers linked the intrusion at Northcrest Credit Union Ltd to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-21319",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/041c6820e4e65974416d75c8"
+      }
+     ]
+    }
+   ]
+  },
+  "neighbours: top group, type Attack, query 'clinic'": {
+   "cold_ms": 328,
+   "cold_server_ms": 310,
+   "warm_ms": 51,
+   "rows": 25,
+   "sample": [
+    {
+     "direction": "in",
+     "predicate": "attackedBy",
+     "node": "https://taferh.github.io/cyberattack-dashboard/id/attack/03f1308d62146b6e",
+     "names": [
+      "Swissline Clinic attack, May 2025"
+     ],
+     "claims": [
+      {
+       "grade": "claimed",
+       "speaker": "attacker",
+       "quote": null,
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/leak-tracker-one",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/92c1609927c98d27b970463e"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "investigator",
+       "quote": "Researchers linked the intrusion at Swissline Clinic to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-8101",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/a47421c77fec9794a2c40c3d"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "regulator",
+       "quote": "Researchers linked the intrusion at Swissline Clinic to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-27494",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/d667d38fce2b8bcab6726fe1"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "victim",
+       "quote": "Researchers linked the intrusion at Swissline Clinic to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-23012",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/a66c626fbc6f540d74fb9bff"
+      }
+     ]
+    },
+    {
+     "direction": "in",
+     "predicate": "attackedBy",
+     "node": "https://taferh.github.io/cyberattack-dashboard/id/attack/0f43f27284b7d287",
+     "names": [
+      "Redwind Clinic attack, March 2021"
+     ],
+     "claims": [
+      {
+       "grade": "claimed",
+       "speaker": "journalist",
+       "quote": "Researchers linked the intrusion at Redwind Clinic to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-15149",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/43155fbb8beed36c5af306ec"
+      }
+     ]
+    }
+   ]
+  },
+  "neighbours: top group, all": {
+   "cold_ms": 489,
+   "cold_server_ms": 374,
+   "warm_ms": 311,
+   "rows": 25,
+   "sample": [
+    {
+     "direction": "in",
+     "predicate": "attackedBy",
+     "node": "https://taferh.github.io/cyberattack-dashboard/id/attack/2a2e56348837640e",
+     "names": [
+      "Rapidpath Insurance SA attack, June 2026"
+     ],
+     "claims": [
+      {
+       "grade": "claimed",
+       "speaker": "journalist",
+       "quote": "Researchers linked the intrusion at Rapidpath Insurance SA to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-80224",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/0ebdb18a2f5291dbd51cbe6a"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "attacker",
+       "quote": null,
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/leak-tracker-one",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/1d3104d0519f73dadeef9c4b"
+      },
+      {
+       "grade": "speculative",
+       "speaker": "victim",
+       "quote": "Researchers linked the intrusion at Rapidpath Insurance SA to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-27579",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/245c29c4c7df557489b651cc"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "journalist",
+       "quote": "Researchers linked the intrusion at Rapidpath Insurance SA to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-8438",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/2597133dd25152d533b4a33a"
+      },
+      {
+       "grade": "speculative",
+       "speaker": "victim",
+       "quote": "Researchers linked the intrusion at Rapidpath Insurance SA to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-49857",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/2b1c550064434878470b0a75"
+      },
+      {
+       "grade": "speculative",
+       "speaker": "victim",
+       "quote": "Researchers linked the intrusion at Rapidpath Insurance SA to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-22312",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/2fed339d082e98c01d9d5a7b"
+      }
+     ]
+    },
+    {
+     "direction": "in",
+     "predicate": "attackedBy",
+     "node": "https://taferh.github.io/cyberattack-dashboard/id/attack/3bf0cd5c30b7e148",
+     "names": [
+      "Swisslight Insurance 14 attack, January 2023"
+     ],
+     "claims": [
+      {
+       "grade": "speculative",
+       "speaker": "victim",
+       "quote": "Researchers linked the intrusion at Swisslight Insurance 14 to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-14442",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/030ea9d9ce61320354bba472"
+      },
+      {
+       "grade": "speculative",
+       "speaker": "journalist",
+       "quote": "Researchers linked the intrusion at Swisslight Insurance 14 to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-46721",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/06c370dd7ed70a7224ac74e6"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "threat-intel",
+       "quote": "Researchers linked the intrusion at Swisslight Insurance 14 to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-21762",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/0ae4558b24a5aae938d06d4a"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "attacker",
+       "quote": null,
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/leak-tracker-three",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/216c5ba7fe8e2c8b95def980"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "regulator",
+       "quote": "Researchers linked the intrusion at Swisslight Insurance 14 to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-43742",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/28557ed2bb9537f922b39463"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "victim",
+       "quote": "Researchers linked the intrusion at Swisslight Insurance 14 to EmberCrew.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-39672",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/2dacc05c21e0084279b45a54"
+      }
+     ]
+    }
+   ]
+  },
+  "neighbours: technique, type Attack": {
+   "cold_ms": 113,
+   "cold_server_ms": 104,
+   "warm_ms": 24,
+   "rows": 25,
+   "sample": [
+    {
+     "direction": "in",
+     "predicate": "usedTechnique",
+     "node": "https://taferh.github.io/cyberattack-dashboard/id/attack/3ff8658cdf78e7a7",
+     "names": [
+      "Lakefield Airlines Ltd attack, June 2022"
+     ],
+     "claims": [
+      {
+       "grade": "claimed",
+       "speaker": "journalist",
+       "quote": "The attackers used Technique Blue mark 245 against Lakefield Airlines Ltd.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-67085",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/e064d1d9751a0449329b1597"
+      },
+      {
+       "grade": "attributed",
+       "speaker": "threat-intel",
+       "quote": "The attackers used Technique Blue mark 245 against Lakefield Airlines Ltd.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-13597",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/9642cdfb0e6f47c127e1e345"
+      },
+      {
+       "grade": "speculative",
+       "speaker": "threat-intel",
+       "quote": "The attackers used Technique Blue mark 245 against Lakefield Airlines Ltd.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-17428",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/2b0824b3ed27e6eef1204346"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "threat-intel",
+       "quote": "The attackers used Technique Blue mark 245 against Lakefield Airlines Ltd.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-58290",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/0a239a702207784baae2966b"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "investigator",
+       "quote": "The attackers used Technique Blue mark 245 against Lakefield Airlines Ltd.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-4687",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/92eb00339649f73743e5f1d6"
+      },
+      {
+       "grade": "attributed",
+       "speaker": "journalist",
+       "quote": "The attackers used Technique Blue mark 245 against Lakefield Airlines Ltd.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-73718",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/f93ffbbaa21efe35f8054176"
+      }
+     ]
+    },
+    {
+     "direction": "in",
+     "predicate": "usedTechnique",
+     "node": "https://taferh.github.io/cyberattack-dashboard/id/attack/26b5f0662778336b",
+     "names": [
+      "Bluefield Bank attack, September 2023"
+     ],
+     "claims": [
+      {
+       "grade": "attributed",
+       "speaker": "journalist",
+       "quote": "The attackers used Technique Blue mark 245 against Bluefield Bank.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-60253",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/1c7284ebb9a701aca4d4debe"
+      },
+      {
+       "grade": "speculative",
+       "speaker": "regulator",
+       "quote": "The attackers used Technique Blue mark 245 against Bluefield Bank.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-35011",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/10ecdbd608b28b74cab49e27"
+      },
+      {
+       "grade": "claimed",
+       "speaker": "regulator",
+       "quote": "The attackers used Technique Blue mark 245 against Bluefield Bank.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-17337",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/619828c3cbb761da769db43e"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "investigator",
+       "quote": "The attackers used Technique Blue mark 245 against Bluefield Bank.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-26675",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/b80d4954c12c8a00a75bdde8"
+      },
+      {
+       "grade": "confirmed",
+       "speaker": "journalist",
+       "quote": "The attackers used Technique Blue mark 245 against Bluefield Bank.",
+       "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-34312",
+       "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/ebb7dae1583265270b6d2da1"
+      }
+     ]
+    }
+   ]
+  },
+  "count: attacks_per_year": {
+   "cold_ms": 16,
+   "cold_server_ms": 14,
+   "warm_ms": 2,
+   "rows": 7,
+   "sample": [
+    {
+     "year": "2020",
+     "attacks": "5753"
+    },
+    {
+     "year": "2021",
+     "attacks": "6082"
+    }
+   ]
+  },
+  "count: attacks_per_year, confirmed or attributed": {
+   "cold_ms": 83,
+   "cold_server_ms": 81,
+   "warm_ms": 5,
+   "rows": 7,
+   "sample": [
+    {
+     "year": "2020",
+     "attacks": "3821"
+    },
+    {
+     "year": "2021",
+     "attacks": "4064"
+    }
+   ]
+  },
+  "count: attacks_per_sector 2024": {
+   "cold_ms": 27,
+   "cold_server_ms": 24,
+   "warm_ms": 5,
+   "rows": 18,
+   "sample": [
+    {
+     "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/manufacturing",
+     "attacks": "823"
+    },
+    {
+     "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/healthcare",
+     "attacks": "684"
+    }
+   ]
+  },
+  "count: top_groups in healthcare": {
+   "cold_ms": 53,
+   "cold_server_ms": 51,
+   "warm_ms": 4,
+   "rows": 10,
+   "sample": [
+    {
+     "group": "https://taferh.github.io/cyberattack-dashboard/id/group/embercrew",
+     "name": "EmberCrew",
+     "attacks": "1021"
+    },
+    {
+     "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1188",
+     "name": "LockHunters",
+     "attacks": "481"
+    }
+   ]
+  },
+  "count: group_techniques (top group)": {
+   "cold_ms": 16,
+   "cold_server_ms": 14,
+   "warm_ms": 3,
+   "rows": 15,
+   "sample": [
+    {
+     "technique": "https://taferh.github.io/cyberattack-dashboard/id/technique/T1245",
+     "name": "Technique Blue mark 245",
+     "attacks": "34"
+    },
+    {
+     "technique": "https://taferh.github.io/cyberattack-dashboard/id/technique/T1059",
+     "name": "Technique Golden forge 59",
+     "attacks": "31"
+    }
+   ]
+  },
+  "count: attacks_per_type": {
+   "cold_ms": 17,
+   "cold_server_ms": 15,
+   "warm_ms": 3,
+   "rows": 8,
+   "sample": [
+    {
+     "type": "https://taferh.github.io/cyberattack-dashboard/vocab/attack-type/encryption",
+     "attacks": "20178"
+    },
+    {
+     "type": "https://taferh.github.io/cyberattack-dashboard/vocab/attack-type/data-theft",
+     "attacks": "19967"
+    }
+   ]
+  },
+  "count: attacks_per_country 2023-2025": {
+   "cold_ms": 26,
+   "cold_server_ms": 24,
+   "warm_ms": 4,
+   "rows": 15,
+   "sample": [
+    {
+     "country": "US",
+     "attacks": "7569"
+    },
+    {
+     "country": "GB",
+     "attacks": "1378"
+    }
+   ]
+  },
+  "count: vulnerability_attacks": {
+   "cold_ms": 11,
+   "cold_server_ms": 9,
+   "warm_ms": 5,
+   "rows": 15,
+   "sample": [
+    {
+     "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2022-10247",
+     "id": "CVE-2022-10247",
+     "attacks": "15"
+    },
+    {
+     "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2020-10077",
+     "id": "CVE-2020-10077",
+     "attacks": "14"
+    }
+   ]
+  }
+ }
+}

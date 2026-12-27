@@ -1,0 +1,10 @@
+{
+ "structured": [
+  {"converter": "kev", "path": "tests/fixtures/kev.json"},
+  {"converter": "attack-stix", "path": "tests/fixtures/attack-stix.json"},
+  {"converter": "misp-threat-actor", "path": "tests/fixtures/misp-threat-actor.json"},
+  {"converter": "leaksite", "tracker": "testtracker", "path": "tests/fixtures/leaksite.json"}
+ ],
+ "articles": "tests/fixtures/articles.json",
+ "replay_answers": "tests/fixtures/llm-answers.json"
+}

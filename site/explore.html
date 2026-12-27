@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Explore the graph: cyberattacks since 2020</title>
+<link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
+<script src="common.js" defer></script>
+<script src="graph.js" defer></script>
+<script src="vendor/d3-dispatch.min.js" defer></script>
+<script src="vendor/d3-timer.min.js" defer></script>
+<script src="vendor/d3-quadtree.min.js" defer></script>
+<script src="vendor/d3-force.min.js" defer></script>
+<script src="graphview.js" defer></script>
+<script src="explore.js" defer></script>
+</head>
+<body class="viz-root">
+<header class="top">
+  <div>
+    <h1>Explore the graph</h1>
+    <p class="lede">The knowledge graph links attacks to the groups behind them, the weak points they come through, how they
+      operate and what stops them. Start from anything, open its links, and follow them; or ask how two things are
+      connected. Every line says how strong the evidence for it is. Below, build tables from the data model without
+      writing a query.</p>
+    <p class="meta" id="meta">Loading…</p>
+  </div>
+  <nav>
+    <a href="index.html">Dashboard</a>
+    <a href="explore.html" aria-current="page">Explore</a>
+    <a href="methods.html">Methods</a>
+    <a id="sparql-link" href="/sparql">SPARQL</a>
+  </nav>
+</header>
+
+<form class="filters" id="filters" aria-label="Filters for the graph, the map and the table">
+  <label>From <select id="f-from"></select></label>
+  <label>To <select id="f-to"></select></label>
+  <label>Region <select id="f-region"><option value="">Whole world</option></select></label>
+  <label>Evidence for the victim
+    <select id="f-grade">
+      <option value="">Any, including speculative</option>
+      <option value="claimed">Claimed or better</option>
+      <option value="attributed">Attributed or better</option>
+      <option value="confirmed">Confirmed only</option>
+    </select></label>
+  <button type="reset">Start over</button>
+</form>
+
+<main id="main">
+  <section class="kg-section">
+    <h2>The knowledge graph <span class="q">start anywhere, open links on demand</span></h2>
+    <div class="card wide">
+      <div class="gv-tools" id="gv-tools"></div>
+      <div class="gv-wrap">
+        <div class="gv-canvas" id="gv"></div>
+        <aside class="gv-panel" id="gv-panel" aria-live="polite"></aside>
+      </div>
+      <div class="gv-legend" id="gv-legend"></div>
+      <details class="gv-list" id="gv-list"><summary>What is on screen, as a list</summary><div></div></details>
+    </div>
+  </section>
+
+  <section>
+    <h2>Build a table from the data model <span class="q">click a box</span></h2>
+    <figure class="card wide model" id="model"></figure>
+  </section>
+
+  <section>
+    <h2>Your view</h2>
+    <div class="card wide">
+      <div class="builder" id="builder"></div>
+      <div id="view"></div>
+      <details class="query" id="query"><summary>The query behind this view (SPARQL)</summary><div></div></details>
+    </div>
+  </section>
+
+  <section>
+    <h2>What each link is made of</h2>
+    <figure class="card wide" id="claims"></figure>
+  </section>
+</main>
+
+<aside id="detail" class="detail" hidden aria-label="Details">
+  <button type="button" id="detail-close" aria-label="Close">×</button>
+  <div id="detail-body"></div>
+</aside>
+<div id="pop" class="pop" hidden role="dialog" aria-label="What to do with this box"></div>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<footer>Data: public sources, refreshed weekly. Code and decisions:
+  <a href="https://github.com/taferh/cyberattacks-kg">github.com/taferh/cyberattacks-kg</a>.</footer>
+</body>
+</html>

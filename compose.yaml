@@ -1,0 +1,11 @@
+# Run the Space locally: podman compose up --build  (or docker compose). Then http://localhost:7860
+# Put public .nt files in ./work/public (e.g. from a pipeline run) or set CYBERKG_PUBLIC_REPO.
+services:
+  space:
+    build: {context: ., dockerfile: space/Dockerfile}
+    ports: ["7860:7860"]
+    volumes: ["./work/public:/data/public"]
+    environment:
+      CYBERKG_PUBLIC_REPO: ${CYBERKG_PUBLIC_REPO:-}
+      CYBERKG_INVITED: ${CYBERKG_INVITED:-}
+      HF_TOKEN: ${HF_TOKEN:-}

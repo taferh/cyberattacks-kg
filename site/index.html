@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cyberattacks since 2020: a knowledge graph with evidence</title>
+<link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
+<script src="common.js" defer></script>
+<script src="graph.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body class="viz-root">
+<header class="top">
+  <div>
+    <h1>Cyberattacks since 2020</h1>
+    <p class="lede">Reported attacks from public sources, linked in a knowledge graph. Every fact carries its source
+      and how strong the evidence is. Most victims are named as the attackers' leak sites give them: those are claims,
+      marked "claimed", not confirmed attacks. People are never named, and leak sites are never linked. The real number
+      of attacks is far higher: only attacks that became public are counted.</p>
+    <p class="meta" id="meta">Loading…</p>
+  </div>
+  <nav>
+    <a href="index.html" aria-current="page">Dashboard</a>
+    <a href="explore.html">Explore</a>
+    <a href="methods.html">Methods</a>
+    <a id="sparql-link" href="/sparql">SPARQL</a>
+    <a href="#ask">Ask the graph</a>
+  </nav>
+</header>
+
+<form class="filters" id="filters" aria-label="Filters for every view below">
+  <div class="regions" id="f-region" role="radiogroup" aria-label="Region of the victim"></div>
+  <label>From <select id="f-from"></select></label>
+  <label>To <select id="f-to"></select></label>
+  <label>Sector <select id="f-sector"><option value="">All</option></select></label>
+  <label>Country <select id="f-country"><option value="">All</option></select></label>
+  <label>Type <select id="f-type"><option value="">All</option></select></label>
+  <label>Group <input id="f-group" list="groups" placeholder="Any" size="14"><datalist id="groups"></datalist></label>
+  <label>Evidence for the victim
+    <select id="f-grade">
+      <option value="">Any, including speculative</option>
+      <option value="claimed">Claimed or better</option>
+      <option value="attributed">Attributed or better</option>
+      <option value="confirmed">Confirmed only</option>
+    </select></label>
+  <label class="check"><input type="checkbox" id="f-named"> Named victims only</label>
+  <button type="reset" id="f-reset">Reset</button>
+</form>
+
+<main id="main">
+  <section class="kpis" id="kpis" aria-live="polite"></section>
+
+  <p class="questions-intro">Each section answers a question a security or DevSecOps team asks
+    (<a href="https://github.com/taferh/cyberattacks-kg/blob/main/docs/competency-questions.md">the full list</a>),
+    and shows the path through the knowledge graph that answers it. Click a name to open it in the graph.</p>
+
+  <section>
+    <h2>Which groups hit our sector and region, and are they rising? <span class="q">CQ6</span></h2>
+    <div id="p-who"></div>
+    <div class="grid">
+      <figure class="card wide" id="c-map"></figure>
+      <figure class="card wide" id="c-month"></figure>
+      <figure class="card" id="c-groups"></figure>
+      <figure class="card" id="c-countries"></figure>
+      <figure class="card wide" id="c-heat"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Which vulnerabilities should we patch first? <span class="q">CQ1, CQ3, CQ5</span></h2>
+    <div id="p-patch"></div>
+    <div class="grid">
+      <figure class="card wide" id="c-patch"></figure>
+      <figure class="card" id="c-category"></figure>
+      <figure class="card" id="c-kevcat"></figure>
+      <figure class="card wide" id="c-flow"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>How fast does exploitation follow disclosure? <span class="q">CQ2</span></h2>
+    <div id="p-speed"></div>
+    <div class="grid">
+      <figure class="card" id="c-speed"></figure>
+      <figure class="card" id="c-speed-year"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>How do the most active groups get in, and what stops them? <span class="q">CQ7, CQ11</span></h2>
+    <div id="p-groups"></div>
+    <div class="grid">
+      <figure class="card wide" id="c-groups-in"></figure>
+      <figure class="card wide" id="c-mitigations"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Which leak-site claims do victims confirm, and how long after? <span class="q">CQ12, CQ13</span></h2>
+    <div id="p-confirm"></div>
+    <div class="grid">
+      <figure class="card" id="c-confirm"></figure>
+      <figure class="card" id="c-confirm-delay"></figure>
+      <figure class="card wide" id="c-confirm-groups"></figure>
+      <figure class="card wide" id="c-delay"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Which campaigns and supply-chain attacks produced many victims? <span class="q">CQ9</span></h2>
+    <div id="p-campaigns"></div>
+    <div class="grid">
+      <figure class="card wide" id="c-mcampaigns"></figure>
+      <figure class="card wide" id="c-campaigns"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Techniques and impact</h2>
+    <div class="grid">
+      <figure class="card" id="c-techniques"></figure>
+      <figure class="card" id="c-types"></figure>
+      <figure class="card" id="c-known"></figure>
+      <figure class="card" id="c-impact"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Which attacks involved AI, LLMs or agents? <span class="q">CQ14</span></h2>
+    <figure class="card wide" id="c-ai"></figure>
+  </section>
+
+  <section>
+    <h2>Attacks</h2>
+    <figure class="card wide" id="c-explorer"></figure>
+  </section>
+
+  <section id="ask">
+    <h2>Ask the graph</h2>
+    <div class="card wide ask">
+      <p id="ask-who">The graph agent answers from this graph only, with citations. Invited users:
+        <a id="login" href="/login">sign in with Hugging Face</a>. Others can use their own Hugging Face token, which is
+        sent with the question and not stored.</p>
+      <textarea id="ask-q" rows="2" maxlength="1000" placeholder="Which groups attacked hospitals in Germany in 2026?"></textarea>
+      <div class="ask-row"><input id="ask-key" type="password" placeholder="Your Hugging Face token (optional)" autocomplete="off">
+        <button id="ask-go" type="button">Ask</button></div>
+      <div id="ask-out" aria-live="polite"></div>
+    </div>
+  </section>
+</main>
+
+<aside id="detail" class="detail" hidden aria-label="Attack details">
+  <button type="button" id="detail-close" aria-label="Close">×</button>
+  <div id="detail-body"></div>
+</aside>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<footer>Data: public sources, refreshed weekly. Code and decisions:
+  <a href="https://github.com/taferh/cyberattacks-kg">github.com/taferh/cyberattacks-kg</a>.</footer>
+</body>
+</html>

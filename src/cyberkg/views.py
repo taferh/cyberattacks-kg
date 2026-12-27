@@ -1,0 +1,453 @@
+"""The prepared views: the public graph exported as small JSON files for the dashboard (ADR 0024).
+
+    python -m cyberkg views --endpoint http://localhost:7002 --out site/data
+
+Runs fixed queries against the publication-filtered graph only, so nothing the dashboard shows can name an
+anonymous victim. One row per attack, with its facts and how well each is supported; the page filters and
+counts in the browser, so every chart and table agrees with the same filters.
+
+Files:
+- attacks.json   one row per attack (columns listed in the file), plus `dict`: labels of the IRIs used
+- campaigns.json proposed campaigns (inferred; never reported facts) with their attacks and the rule
+- entities.json  what reference sources say about the groups, techniques and vulnerabilities (ADR 0036): group
+                 aliases, suspected state, techniques, software and the CVEs a source says they exploit; technique
+                 tactics and mitigations; CVE dates, severity, EPSS, weakness, product, vendor and product
+                 category; MITRE campaigns; software and mitigations. Every CVE in KEV is included, whether or not
+                 an attack here is linked to it. The dashboard's question sections and the explorer
+                 (site/explore.js) navigate attacks and these links together
+- meta.json      when it was made, counts, and which fields are known for how many attacks
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import ns, tools
+from .checks import PREFIXES
+
+GRADES = ["confirmed", "attributed", "claimed", "speculative", "inferred"]
+P = PREFIXES + "PREFIX schema: <https://schema.org/>\n"
+
+SINCE = "2020-01-01"  # ADR 0002: attacks since 2020; an older one a news article mentions stays in the graph only
+
+ATTACKS = P + """
+SELECT ?a ?date ?listed ?disclosed ?discovered ?v ?vname ?vmention ?sector ?country ?size ?logo
+       ?records ?down ?ransom ?paid ?agents ?human ?directed WHERE {
+  ?a a cy:Attack .
+  OPTIONAL { ?a cy:attackDate ?date } OPTIONAL { ?a cy:listedDate ?listed }
+  OPTIONAL { ?a cy:disclosureDate ?disclosed } OPTIONAL { ?a cy:discoveryDate ?discovered }
+  OPTIONAL { ?a cy:victim ?v .
+    OPTIONAL { ?v rdfs:label ?vname } OPTIONAL { ?v cy:nameMentioned ?vmention } OPTIONAL { ?v cy:sector ?sector } OPTIONAL { ?v cy:country ?country }
+    OPTIONAL { ?v cy:sizeBand ?size } OPTIONAL { ?v schema:logo ?logo } }
+  OPTIONAL { ?a cy:recordsLeaked ?records } OPTIONAL { ?a cy:downtimeDays ?down }
+  OPTIONAL { ?a cy:ransomDemandedUSD ?ransom } OPTIONAL { ?a cy:ransomPaidUSD ?paid }
+  OPTIONAL { ?a cy:aiAgentCount ?agents } OPTIONAL { ?a cy:humanRole ?human } OPTIONAL { ?a cy:directedBy ?directed }
+}"""
+
+MULTI = {  # column → predicate, one query each: attacks have several of these
+    "types": "cy:attackType", "groups": "cy:attackedBy", "techniques": "cy:usedTechnique",
+    "campaigns": "cy:partOf", "entry": "cy:entryPoint", "ai_roles": "cy:aiRole", "swarm": "cy:swarmSign",
+}
+# column → predicate, split by grade: stated by a source, or inferred by a rule (ADR 0036)
+STATED_OR_INFERRED = {"vulns": "cy:exploits", "later_reported": "cy:laterReportedAs"}
+
+GRADE_OF = {  # column → the fact whose best grade is kept
+    "victim_grade": "cy:victim", "group_grade": "cy:attackedBy", "ai_grade": ("cy:aiRole", "cy:aiAgentCount"),
+}
+
+SOURCES = P + """
+SELECT ?a (COUNT(DISTINCT ?src) AS ?n) WHERE { ?a a cy:Attack . GRAPH ?c { ?a ?p ?o } ?c cy:source ?src } GROUP BY ?a"""
+
+SOURCE_KINDS = P + """
+SELECT DISTINCT ?a ?kind WHERE { ?a a cy:Attack . GRAPH ?c { ?a ?p ?o } ?c cy:source ?src . ?src cy:sourceKind ?kind }"""
+
+GROUPS = P + """
+SELECT ?g ?name ?alias ?state WHERE { ?g a cy:AttackerGroup .
+  OPTIONAL { ?g rdfs:label ?name } OPTIONAL { ?g cy:alias ?alias } OPTIONAL { ?g cy:suspectedState ?state } }"""
+GROUP_TECHNIQUES = P + "SELECT DISTINCT ?g ?t WHERE { ?g a cy:AttackerGroup ; cy:usesTechnique ?t }"
+TECHNIQUES = P + """
+SELECT ?t ?name ?id ?tactic WHERE { ?t a cy:Technique .
+  OPTIONAL { ?t rdfs:label ?name } OPTIONAL { ?t cy:mitreId ?id } OPTIONAL { ?t cy:tactic ?tactic } }"""
+VULNS = P + """
+SELECT ?v ?cve ?product ?vendor ?kev ?ransomware WHERE { ?v a cy:Vulnerability .
+  OPTIONAL { ?v cy:cveId ?cve } OPTIONAL { ?v cy:knownExploitedSince ?kev } OPTIONAL { ?v cy:usedInRansomware ?ransomware }
+  OPTIONAL { ?v cy:affectsProduct ?p . OPTIONAL { ?p rdfs:label ?product } OPTIONAL { ?p cy:vendor ?vendor } } }"""
+
+LABELS = P + """
+SELECT ?x ?name ?extra WHERE {
+  { ?x a cy:AttackerGroup ; rdfs:label ?name }
+  UNION { ?x a cy:Technique ; rdfs:label ?name OPTIONAL { ?x cy:mitreId ?extra } }
+  UNION { ?x a cy:Vulnerability . OPTIONAL { ?x cy:cveId ?name } OPTIONAL { ?x cy:publishedDate ?extra } }
+  UNION { ?x a skos:Concept ; skos:prefLabel ?name FILTER (LANG(?name) = "en") }
+  UNION { ?x a cy:Campaign . OPTIONAL { ?x rdfs:label ?name } }
+}"""
+
+CAMPAIGNS = P + """
+SELECT ?campaign ?name ?a ?grade ?rule WHERE {
+  ?campaign a cy:Campaign . OPTIONAL { ?campaign rdfs:label ?name }
+  GRAPH ?c { ?a cy:partOf ?campaign } ?c cy:evidenceGrade ?grade . OPTIONAL { ?c cy:rule ?rule }
+}"""
+
+COLUMNS = ["id", "date", "date_kind", "victim", "named", "sector", "country", "size", "logo", "disclosed",
+           "records", "downtime_days", "ransom_usd", "ransom_paid_usd", "ai_agents", "human_role", "directed_by",
+           *MULTI, "vulns", "vulns_inferred", "later_reported", *GRADE_OF, "sources", "source_kinds"]
+
+
+def _short(iri: str | None) -> str | None:
+    """A vocabulary IRI as `scheme/value` (sector/healthcare); other IRIs unchanged."""
+    if iri is None:
+        return None
+    for base in (ns.VOCAB, ns.ID):
+        if iri.startswith(base):
+            return iri.removeprefix(base)
+    return iri
+
+
+def _num(x: str | None):
+    if x is None:
+        return None
+    try:
+        f = float(x)
+    except ValueError:
+        return None
+    return int(f) if f.is_integer() else round(f, 2)
+
+
+def display_name(names: list[str]) -> str | None:
+    """The name to show: the most often given, preferring a real name to a bare domain (leak sites often
+    give only the domain)."""
+    if not names:
+        return None
+    counts: dict[str, int] = defaultdict(int)
+    for n in names:
+        counts[n] += 1
+    return min(counts, key=lambda n: (_DOMAIN.match(n) is not None, -counts[n], len(n), n))
+
+
+_DOMAIN = re.compile(r"^[\w-]+(\.[\w-]+)+$")
+
+
+def group_name(names: list[str]) -> str:
+    """One name for a group that sources call several ways once merged ("akira", "Akira", "Storm-1567"): the
+    spelling most sources share, capitalised if any source capitalises it."""
+    by_key: dict[str, list[str]] = defaultdict(list)
+    for n in names:
+        by_key[re.sub(r"[^a-z0-9]", "", n.lower())].append(n)
+    best = max(by_key.values(), key=lambda v: (len(v), -min(len(x) for x in v)))
+    return min(best, key=lambda n: (n == n.lower(), len(n), n))
+
+
+def best_grade(grades) -> str | None:
+    ranks = [GRADES.index(g) for g in grades if g in GRADES]
+    return GRADES[min(ranks)] if ranks else None
+
+
+def build(execute: tools.Execute) -> dict[str, object]:
+    rows: dict[str, dict] = {}
+    names: dict[str, list[str]] = defaultdict(list)
+    for r in execute(ATTACKS):
+        a = r["a"]
+        names[a] += [x for x in (r.get("vname"), r.get("vmention")) if x]
+        if a in rows:  # several values of a single-valued field: keep the first, deterministically
+            continue
+        date, kind = (r.get("date"), "attack") if r.get("date") else \
+                     (r.get("listed"), "listed") if r.get("listed") else \
+                     (r.get("disclosed"), "disclosed") if r.get("disclosed") else (r.get("discovered"), "discovered")
+        # publication (publish.py) already decided who is named: anonymous victims have /anon/ IRIs and no names
+        named = "/anon/" not in (r.get("v") or "")
+        rows[a] = {  # keyed by full IRI; the row's id is short (attack/..., prefix ns.ID)
+            "id": _short(a), "date": (date or "")[:10] or None, "date_kind": kind if date else None,
+            "victim": None, "named": named and bool(r.get("v")),
+            "sector": _short(r.get("sector")), "country": r.get("country"), "size": _short(r.get("size")),
+            "logo": r.get("logo") if named else None, "disclosed": (r.get("disclosed") or "")[:10] or None,
+            "records": _num(r.get("records")), "downtime_days": _num(r.get("down")),
+            "ransom_usd": _num(r.get("ransom")), "ransom_paid_usd": _num(r.get("paid")),
+            "ai_agents": _short(r.get("agents")), "human_role": _short(r.get("human")),
+            "directed_by": _short(r.get("directed")),
+        }
+    before = [a for a, row in rows.items() if row["date"] and row["date"] < SINCE]
+    for a in before:
+        del rows[a]
+    for a, row in rows.items():
+        row["victim"] = display_name(names[a]) if row["named"] else None
+        row["named"] = row["victim"] is not None
+        if not row["named"]:
+            row["logo"] = None
+    for col, pred in MULTI.items():
+        values: dict[str, set] = defaultdict(set)
+        for r in execute(P + f"SELECT ?a ?x WHERE {{ ?a a cy:Attack ; {pred} ?x }}"):
+            values[r["a"]].add(_short(r["x"]))
+        for a, row in rows.items():
+            row[col] = sorted(values.get(a, ()))
+    for col, pred in STATED_OR_INFERRED.items():
+        stated: dict[str, set] = defaultdict(set)
+        inferred: dict[str, set] = defaultdict(set)
+        for r in execute(P + f"SELECT DISTINCT ?a ?x ?g WHERE {{ ?a a cy:Attack . GRAPH ?c {{ ?a {pred} ?x }} "
+                             f"?c cy:evidenceGrade ?g }}"):
+            (inferred if r["g"].endswith("/inferred") else stated)[r["a"]].add(_short(r["x"]))
+        for a, row in rows.items():
+            if col == "vulns":
+                row["vulns"] = sorted(stated.get(a, ()))
+                row["vulns_inferred"] = sorted(inferred.get(a, set()) - stated.get(a, set()))
+            else:  # only a rule links a claim to its later report
+                row[col] = sorted(stated.get(a, set()) | inferred.get(a, set()))
+    for col, pred in GRADE_OF.items():
+        grades: dict[str, set] = defaultdict(set)
+        preds = pred if isinstance(pred, tuple) else (pred,)
+        pat = (f"VALUES ?p {{ {' '.join(preds)} }} GRAPH ?c {{ ?a ?p ?o }}"
+               if len(preds) > 1 else f"GRAPH ?c {{ ?a {preds[0]} ?o }}")
+        for r in execute(P + f"SELECT DISTINCT ?a ?g WHERE {{ ?a a cy:Attack . {pat} "
+                             f"?c cy:evidenceGrade ?g }}"):
+            grades[r["a"]].add(r["g"].rsplit("/", 1)[-1])
+        for a, row in rows.items():
+            row[col] = best_grade(grades.get(a, ()))
+    sources = {r["a"]: int(r["n"]) for r in execute(SOURCES)}
+    for a, row in rows.items():
+        row["sources"] = sources.get(a, 0)
+    kinds: dict[str, set] = defaultdict(set)
+    for r in execute(SOURCE_KINDS):
+        kinds[r["a"]].add(_short(r["kind"]))
+    for a, row in rows.items():
+        row["source_kinds"] = sorted(kinds.get(a, ()))
+
+    labels: dict[str, dict] = {}
+    all_names: dict[str, list[str]] = defaultdict(list)
+    for r in execute(LABELS):
+        key = _short(r["x"])
+        e = labels.setdefault(key, {})
+        if r.get("name"):
+            all_names[key].append(r["name"])
+        if r.get("extra") and "extra" not in e:
+            e["extra"] = r["extra"][:10] if r["extra"][:4].isdigit() else r["extra"]
+    for key, e in labels.items():
+        if all_names.get(key):
+            e["name"] = group_name(all_names[key]) if key.startswith("group/") else sorted(all_names[key])[0]
+    used = {v for row in rows.values() for c in (*MULTI, "vulns", "vulns_inferred", "sector", "size", "ai_agents",
+                                                 "human_role", "directed_by", "source_kinds")
+            for v in (row[c] if isinstance(row[c], list) else [row[c]]) if v}
+
+    camps: dict[str, dict] = {}
+    for r in execute(CAMPAIGNS):
+        c = camps.setdefault(r["campaign"], {"id": r["campaign"], "name": r.get("name"), "attacks": set(),
+                                             "grades": set(), "rules": set()})
+        c["attacks"].add(r["a"])
+        c["grades"].add(r["grade"].rsplit("/", 1)[-1])
+        if r.get("rule"):
+            c["rules"].add(r["rule"])
+    campaigns = [{"id": _short(c["id"]), "name": c["name"], "attacks": sorted(_short(a) for a in c["attacks"]), "grade": best_grade(c["grades"]),
+                  "rules": sorted(c["rules"])} for c in sorted(camps.values(), key=lambda c: -len(c["attacks"]))]
+
+    ordered = sorted(rows.values(), key=lambda r: (r["date"] or "", r["id"]), reverse=True)
+    known = {c: sum(1 for r in ordered if r[c] not in (None, [], False)) for c in COLUMNS if c not in ("id", "named")}
+    meta = {
+        "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "attacks": len(ordered), "named_victims": sum(r["named"] for r in ordered),
+        "first_date": min((r["date"] for r in ordered if r["date"]), default=None),
+        "last_date": max((r["date"] for r in ordered if r["date"]), default=None),
+        "known": known, "before_2020_left_out": len(before), "campaigns": len(campaigns), "grades": GRADES, "id_base": ns.ID, "vocab_base": ns.VOCAB,
+    }
+    return {
+        "attacks.json": {**encode(ordered), "dict": {k: v for k, v in sorted(labels.items()) if k in used}},
+        "campaigns.json": campaigns,
+        "entities.json": entities(execute, rows.values()),
+        "meta.json": meta,
+    }
+
+
+GROUP_SOFTWARE = P + "SELECT DISTINCT ?g ?s WHERE { ?g a cy:AttackerGroup ; cy:usesSoftware ?s }"
+EXPLOITS = P + """SELECT DISTINCT ?x ?v ?grade WHERE {
+  GRAPH ?c { ?x cy:exploits ?v } ?c cy:evidenceGrade ?grade . FILTER NOT EXISTS { ?x a cy:Attack } }"""
+SOFTWARE = P + """SELECT ?s ?name ?kind ?category ?id WHERE { ?s a cy:Software .
+  OPTIONAL { ?s rdfs:label ?name } OPTIONAL { ?s cy:softwareKind ?kind } OPTIONAL { ?s cy:toolCategory ?category }
+  OPTIONAL { ?s cy:mitreId ?id } }"""
+MITIGATIONS = P + """SELECT ?m ?name ?id ?t WHERE { ?m a cy:Mitigation .
+  OPTIONAL { ?m rdfs:label ?name } OPTIONAL { ?m cy:mitreId ?id } OPTIONAL { ?m cy:mitigates ?t } }"""
+CAMPAIGN_REF = P + """SELECT ?c ?name ?id ?first ?last ?group WHERE { ?c a cy:Campaign ; cy:mitreId ?id .
+  OPTIONAL { ?c rdfs:label ?name } OPTIONAL { ?c cy:firstSeen ?first } OPTIONAL { ?c cy:lastSeen ?last }
+  OPTIONAL { ?c cy:attributedTo ?group } }"""
+VULN_FACTS = P + """SELECT ?v ?cve ?name ?published ?kev ?ransomware ?cvss ?severity ?epss ?pct ?auto WHERE {
+  ?v a cy:Vulnerability . OPTIONAL { ?v cy:cveId ?cve } OPTIONAL { ?v rdfs:label ?name }
+  OPTIONAL { ?v cy:publishedDate ?published } OPTIONAL { ?v cy:knownExploitedSince ?kev }
+  OPTIONAL { ?v cy:usedInRansomware ?ransomware } OPTIONAL { ?v cy:cvssScore ?cvss } OPTIONAL { ?v cy:cvssSeverity ?severity }
+  OPTIONAL { ?v cy:epssScore ?epss } OPTIONAL { ?v cy:epssPercentile ?pct } OPTIONAL { ?v cy:automatable ?auto } }"""
+VULN_PRODUCTS = P + """SELECT ?v ?product ?vendor ?category ?kevp WHERE { ?v a cy:Vulnerability .
+  GRAPH ?c { ?v cy:affectsProduct ?p } ?c cy:source ?src . BIND (?src = <%s> AS ?kevp)
+  OPTIONAL { ?p rdfs:label ?product } OPTIONAL { ?p cy:vendor ?vendor } OPTIONAL { ?p cy:productCategory ?category } }""" % (ns.ID + "source/cisa-kev")
+VULN_WEAKNESS = P + "SELECT DISTINCT ?v ?w ?name WHERE { ?v cy:weakness ?w . OPTIONAL { ?w rdfs:label ?name } }"
+CATEGORIES = P + """SELECT ?x ?name WHERE { ?x skos:inScheme <%sproduct-category> ; skos:prefLabel ?name
+  FILTER (LANG(?name) = "en") }""" % ns.VOCAB
+
+
+def entities(execute: tools.Execute, rows) -> dict:
+    """Reference facts behind the competency questions (docs/competency-questions.md), small enough for the
+    browser: groups (and the CVEs sources say they exploit, with the grade), techniques and their mitigations,
+    vulnerabilities (all of KEV, and any linked to a group, campaign or attack here), MITRE campaigns, software."""
+    rows = list(rows)
+    used_groups = {g for r in rows for g in r["groups"]}
+    exploits: dict[str, dict[str, str]] = defaultdict(dict)  # group or campaign → {vuln: best grade}
+    for r in execute(EXPLOITS):
+        x, v, g = _short(r["x"]), _short(r["v"]), r["grade"].rsplit("/", 1)[-1]
+        exploits[x][v] = best_grade([g, exploits[x].get(v)])
+    campaign_rows = execute(CAMPAIGN_REF)
+    campaign_groups = {_short(r["group"]) for r in campaign_rows if r.get("group")}
+    groups: dict[str, dict] = {}
+    names: dict[str, list[str]] = defaultdict(list)
+    for r in execute(GROUPS):
+        k = _short(r["g"])
+        if k not in used_groups and k not in exploits and k not in campaign_groups:
+            continue
+        g = groups.setdefault(k, {"name": None, "aliases": set(), "state": None, "techniques": set(), "software": set()})
+        if r.get("name"):
+            names[k].append(r["name"])
+        if r.get("alias"):
+            g["aliases"].add(r["alias"])
+        g["state"] = g["state"] or r.get("state")
+    for k, g in groups.items():
+        g["name"] = group_name(names[k]) if names.get(k) else None
+        g["aliases"] = {a for a in g["aliases"] if a != g["name"]} | {n for n in names.get(k, ()) if n.lower() != (g["name"] or "").lower()}
+        g["cves"] = dict(sorted(exploits.get(k, {}).items()))
+    for r in execute(GROUP_TECHNIQUES):
+        k = _short(r["g"])
+        if k in groups:
+            groups[k]["techniques"].add(_short(r["t"]))
+    for r in execute(GROUP_SOFTWARE):
+        k = _short(r["g"])
+        if k in groups:
+            groups[k]["software"].add(_short(r["s"]))
+
+    campaigns: dict[str, dict] = {}
+    for r in campaign_rows:
+        k = _short(r["c"])
+        c = campaigns.setdefault(k, {"name": r.get("name"), "id": r.get("id"), "first": (r.get("first") or "")[:10] or None,
+                                     "last": (r.get("last") or "")[:10] or None, "groups": set()})
+        if r.get("group"):
+            c["groups"].add(_short(r["group"]))
+    for k, c in campaigns.items():
+        c["cves"] = dict(sorted(exploits.get(k, {}).items()))
+
+    wanted = {t for r in rows for t in r["techniques"]} | {t for g in groups.values() for t in g["techniques"]}
+    techniques: dict[str, dict] = {}
+    for r in execute(TECHNIQUES):
+        k = _short(r["t"])
+        if k not in wanted:
+            continue
+        t = techniques.setdefault(k, {"name": None, "id": None, "tactics": set(), "mitigations": set()})
+        t["name"] = t["name"] or r.get("name")
+        t["id"] = t["id"] or r.get("id")
+        if r.get("tactic"):
+            t["tactics"].add(r["tactic"])
+    mitigations: dict[str, dict] = {}
+    for r in execute(MITIGATIONS):
+        k = _short(r["m"])
+        mitigations.setdefault(k, {"name": r.get("name"), "id": r.get("id")})
+        if r.get("t") and _short(r["t"]) in techniques:
+            techniques[_short(r["t"])]["mitigations"].add(k)
+
+    soft_wanted = {s for g in groups.values() for s in g["software"]}
+    software: dict[str, dict] = {}
+    for r in execute(SOFTWARE):
+        k = _short(r["s"])
+        if k not in soft_wanted:
+            continue
+        s = software.setdefault(k, {"name": r.get("name"), "kind": r.get("kind"), "id": r.get("id"), "categories": set()})
+        if r.get("category"):
+            s["categories"].add(r["category"])
+        s["kind"] = s["kind"] or r.get("kind")
+        s["id"] = s["id"] or r.get("id")
+
+    vuln_wanted = ({v for r in rows for v in (*r["vulns"], *r["vulns_inferred"])}
+                   | {v for x in exploits.values() for v in x})
+    vulns: dict[str, dict] = {}
+    for r in execute(VULN_FACTS):
+        k = _short(r["v"])
+        if k not in vuln_wanted and not r.get("kev"):
+            continue
+        v = vulns.setdefault(k, {"cve": None, "name": None, "published": None, "kev": None, "ransomware": None,
+                                 "cvss": None, "severity": None, "epss": None, "epss_pct": None, "automatable": None})
+        for f, col in (("cve", "cve"), ("name", "name"), ("severity", "severity")):
+            v[f] = v[f] or r.get(col)
+        for f, col in (("published", "published"), ("kev", "kev")):
+            v[f] = v[f] or (r.get(col) or "")[:10] or None
+        for f, col in (("cvss", "cvss"), ("epss", "epss"), ("epss_pct", "pct")):
+            if v[f] is None and r.get(col) is not None:
+                v[f] = _num(r[col]) if f == "cvss" else round(float(r[col]), 4)
+        for f, col in (("ransomware", "ransomware"), ("automatable", "auto")):
+            if r.get(col) is not None:
+                v[f] = v[f] or r[col] in ("true", "1")
+    products: dict[str, list] = defaultdict(list)
+    for r in execute(VULN_PRODUCTS):
+        k = _short(r["v"])
+        if k in vulns:
+            products[k].append((r.get("kevp") not in ("true", "1"), r.get("vendor") or "", r.get("product") or "",
+                                _short(r.get("category"))))
+    for k, ps in products.items():
+        kevp, vendor, product, cat = sorted(ps)[0]  # KEV's naming first, then alphabetical
+        vulns[k].update({"vendor": vendor or None, "product": product or None, "category": cat})
+    weaknesses: dict[str, str] = {}
+    for r in execute(VULN_WEAKNESS):
+        k = _short(r["v"])
+        if k in vulns:
+            vulns[k].setdefault("cwe", set()).add(_short(r["w"]))
+            weaknesses[_short(r["w"])] = r.get("name") or _short(r["w"]).split("/")[-1]
+
+    def plain(d):
+        return {k: (sorted(v) if isinstance(v, set) else v) for k, v in d.items() if v not in (None, set(), "", {})}
+    return {"groups": {k: plain(v) for k, v in sorted(groups.items())},
+            "techniques": {k: plain(v) for k, v in sorted(techniques.items())},
+            "mitigations": {k: plain(v) for k, v in sorted(mitigations.items())
+                            if any(k in t["mitigations"] for t in techniques.values())},
+            "software": {k: plain(v) for k, v in sorted(software.items())},
+            "campaigns": {k: plain(v) for k, v in sorted(campaigns.items())},
+            "vulns": {k: plain(v) for k, v in sorted(vulns.items())},
+            "weaknesses": dict(sorted(weaknesses.items())),
+            "categories": {_short(r["x"]): r["name"] for r in execute(CATEGORIES)}}
+
+
+def encode(rows: list[dict]) -> dict:
+    """Column by column, so a value repeated in thousands of rows is written once (format 2):
+      {"c": value}                       every row has this value;
+      {"v": [values], "i": [indexes]}    a column with few distinct values: each row's index into the values;
+      {"a": [values], "prefix": text}    any other column, with a prefix all its values share left out.
+    About a fifth of the row-by-row size for 40,000 attacks. `decode` (and site/app.js) read it back."""
+    cols = {}
+    for c in COLUMNS:
+        vals = [r[c] for r in rows]
+        keys = [json.dumps(v, sort_keys=True) for v in vals]
+        distinct = list(dict.fromkeys(keys))
+        if len(distinct) <= 1:
+            cols[c] = {"c": vals[0] if vals else None}
+        elif len(distinct) <= max(16, len(vals) // 4):
+            index = {k: i for i, k in enumerate(distinct)}
+            cols[c] = {"v": [json.loads(k) for k in distinct], "i": [index[k] for k in keys]}
+        else:
+            strs = [v for v in vals if isinstance(v, str)]
+            prefix = os.path.commonprefix(strs) if len(strs) == len(vals) else ""
+            cols[c] = {"a": [v[len(prefix):] for v in vals] if prefix else vals, **({"prefix": prefix} if prefix else {})}
+    return {"format": 2, "n": len(rows), "columns": cols}
+
+
+def decode(attacks: dict) -> list[dict]:
+    n, out = attacks["n"], {}
+    for c, e in attacks["columns"].items():
+        if "c" in e:
+            out[c] = [e["c"]] * n
+        elif "v" in e:
+            out[c] = [e["v"][i] for i in e["i"]]
+        else:
+            out[c] = [e.get("prefix", "") + v for v in e["a"]] if e.get("prefix") else e["a"]
+    return [{c: out[c][k] for c in out} for k in range(n)]
+
+
+def write(files: dict[str, object], out: Path) -> dict[str, int]:
+    out.mkdir(parents=True, exist_ok=True)
+    sizes = {}
+    for name, data in files.items():
+        text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        (out / name).write_text(text, encoding="utf-8")
+        sizes[name] = len(text)
+    return sizes

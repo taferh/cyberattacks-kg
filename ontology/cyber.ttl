@@ -1,0 +1,354 @@
+@prefix cy:    <https://taferh.github.io/cyberattack-dashboard/ns#> .
+@prefix vocab: <https://taferh.github.io/cyberattack-dashboard/vocab/> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos:  <http://www.w3.org/2004/02/skos/core#> .
+@prefix dct:   <http://purl.org/dc/terms/> .
+@prefix schema: <https://schema.org/> .
+
+# The cyberattacks-kg ontology: STIX 2.1 objects as OWL classes, plus the project extension
+# (ADR 0015). Each class that corresponds to a STIX object carries cy:stixType; classes without it
+# are the extension. Terms are defined in CONTEXT.md.
+
+<https://taferh.github.io/cyberattack-dashboard/ns>
+    a owl:Ontology ;
+    rdfs:label "Cyberattack dashboard ontology (STIX 2.1 + extension)"@en ;
+    dct:description "STIX 2.1 objects used as OWL classes, extended with attack, claim, directing party, AI involvement and attack type. See docs/adr/0015."@en ;
+    owl:versionInfo "0.2.0" ;
+    rdfs:seeAlso <https://github.com/taferh/cyberattacks-kg/blob/main/docs/competency-questions.md> .
+
+cy:stixType a owl:AnnotationProperty ;
+    rdfs:label "STIX 2.1 object type"@en ;
+    rdfs:comment "The STIX 2.1 object type a class corresponds to. Classes without it belong to the project extension."@en .
+
+# ---------------------------------------------------------------- classes
+
+cy:Attack a owl:Class ;
+    rdfs:label "Attack"@en ;
+    cy:stixType "incident" ;
+    rdfs:comment "One victim organisation hit in one intrusion, however many people or agents took part. The unit the dashboard counts (ADR 0007). Extends the STIX 2.1 incident stub."@en .
+
+cy:Campaign a owl:Class ;
+    rdfs:label "Campaign"@en ;
+    cy:stixType "campaign" ;
+    rdfs:comment "A set of attacks linked by a shared attacker, supplier, product or vulnerability within a short period."@en .
+
+cy:AttackerGroup a owl:Class ;
+    rdfs:label "Attacker group"@en ;
+    cy:stixType "intrusion-set" ;
+    rdfs:comment "The group that carried out attacks, with its aliases and rebrands. For unsanctioned agent attacks, the operator of the agents (ADR 0005)."@en .
+
+cy:Technique a owl:Class ;
+    rdfs:label "Technique"@en ;
+    cy:stixType "attack-pattern" ;
+    rdfs:comment "An attacker behaviour, identified by its MITRE ATT&CK ID."@en .
+
+cy:Vulnerability a owl:Class ;
+    rdfs:label "Vulnerability"@en ;
+    cy:stixType "vulnerability" ;
+    rdfs:comment "A vulnerability, identified by its CVE ID."@en .
+
+cy:Product a owl:Class ;
+    rdfs:label "Product"@en ;
+    cy:stixType "software" ;
+    rdfs:comment "A vendor's product that a vulnerability affects."@en .
+
+cy:Organisation a owl:Class ;
+    rdfs:label "Organisation"@en ;
+    cy:stixType "identity" ;
+    rdfs:comment "A victim or supplier organisation, identified primarily by web domain (ADR 0011)."@en .
+
+cy:Source a owl:Class ;
+    rdfs:label "Source"@en ;
+    cy:stixType "report" ;
+    rdfs:comment "A publication or dataset that makes claims about attacks."@en .
+
+cy:Claim a owl:Class ;
+    rdfs:label "Claim"@en ;
+    rdfs:comment "One statement by one source, with its evidence grade and the quoted passage or source record it comes from. In the RDF 1.2 files a claim is the reifier of the claimed statement; in QLever it is the named graph holding it (ADR 0016, ADR 0020)."@en .
+
+cy:InferredFact a owl:Class ;
+    rdfs:subClassOf cy:Claim ;
+    rdfs:label "Inferred fact"@en ;
+    rdfs:comment "A claim derived by the ontology or a rule, never reported by a source. Carries the rule and the claims it rests on (ADR 0017)."@en .
+
+cy:EntryPoint a owl:Class ;
+    rdfs:label "Entry point"@en ;
+    rdfs:comment "How the attacker first got in when it is not a specific vulnerability: phishing, stolen credentials, compromised supplier and so on."@en .
+
+cy:Software a owl:Class ;
+    rdfs:label "Software (malware or tool)"@en ;
+    cy:stixType "malware" ;
+    rdfs:comment "Malware or a legitimate tool that attackers use (STIX malware and tool), identified by name; MITRE ATT&CK software IDs where known (ADR 0036, CQ7)."@en .
+
+cy:Mitigation a owl:Class ;
+    rdfs:label "Mitigation"@en ;
+    cy:stixType "course-of-action" ;
+    rdfs:comment "A defensive measure that covers attacker techniques, identified by its MITRE ATT&CK ID (ADR 0036, CQ7)."@en .
+
+cy:Weakness a owl:Class ;
+    rdfs:label "Weakness"@en ;
+    rdfs:comment "A kind of software flaw, identified by its CWE ID; groups vulnerabilities by cause (ADR 0036)."@en .
+
+# ---------------------------------------------------------------- attack properties
+
+cy:victim a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range cy:Organisation ; rdfs:label "victim"@en .
+cy:attackedBy a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range cy:AttackerGroup ; rdfs:label "attacked by"@en .
+cy:directedBy a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range skos:Concept ; rdfs:label "directing party"@en ;
+    rdfs:comment "Value from vocab:directing-party (ADR 0005)."@en .
+cy:attackType a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range skos:Concept ; rdfs:label "attack type"@en ;
+    rdfs:comment "What the attack did to the victim; value from vocab:attack-type (ADR 0010)."@en .
+cy:attackDate a owl:DatatypeProperty ; rdfs:domain cy:Attack ; rdfs:range xsd:date ; rdfs:label "attack date"@en .
+cy:discoveryDate a owl:DatatypeProperty ; rdfs:domain cy:Attack ; rdfs:range xsd:date ; rdfs:label "discovery date"@en .
+cy:disclosureDate a owl:DatatypeProperty ; rdfs:domain cy:Attack ; rdfs:range xsd:date ; rdfs:label "disclosure date"@en .
+cy:listedDate a owl:DatatypeProperty ; rdfs:domain cy:Attack ; rdfs:range xsd:date ; rdfs:label "leak-site listing date"@en .
+cy:entryPoint a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:label "entry point"@en ;
+    rdfs:comment "A cy:Vulnerability or a cy:EntryPoint concept."@en .
+cy:usedTechnique a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range cy:Technique ; rdfs:label "used technique"@en .
+cy:partOf a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range cy:Campaign ; rdfs:label "part of campaign"@en .
+cy:laterReportedAs a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range cy:Attack ; rdfs:label "later reported as"@en ;
+    rdfs:comment "A leak-site claim that the victim itself later reported to a regulator: probably the same incident. Set by rule claim-later-reported, graded inferred (ADR 0036, CQ13)."@en .
+cy:recordsLeaked a owl:DatatypeProperty ; rdfs:domain cy:Attack ; rdfs:range xsd:integer ; rdfs:label "records leaked"@en .
+cy:downtimeDays a owl:DatatypeProperty ; rdfs:domain cy:Attack ; rdfs:range xsd:decimal ; rdfs:label "downtime in days"@en .
+cy:ransomDemandedUSD a owl:DatatypeProperty ; rdfs:domain cy:Attack ; rdfs:range xsd:decimal ; rdfs:label "ransom demanded (USD)"@en .
+cy:ransomPaidUSD a owl:DatatypeProperty ; rdfs:domain cy:Attack ; rdfs:range xsd:decimal ; rdfs:label "ransom paid (USD)"@en .
+
+# AI involvement (ADR 0004 question 7, ADR 0005, ADR 0044, CONTEXT.md)
+cy:aiRole a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range skos:Concept ; rdfs:label "AI role"@en ;
+    rdfs:comment "How AI, an LLM or an ML system was involved in the attack: weapon, unsanctioned-agent, target or surface. Value from vocab:ai-role (ADR 0044)."@en .
+cy:aiAgentCount a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range skos:Concept ; rdfs:label "AI agent count"@en ;
+    rdfs:comment "Value from vocab:agent-count."@en .
+cy:humanRole a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range skos:Concept ; rdfs:label "human role"@en ;
+    rdfs:comment "Value from vocab:human-role."@en .
+cy:swarmSign a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range skos:Concept ; rdfs:label "swarm sign"@en ;
+    rdfs:comment "Value from vocab:swarm-sign."@en .
+
+# ---------------------------------------------------------------- campaign properties
+
+cy:reportedVictimCount a owl:DatatypeProperty ; rdfs:domain cy:Campaign ; rdfs:range xsd:integer ; rdfs:label "reported victim count"@en .
+cy:exploits a owl:ObjectProperty ; rdfs:range cy:Vulnerability ; rdfs:label "exploits"@en ;
+    rdfs:comment "An attack, campaign, attacker group or piece of software exploits the vulnerability. For an attack it is stated by a source, or inferred from its group by rule group-exploits-cve (ADR 0036)."@en .
+cy:attributedTo a owl:ObjectProperty ; rdfs:domain cy:Campaign ; rdfs:range cy:AttackerGroup ; rdfs:label "attributed to"@en .
+cy:firstSeen a owl:DatatypeProperty ; rdfs:domain cy:Campaign ; rdfs:range xsd:date ; rdfs:label "first seen"@en .
+cy:lastSeen a owl:DatatypeProperty ; rdfs:domain cy:Campaign ; rdfs:range xsd:date ; rdfs:label "last seen"@en .
+
+# ---------------------------------------------------------------- organisation properties
+
+cy:domain a owl:DatatypeProperty ; rdfs:domain cy:Organisation ; rdfs:range xsd:string ; rdfs:label "web domain"@en .
+cy:country a owl:DatatypeProperty ; rdfs:range xsd:string ; rdfs:label "country (ISO 3166-1 alpha-2)"@en .
+cy:sector a owl:ObjectProperty ; rdfs:domain cy:Organisation ; rdfs:range skos:Concept ; rdfs:label "sector"@en .
+cy:sizeBand a owl:ObjectProperty ; rdfs:domain cy:Organisation ; rdfs:range skos:Concept ; rdfs:label "size band"@en .
+cy:parentOrganisation a owl:ObjectProperty ; rdfs:domain cy:Organisation ; rdfs:range cy:Organisation ; rdfs:label "parent organisation"@en .
+cy:nameMentioned a owl:DatatypeProperty ; rdfs:domain cy:Organisation ; rdfs:range xsd:string ; rdfs:label "name as mentioned"@en ;
+    rdfs:comment "A name under which a source refers to the organisation. Shown publicly only for named victims (ADR 0021)."@en .
+cy:victimRollUp a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range cy:Organisation ; rdfs:label "victim, rolled up to parent"@en ;
+    rdfs:comment "The victim's parent organisation, inferred from cy:parentOrganisation so counts can be rolled up (ADR 0011, ADR 0017). Never counted as a second victim."@en .
+cy:isIndividual a owl:DatatypeProperty ; rdfs:domain cy:Organisation ; rdfs:range xsd:boolean ; rdfs:label "is an individual"@en ;
+    rdfs:comment "The victim is a person, a sole trader or an organisation named after a person: never named publicly (ADR 0021)."@en .
+cy:mergedInto a owl:ObjectProperty ; rdfs:label "merged into"@en ;
+    rdfs:comment "A provisional attack or organisation record that the merge step (ADR 0011) folded into another. Kept so every merge can be undone."@en .
+
+# ---------------------------------------------------------------- attacker group, technique, vulnerability
+
+cy:alias a owl:DatatypeProperty ; rdfs:domain cy:AttackerGroup ; rdfs:range xsd:string ; rdfs:label "alias"@en .
+cy:usesTechnique a owl:ObjectProperty ; rdfs:range cy:Technique ; rdfs:label "uses technique"@en ;
+    rdfs:comment "An attacker group, campaign or piece of software uses the technique."@en .
+cy:usesSoftware a owl:ObjectProperty ; rdfs:range cy:Software ; rdfs:label "uses software"@en ;
+    rdfs:comment "An attacker group or campaign uses the malware or tool."@en .
+cy:softwareKind a owl:DatatypeProperty ; rdfs:domain cy:Software ; rdfs:range xsd:string ; rdfs:label "software kind (malware or tool)"@en .
+cy:toolCategory a owl:DatatypeProperty ; rdfs:domain cy:Software ; rdfs:range xsd:string ; rdfs:label "tool category"@en ;
+    rdfs:comment "What attackers use the tool for, as a tracker classes it (credential theft, exfiltration, remote access…)."@en .
+cy:mitigates a owl:ObjectProperty ; rdfs:domain cy:Mitigation ; rdfs:range cy:Technique ; rdfs:label "mitigates"@en .
+cy:subTechniqueOf a owl:ObjectProperty ; rdfs:domain cy:Technique ; rdfs:range cy:Technique ; rdfs:label "sub-technique of"@en .
+cy:suspectedState a owl:DatatypeProperty ; rdfs:domain cy:AttackerGroup ; rdfs:range xsd:string ; rdfs:label "suspected state sponsor (country code)"@en .
+cy:mitreId a owl:DatatypeProperty ; rdfs:range xsd:string ; rdfs:label "MITRE ATT&CK or ATLAS ID"@en .
+cy:stixId a owl:DatatypeProperty ; rdfs:range xsd:string ; rdfs:label "STIX ID"@en .
+cy:tactic a owl:DatatypeProperty ; rdfs:domain cy:Technique ; rdfs:range xsd:string ; rdfs:label "tactic"@en .
+cy:cveId a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:string ; rdfs:label "CVE ID"@en .
+cy:affectsProduct a owl:ObjectProperty ; rdfs:domain cy:Vulnerability ; rdfs:range cy:Product ; rdfs:label "affects product"@en .
+cy:vendor a owl:DatatypeProperty ; rdfs:domain cy:Product ; rdfs:range xsd:string ; rdfs:label "vendor"@en .
+cy:knownExploitedSince a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:date ; rdfs:label "known exploited since"@en ;
+    rdfs:comment "Date a government catalogue of exploited vulnerabilities added it."@en .
+cy:usedInRansomware a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:boolean ; rdfs:label "known use in ransomware campaigns"@en .
+cy:publishedDate a owl:DatatypeProperty ; rdfs:range xsd:date ; rdfs:label "publication date"@en ;
+    rdfs:comment "When a vulnerability's CVE record, or a source, was published."@en .
+cy:cvssScore a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:decimal ; rdfs:label "CVSS base score"@en .
+cy:cvssSeverity a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:string ; rdfs:label "CVSS severity"@en .
+cy:weakness a owl:ObjectProperty ; rdfs:domain cy:Vulnerability ; rdfs:range cy:Weakness ; rdfs:label "weakness (CWE)"@en .
+cy:cweId a owl:DatatypeProperty ; rdfs:domain cy:Weakness ; rdfs:range xsd:string ; rdfs:label "CWE ID"@en .
+cy:automatable a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:boolean ; rdfs:label "exploitation automatable (SSVC)"@en .
+cy:epssScore a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:decimal ; rdfs:label "EPSS score"@en ;
+    rdfs:comment "FIRST's estimated probability of exploitation in the next 30 days, on the date of the claim's retrieval."@en .
+cy:epssPercentile a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:decimal ; rdfs:label "EPSS percentile"@en .
+cy:productCategory a owl:ObjectProperty ; rdfs:domain cy:Product ; rdfs:range skos:Concept ; rdfs:label "product category"@en ;
+    rdfs:comment "Value from vocab:product-category, set by keyword rule product-category and graded inferred (ADR 0036, CQ3)."@en .
+
+# ---------------------------------------------------------------- source and claim properties
+
+cy:sourceKind a owl:ObjectProperty ; rdfs:domain cy:Source ; rdfs:range skos:Concept ; rdfs:label "kind of source"@en .
+cy:licence a owl:DatatypeProperty ; rdfs:domain cy:Source ; rdfs:range xsd:string ; rdfs:label "licence or terms"@en .
+cy:url a owl:DatatypeProperty ; rdfs:range xsd:anyURI ; rdfs:label "URL"@en .
+
+cy:source a owl:ObjectProperty ; rdfs:domain cy:Claim ; rdfs:range cy:Source ; rdfs:label "source"@en .
+cy:evidenceGrade a owl:ObjectProperty ; rdfs:domain cy:Claim ; rdfs:range skos:Concept ; rdfs:label "evidence grade"@en ;
+    rdfs:comment "Value from vocab:evidence-grade (ADR 0006, ADR 0017)."@en .
+cy:speaker a owl:ObjectProperty ; rdfs:domain cy:Claim ; rdfs:range skos:Concept ; rdfs:label "speaker"@en ;
+    rdfs:comment "Who makes the statement; value from vocab:speaker. Evidence grades are set by rule from it."@en .
+cy:quote a owl:DatatypeProperty ; rdfs:domain cy:Claim ; rdfs:range xsd:string ; rdfs:label "quote"@en ;
+    rdfs:comment "The passage of the source the claim comes from. Required for claims extracted from free text (ADR 0012)."@en .
+cy:sourceRecord a owl:DatatypeProperty ; rdfs:domain cy:Claim ; rdfs:range xsd:string ; rdfs:label "source record"@en ;
+    rdfs:comment "The record in a structured source the claim comes from (an ID or URL). Required when there is no quote."@en .
+cy:extractor a owl:DatatypeProperty ; rdfs:domain cy:Claim ; rdfs:range xsd:string ; rdfs:label "extractor"@en ;
+    rdfs:comment "The converter or model, with version, that produced the claim."@en .
+cy:promptVersion a owl:DatatypeProperty ; rdfs:domain cy:Claim ; rdfs:range xsd:string ; rdfs:label "prompt version"@en .
+cy:retrieved a owl:DatatypeProperty ; rdfs:domain cy:Claim ; rdfs:range xsd:date ; rdfs:label "retrieved on"@en .
+cy:rule a owl:DatatypeProperty ; rdfs:domain cy:InferredFact ; rdfs:range xsd:string ; rdfs:label "rule"@en .
+cy:restsOn a owl:ObjectProperty ; rdfs:domain cy:InferredFact ; rdfs:range cy:Claim ; rdfs:label "rests on"@en .
+
+schema:logo rdfs:comment "Logo of a named victim organisation (ADR 0025)."@en .
+
+# ---------------------------------------------------------------- controlled vocabularies
+
+vocab:attack-type a skos:ConceptScheme ; rdfs:label "Attack type (ADR 0010)"@en .
+vocab:attack-type\/encryption a skos:Concept ; skos:inScheme vocab:attack-type ; skos:prefLabel "Encryption"@en ; skos:definition "Systems were locked or encrypted for ransom."@en .
+vocab:attack-type\/data-theft a skos:Concept ; skos:inScheme vocab:attack-type ; skos:prefLabel "Data theft"@en ; skos:definition "Data was taken, with or without extortion."@en .
+vocab:attack-type\/extortion a skos:Concept ; skos:inScheme vocab:attack-type ; skos:prefLabel "Extortion"@en ; skos:definition "Payment was demanded under threat, with or without encryption."@en .
+vocab:attack-type\/disruption a skos:Concept ; skos:inScheme vocab:attack-type ; skos:prefLabel "Disruption"@en ; skos:definition "Service was knocked offline, for example by DDoS."@en .
+vocab:attack-type\/destruction a skos:Concept ; skos:inScheme vocab:attack-type ; skos:prefLabel "Destruction"@en ; skos:definition "Data or systems were wiped or damaged, with no ransom."@en .
+vocab:attack-type\/fraud a skos:Concept ; skos:inScheme vocab:attack-type ; skos:prefLabel "Fraud"@en ; skos:definition "Money or goods were diverted, for example through business email compromise."@en .
+vocab:attack-type\/espionage-access a skos:Concept ; skos:inScheme vocab:attack-type ; skos:prefLabel "Espionage access"@en ; skos:definition "The attacker kept hidden, long-term access to collect information."@en .
+vocab:attack-type\/defacement a skos:Concept ; skos:inScheme vocab:attack-type ; skos:prefLabel "Defacement"@en ; skos:definition "Public content was altered."@en .
+vocab:attack-type\/unknown a skos:Concept ; skos:inScheme vocab:attack-type ; skos:prefLabel "Unknown"@en .
+
+vocab:directing-party a skos:ConceptScheme ; rdfs:label "Directing party (ADR 0005)"@en .
+vocab:directing-party\/criminal a skos:Concept ; skos:inScheme vocab:directing-party ; skos:prefLabel "Criminal"@en .
+vocab:directing-party\/state-linked a skos:Concept ; skos:inScheme vocab:directing-party ; skos:prefLabel "State-linked"@en .
+vocab:directing-party\/hacktivist a skos:Concept ; skos:inScheme vocab:directing-party ; skos:prefLabel "Hacktivist"@en .
+vocab:directing-party\/insider a skos:Concept ; skos:inScheme vocab:directing-party ; skos:prefLabel "Insider"@en .
+vocab:directing-party\/unsanctioned-ai-agents a skos:Concept ; skos:inScheme vocab:directing-party ; skos:prefLabel "Unsanctioned AI agents"@en .
+vocab:directing-party\/unknown a skos:Concept ; skos:inScheme vocab:directing-party ; skos:prefLabel "Unknown"@en .
+
+vocab:evidence-grade a skos:ConceptScheme ; rdfs:label "Evidence grade (ADR 0006, ADR 0017)"@en .
+vocab:evidence-grade\/confirmed a skos:Concept ; skos:inScheme vocab:evidence-grade ; skos:prefLabel "Confirmed"@en ;
+    skos:definition "Stated by the victim, the AI provider or operator, a forensic investigator or a government agency."@en .
+vocab:evidence-grade\/attributed a skos:Concept ; skos:inScheme vocab:evidence-grade ; skos:prefLabel "Attributed"@en ;
+    skos:definition "A credible threat-intelligence report says so and gives reasons."@en .
+vocab:evidence-grade\/claimed a skos:Concept ; skos:inScheme vocab:evidence-grade ; skos:prefLabel "Claimed"@en ;
+    skos:definition "A news report or the attackers themselves say so, without supporting detail."@en .
+vocab:evidence-grade\/speculative a skos:Concept ; skos:inScheme vocab:evidence-grade ; skos:prefLabel "Speculative"@en ;
+    skos:definition "Only suspected."@en .
+vocab:evidence-grade\/inferred a skos:Concept ; skos:inScheme vocab:evidence-grade ; skos:prefLabel "Inferred"@en ;
+    skos:definition "Derived by the store from the ontology or a rule; never shown as confirmed."@en .
+
+vocab:speaker a skos:ConceptScheme ; rdfs:label "Who makes a statement"@en .
+vocab:speaker\/victim a skos:Concept ; skos:inScheme vocab:speaker ; skos:prefLabel "Victim"@en .
+vocab:speaker\/regulator a skos:Concept ; skos:inScheme vocab:speaker ; skos:prefLabel "Regulator"@en .
+vocab:speaker\/government a skos:Concept ; skos:inScheme vocab:speaker ; skos:prefLabel "Government agency"@en .
+vocab:speaker\/ai-provider a skos:Concept ; skos:inScheme vocab:speaker ; skos:prefLabel "AI provider or operator"@en .
+vocab:speaker\/investigator a skos:Concept ; skos:inScheme vocab:speaker ; skos:prefLabel "Forensic investigator"@en .
+vocab:speaker\/threat-intel a skos:Concept ; skos:inScheme vocab:speaker ; skos:prefLabel "Threat-intelligence publisher"@en .
+vocab:speaker\/journalist a skos:Concept ; skos:inScheme vocab:speaker ; skos:prefLabel "Journalist"@en .
+vocab:speaker\/attacker a skos:Concept ; skos:inScheme vocab:speaker ; skos:prefLabel "Attacker"@en .
+vocab:speaker\/vendor a skos:Concept ; skos:inScheme vocab:speaker ; skos:prefLabel "Vendor or CVE numbering authority"@en ;
+    skos:definition "The maker of the product, or the authority that assigned the CVE, describing its own vulnerability."@en .
+
+vocab:source-kind a skos:ConceptScheme ; rdfs:label "Kind of source"@en .
+vocab:source-kind\/reference-dataset a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Reference dataset"@en .
+vocab:source-kind\/government-catalogue a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Government catalogue"@en .
+vocab:source-kind\/leak-site-tracker a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Leak-site tracker"@en ;
+    skos:definition "Indexes ransomware leak-site listings. Never sufficient on its own to name a victim (ADR 0021)."@en .
+vocab:source-kind\/incident-dataset a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Curated incident dataset"@en .
+vocab:source-kind\/news a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "News article"@en .
+vocab:source-kind\/advisory a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Government or CERT advisory"@en .
+vocab:source-kind\/vendor-report a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Security vendor or AI provider report"@en .
+vocab:source-kind\/victim-statement a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Victim statement"@en .
+vocab:source-kind\/regulator-notice a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Regulator or breach notice"@en .
+vocab:source-kind\/pipeline-rule a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Rule run by this pipeline (inferred facts, ADR 0017)"@en .
+
+vocab:ai-role a skos:ConceptScheme ; rdfs:label "AI role in an attack (ADR 0044)"@en .
+vocab:ai-role\/weapon a skos:Concept ; skos:inScheme vocab:ai-role ; skos:prefLabel "AI used as a weapon"@en ;
+    skos:definition "Attackers used AI, an LLM or AI agents to carry out or accelerate the attack."@en .
+vocab:ai-role\/unsanctioned-agent a skos:Concept ; skos:inScheme vocab:ai-role ; skos:prefLabel "Unsanctioned AI agent"@en ;
+    skos:definition "AI agents acted beyond what their operator intended or authorised, such as escaping a sandbox."@en .
+vocab:ai-role\/target a skos:Concept ; skos:inScheme vocab:ai-role ; skos:prefLabel "AI system as target"@en ;
+    skos:definition "An AI model, API key, serving platform or ML infrastructure was the target of the attack."@en .
+vocab:ai-role\/surface a skos:Concept ; skos:inScheme vocab:ai-role ; skos:prefLabel "AI as attack surface"@en ;
+    skos:definition "An AI agent or LLM wired to tools or data was exploited as the entry point or pivot (for example prompt injection or a malicious MCP server)."@en .
+
+vocab:agent-count a skos:ConceptScheme ; rdfs:label "AI agent count"@en .
+vocab:agent-count\/unknown a skos:Concept ; skos:inScheme vocab:agent-count ; skos:prefLabel "Unknown"@en ; skos:definition "The default: a report that does not mention AI is not evidence that none was used."@en .
+vocab:agent-count\/none a skos:Concept ; skos:inScheme vocab:agent-count ; skos:prefLabel "No AI agent"@en .
+vocab:agent-count\/tool-only a skos:Concept ; skos:inScheme vocab:agent-count ; skos:prefLabel "AI used as a tool by a human"@en .
+vocab:agent-count\/single a skos:Concept ; skos:inScheme vocab:agent-count ; skos:prefLabel "Single agent"@en .
+vocab:agent-count\/swarm a skos:Concept ; skos:inScheme vocab:agent-count ; skos:prefLabel "AI agent swarm"@en .
+
+vocab:human-role a skos:ConceptScheme ; rdfs:label "Human role"@en .
+vocab:human-role\/in-the-loop a skos:Concept ; skos:inScheme vocab:human-role ; skos:prefLabel "In the loop"@en ; skos:definition "A human approves each action."@en .
+vocab:human-role\/on-the-loop a skos:Concept ; skos:inScheme vocab:human-role ; skos:prefLabel "On the loop"@en ; skos:definition "Agents act alone and a human approves only key steps or can intervene."@en .
+vocab:human-role\/autonomous a skos:Concept ; skos:inScheme vocab:human-role ; skos:prefLabel "Autonomous"@en ; skos:definition "No human decisions during the attack."@en .
+
+vocab:swarm-sign a skos:ConceptScheme ; rdfs:label "Swarm signs"@en .
+vocab:swarm-sign\/parallel-steps a skos:Concept ; skos:inScheme vocab:swarm-sign ; skos:prefLabel "Many attack steps in parallel against one target"@en .
+vocab:swarm-sign\/machine-speed a skos:Concept ; skos:inScheme vocab:swarm-sign ; skos:prefLabel "Actions faster than any human operator"@en .
+vocab:swarm-sign\/many-sessions a skos:Concept ; skos:inScheme vocab:swarm-sign ; skos:prefLabel "Same activity from many sessions at once"@en .
+vocab:swarm-sign\/coordination-code a skos:Concept ; skos:inScheme vocab:swarm-sign ; skos:prefLabel "Code or infrastructure coordinating several agents"@en .
+
+vocab:entry-point a skos:ConceptScheme ; rdfs:label "Entry point (when not a specific vulnerability)"@en .
+vocab:entry-point\/phishing a skos:Concept, cy:EntryPoint ; skos:inScheme vocab:entry-point ; skos:prefLabel "Phishing"@en .
+vocab:entry-point\/stolen-credentials a skos:Concept, cy:EntryPoint ; skos:inScheme vocab:entry-point ; skos:prefLabel "Stolen or weak credentials"@en .
+vocab:entry-point\/compromised-supplier a skos:Concept, cy:EntryPoint ; skos:inScheme vocab:entry-point ; skos:prefLabel "Compromised supplier"@en .
+vocab:entry-point\/exposed-service a skos:Concept, cy:EntryPoint ; skos:inScheme vocab:entry-point ; skos:prefLabel "Exposed or misconfigured service"@en .
+vocab:entry-point\/insider a skos:Concept, cy:EntryPoint ; skos:inScheme vocab:entry-point ; skos:prefLabel "Insider"@en .
+vocab:entry-point\/unknown a skos:Concept, cy:EntryPoint ; skos:inScheme vocab:entry-point ; skos:prefLabel "Unknown"@en .
+
+vocab:product-category a skos:ConceptScheme ; rdfs:label "Product category (ADR 0036)"@en .
+vocab:product-category\/vpn-remote-access a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "VPN and remote access gateway"@en .
+vocab:product-category\/firewall-network a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Firewall, router or other network device"@en .
+vocab:product-category\/file-transfer a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "File transfer"@en .
+vocab:product-category\/email-server a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Email and messaging server"@en .
+vocab:product-category\/collaboration a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Collaboration, messaging and telephony"@en .
+vocab:product-category\/web-server-app a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Web server or application framework"@en .
+vocab:product-category\/remote-management a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Remote monitoring and management, IT management"@en .
+vocab:product-category\/virtualisation a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Virtualisation and cloud infrastructure"@en .
+vocab:product-category\/operating-system a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Operating system, mobile device or firmware"@en .
+vocab:product-category\/browser a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Web browser"@en .
+vocab:product-category\/office-documents a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Office and document software"@en .
+vocab:product-category\/identity-access a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Identity and access management"@en .
+vocab:product-category\/backup-storage a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Backup and storage"@en .
+vocab:product-category\/database a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Database"@en .
+vocab:product-category\/developer-tools a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Developer and CI/CD tools"@en .
+vocab:product-category\/security-product a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Security product"@en .
+vocab:product-category\/iot-ot a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "IoT, cameras and industrial control"@en .
+vocab:product-category\/ai-ml a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "AI and machine-learning platform"@en .
+vocab:product-category\/other a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Other"@en .
+
+vocab:size-band a skos:ConceptScheme ; rdfs:label "Organisation size band (staff)"@en .
+vocab:size-band\/micro a skos:Concept ; skos:inScheme vocab:size-band ; skos:prefLabel "Under 10"@en .
+vocab:size-band\/small a skos:Concept ; skos:inScheme vocab:size-band ; skos:prefLabel "10–49"@en .
+vocab:size-band\/medium a skos:Concept ; skos:inScheme vocab:size-band ; skos:prefLabel "50–249"@en .
+vocab:size-band\/large a skos:Concept ; skos:inScheme vocab:size-band ; skos:prefLabel "250 or more"@en .
+vocab:size-band\/unknown a skos:Concept ; skos:inScheme vocab:size-band ; skos:prefLabel "Unknown"@en .
+
+vocab:sector a skos:ConceptScheme ; rdfs:label "Sector"@en .
+vocab:sector\/agriculture a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Agriculture and food"@en .
+vocab:sector\/construction a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Construction"@en .
+vocab:sector\/education a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Education"@en .
+vocab:sector\/energy a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Energy and utilities"@en .
+vocab:sector\/finance a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Finance and insurance"@en .
+vocab:sector\/government a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Government and public sector"@en .
+vocab:sector\/healthcare a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Healthcare"@en .
+vocab:sector\/hospitality a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Hospitality and tourism"@en .
+vocab:sector\/legal-professional a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Legal and professional services"@en .
+vocab:sector\/manufacturing a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Manufacturing"@en .
+vocab:sector\/media a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Media and entertainment"@en .
+vocab:sector\/non-profit a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Non-profit"@en .
+vocab:sector\/real-estate a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Real estate"@en .
+vocab:sector\/retail a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Retail and consumer"@en .
+vocab:sector\/technology a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Technology"@en .
+vocab:sector\/telecom a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Telecommunications"@en .
+vocab:sector\/transport a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Transport and logistics"@en .
+vocab:sector\/ai-research a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "AI research and platforms"@en .
+vocab:sector\/other a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Other"@en .
+vocab:sector\/unknown a skos:Concept ; skos:inScheme vocab:sector ; skos:prefLabel "Unknown"@en .

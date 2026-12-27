@@ -1,0 +1,14 @@
+[
+ {"url": "https://news.example.com/2024/03/10/example-hospital-ransomware",
+  "title": "Example Hospital confirms ransomware attack",
+  "published": "2024-03-10", "language": "en", "retrieved": "2026-12-19",
+  "text": "Example Hospital, which runs examplehospital.org, said in a statement on Friday that it had been hit by a ransomware attack that encrypted parts of its network. \u201cWe detected unauthorised activity on our systems on 1 March 2024 and immediately took them offline,\u201d the hospital said. The Ohio hospital has 600 beds. The Akira ransomware group listed the hospital on its leak site on 2 March. Investigators believe the attackers may have entered through a vulnerable VPN appliance affected by CVE-2023-20269. About 120,000 patient records were exposed, according to a breach notice the hospital filed with the US Department of Health and Human Services. A researcher at the threat-intelligence firm ThreatCo said the attack likely began with stolen credentials, pointing to logins from a known Akira server. The hospital said emergency care continued throughout and that systems were restored after 9 days."},
+ {"url": "https://zeitung.example.de/2023/07/20/cyberangriff-muster-bau",
+  "title": "Cyberangriff auf Muster Bau: Daten gestohlen",
+  "published": "2023-07-20", "language": "de", "retrieved": "2026-12-19",
+  "text": "Die Muster Bau GmbH aus Stuttgart ist Opfer eines Cyberangriffs geworden. Das Bauunternehmen best\u00e4tigte am 18. Juli 2023, dass bei dem Angriff Daten von Kunden und Mitarbeitern gestohlen wurden. Die Gruppe LockBit hat sich auf ihrer Seite zu dem Angriff bekannt. Nach Angaben des Unternehmens laufen die Baustellen normal weiter. Die Polizei ermittelt."},
+ {"url": "https://blog.example.net/play-claims-acme-dental",
+  "title": "Play gang claims attack on Acme Dental Care",
+  "published": "2024-05-02", "language": "en", "retrieved": "2026-12-19",
+  "text": "The Play ransomware gang claimed this week that it attacked Acme Dental Care, a dental practice in Leeds, and stole patient files. Acme Dental Care did not respond to a request for comment. The gang listed the practice on 29 April 2024 and threatened to publish the files within a week. Ransomware groups often list victims that later turn out to be unaffected, security experts say."}
+]

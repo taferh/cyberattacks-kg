@@ -1,0 +1,324 @@
+"""The question-answering agents of the comparison (ADR 0014, ADR 0018).
+
+- Setup 1, `ArticleAgent`: AI alone. The model searches the raw articles (BM25 over passages) and answers,
+  citing article URLs and quoting them. Agentic retrieval, so it is a fair baseline rather than a straw man.
+- Setup 3, `GraphAgent`: graph plus AI. The model navigates the knowledge graph with `search`, `neighbours`
+  and `count` (ARK style), and cites the claims it used.
+
+Both run the same loop on the same model (ADR 0014): the model calls tools until it answers, at most
+`max_steps` times. The answer is JSON: the text, the citations, and the evidence grade it relies on. Every
+tool call and result is kept in the trace, so a reviewer can check how an answer was reached.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from typing import Any
+
+from . import tools
+from .extract import Article, parse_json
+
+# ---------------------------------------------------------------- the model, with tools
+
+
+@dataclass
+class Chat:
+    """An OpenAI-compatible chat endpoint with tool calling. Settings come from the environment unless given."""
+
+    model: str = field(default_factory=lambda: os.environ.get("CYBERKG_AGENT_MODEL", "Qwen/Qwen3.5-397B-A17B"))
+    base_url: str = field(default_factory=lambda: os.environ.get("CYBERKG_LLM_BASE_URL", "https://router.huggingface.co/v1"))
+    api_key: str | None = field(default_factory=lambda: os.environ.get("CYBERKG_LLM_API_KEY") or os.environ.get("HF_TOKEN"))
+    timeout: float = 180
+    retries: int = 3
+    usage: dict = field(default_factory=lambda: {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def __call__(self, messages: list[dict], tool_specs: list[dict]) -> dict:
+        body = {"model": self.model, "messages": messages, "tools": tool_specs, "tool_choice": "auto", "temperature": 0}
+        last: Exception | None = None
+        for attempt in range(self.retries):
+            try:
+                req = urllib.request.Request(f"{self.base_url.rstrip('/')}/chat/completions", data=json.dumps(body).encode(),
+                                             headers={"Content-Type": "application/json",
+                                                      **({"Authorization": f"Bearer {self.api_key}"} if self.api_key else {})})
+                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                    res = json.load(r)
+                with self._lock:
+                    self.usage["calls"] += 1
+                    for k in ("prompt_tokens", "completion_tokens"):
+                        self.usage[k] += int((res.get("usage") or {}).get(k, 0) or 0)
+                return res["choices"][0]["message"]
+            except urllib.error.HTTPError as e:
+                last = e
+                if e.code in (401, 403):
+                    raise RuntimeError(f"the model endpoint refused the token ({e.code})") from e
+            except Exception as e:
+                last = e
+            time.sleep(2 ** attempt)
+        raise RuntimeError(f"model call failed after {self.retries} attempts: {last}")
+
+
+# ---------------------------------------------------------------- the loop
+
+ANSWER_FORMAT = """When you have the answer, reply with one JSON object and nothing else:
+{"answer": "<the answer, in plain sentences>", "citations": ["<id>", ...], "grade": "<the lowest evidence grade the answer relies on: confirmed, attributed, claimed, speculative, inferred, or none>"}
+If the tools do not give you the answer, say so in "answer" and cite nothing. Never answer from memory."""
+
+
+@dataclass
+class Result:
+    question: str
+    answer: str
+    citations: list[str]
+    grade: str | None
+    steps: int
+    trace: list[dict]
+    seconds: float
+    error: str | None = None
+
+
+def fit(out: Any, limit: int) -> str:
+    """The tool result as JSON of at most about `limit` characters. Lists are shortened from the end, and the
+    result says so, so the model sees valid JSON and knows to narrow its call."""
+    text = json.dumps(out, ensure_ascii=False, default=str)
+    if len(text) <= limit:
+        return text
+    items = out.get("facts") if isinstance(out, dict) else out if isinstance(out, list) else None
+    if isinstance(items, list):
+        items = list(items)
+        while items and len(text) > limit:
+            items = items[:max(0, len(items) * 3 // 4)]
+            if isinstance(out, dict):
+                trimmed = {**out, "facts": items, "shown": len(items), "truncated": True,
+                           "hint": "Cut to fit. Narrow it with `type` and `query`, or use `count`."}
+            else:
+                trimmed = {"items": items, "cut": f"{len(out) - len(items)} more not shown; narrow the call"}
+            text = json.dumps(trimmed, ensure_ascii=False, default=str)
+        if len(text) <= limit:
+            return text
+    return json.dumps({"cut": "result too large; narrow the call", "start": text[:limit // 2]}, ensure_ascii=False)
+
+
+class Agent:
+    system: str = ""
+    max_steps: int = 12
+    max_chars: int = 12000
+
+    def __init__(self, chat: Callable[[list[dict], list[dict]], dict]):
+        self.chat = chat
+
+    def tool_specs(self) -> list[dict]:
+        raise NotImplementedError
+
+    def call_tool(self, name: str, args: dict) -> Any:
+        raise NotImplementedError
+
+    def ask(self, question: str) -> Result:
+        t0 = time.time()
+        messages = [{"role": "system", "content": self.system + "\n\n" + ANSWER_FORMAT},
+                    {"role": "user", "content": question}]
+        trace: list[dict] = []
+        for step in range(self.max_steps):
+            msg = self.chat(messages, self.tool_specs())
+            calls = msg.get("tool_calls") or []
+            messages.append({k: v for k, v in msg.items() if k in ("role", "content", "tool_calls")} | {"role": "assistant"})
+            if not calls:
+                return self._final(question, msg.get("content") or "", step + 1, trace, t0)
+            for c in calls:
+                fn = c.get("function", {})
+                try:
+                    args = json.loads(fn.get("arguments") or "{}")
+                    out = self.call_tool(fn.get("name", ""), args)
+                except Exception as e:  # a bad call is reported back to the model, as a tool would
+                    args, out = fn.get("arguments"), {"error": str(e)}
+                text = fit(out, self.max_chars)
+                trace.append({"step": step, "tool": fn.get("name"), "args": args, "result_chars": len(text)})
+                messages.append({"role": "tool", "tool_call_id": c.get("id", ""), "content": text})
+        return Result(question, "", [], None, self.max_steps, trace, round(time.time() - t0, 1),
+                      error="no answer within the step limit")
+
+    def _final(self, question, content, steps, trace, t0) -> Result:
+        try:
+            d = parse_json(content)
+            return Result(question, str(d.get("answer", "")), [str(c) for c in d.get("citations", []) or []],
+                          d.get("grade"), steps, trace, round(time.time() - t0, 1))
+        except Exception:
+            return Result(question, content.strip(), [], None, steps, trace, round(time.time() - t0, 1),
+                          error="answer was not JSON")
+
+
+# ---------------------------------------------------------------- setup 3: the graph
+
+GRAPH_SYSTEM = """You answer questions about cyberattacks using a knowledge graph, and only the graph.
+
+The graph has attacks (each on one victim organisation), attacker groups, organisations, techniques (MITRE ATT&CK),
+vulnerabilities (CVEs), proposed campaigns and sources. Every fact comes from claims: a source said it, with an
+evidence grade: confirmed (the victim, an investigator, a government or the AI provider), attributed
+(threat intelligence that gives reasons), claimed (news or the attackers, without detail), speculative, or
+inferred (made by a rule; a proposal, never a reported fact). Some victims are anonymous: they have no name,
+only sector, country and size. Never guess their names.
+
+Tools, and when to use them:
+- search: find a node by name (an organisation, a group and its aliases, a technique, a CVE). Start here when the
+  question names something.
+- neighbours: what is connected to a node, each fact with its claims and quotes. Use `type` to keep one class
+  (for example the attacks of a group: type "Attack") and `query` to rank neighbours by words. Use it to follow
+  links across several steps.
+- count: fixed queries for totals, rankings and trends. Use it for "how many", "which most", "over time"
+  questions; graph navigation does not count reliably.
+
+Cite the claim IDs (from neighbours) or the count name and parameters you used. Say which grade the answer
+rests on; never present a claimed, speculative or inferred fact as confirmed."""
+
+
+class GraphAgent(Agent):
+    system = GRAPH_SYSTEM
+
+    def __init__(self, chat, execute: tools.Execute):
+        super().__init__(chat)
+        self.execute = execute
+
+    def tool_specs(self) -> list[dict]:
+        classes = sorted(tools.CLASSES)
+        return [
+            {"type": "function", "function": {
+                "name": "search", "description": "Find nodes whose name, alias or mentioned name contains the words.",
+                "parameters": {"type": "object", "properties": {
+                    "text": {"type": "string", "description": "Words to look for, e.g. a group or organisation name."},
+                    "type": {"type": "string", "enum": classes, "description": "Optional: only nodes of this class."}},
+                    "required": ["text"]}}},
+            {"type": "function", "function": {
+                "name": "neighbours",
+                "description": "Facts one step from a node, with their claims (grade, speaker, quote, source), plus a "
+                               "summary of all its relations. Narrow large neighbourhoods with type and query.",
+                "parameters": {"type": "object", "properties": {
+                    "node": {"type": "string", "description": "The node's IRI, as returned by search or neighbours."},
+                    "type": {"type": "string", "enum": classes, "description": "Optional: keep neighbours of this class."},
+                    "query": {"type": "string", "description": "Optional: words to rank neighbours by name."}},
+                    "required": ["node"]}}},
+            {"type": "function", "function": {
+                "name": "count",
+                "description": "Run a fixed aggregate query. Names: " + "; ".join(
+                    f"{n}({', '.join(_params(f))})" for n, f in tools.COUNTS.items()) +
+                    ". sector, attack_type: values of the ontology lists (e.g. healthcare, encryption); group: an IRI; "
+                    "min_grade: confirmed or attributed to count only better-supported attacks.",
+                "parameters": {"type": "object", "properties": {
+                    "name": {"type": "string", "enum": sorted(tools.COUNTS)},
+                    "params": {"type": "object", "description": "Parameters of the query, e.g. {\"from_year\": 2024}."}},
+                    "required": ["name"]}}},
+        ]
+
+    def call_tool(self, name: str, args: dict) -> Any:
+        if name == "search":
+            return tools.search(self.execute, args["text"], args.get("type"))
+        if name == "neighbours":
+            return tools.neighbours(self.execute, args["node"], args.get("type"), args.get("query"))
+        if name == "count":
+            return tools.count(self.execute, args["name"], **(args.get("params") or {}))
+        raise ValueError(f"unknown tool {name!r}")
+
+
+def _params(f) -> list[str]:
+    import inspect
+    return list(inspect.signature(f).parameters)
+
+
+# ---------------------------------------------------------------- setup 1: the articles
+
+ARTICLE_SYSTEM = """You answer questions about cyberattacks using a collection of news articles, and only those articles.
+
+Tools:
+- search_articles: keyword search (BM25) over passages of the articles; returns passages with their article ID.
+  Search several times with different words (names, aliases, other languages) when the first search is thin.
+- read_article: the full text of one article, when a passage is not enough.
+
+Cite the article IDs you used, and quote the passages that support each statement. Count only what the
+articles show you, and say so when a count can only be partial."""
+
+
+@dataclass
+class Passage:
+    article: str
+    url: str
+    title: str
+    published: str | None
+    text: str
+
+
+class ArticleIndex:
+    """BM25 over passages of about 800 characters, with an inverted index."""
+
+    def __init__(self, articles: Iterable[Article], size: int = 800, k1: float = 1.2, b: float = 0.75):
+        self.articles: dict[str, Article] = {}
+        self.passages: list[Passage] = []
+        self.postings: dict[str, list[tuple[int, int]]] = defaultdict(list)
+        self.lengths: list[int] = []
+        self.k1, self.b = k1, b
+        for i, a in enumerate(articles):
+            aid = f"A{i}"
+            self.articles[aid] = a
+            text = f"{a.title}. {a.text}"
+            for start in range(0, max(1, len(text)), size):
+                piece = text[max(0, start - 100):start + size]
+                pid = len(self.passages)
+                self.passages.append(Passage(aid, a.url, a.title, a.published, piece))
+                tf = Counter(tools.words(piece))
+                self.lengths.append(sum(tf.values()))
+                for w, n in tf.items():
+                    self.postings[w].append((pid, n))
+        self.avg = (sum(self.lengths) / len(self.lengths)) if self.lengths else 1
+
+    def search(self, query: str, k: int = 8) -> list[dict]:
+        n = len(self.passages)
+        scores: dict[int, float] = defaultdict(float)
+        for w in set(tools.words(query)):
+            post = self.postings.get(w, [])
+            if not post:
+                continue
+            idf = math.log(1 + (n - len(post) + 0.5) / (len(post) + 0.5))
+            for pid, tf in post:
+                scores[pid] += idf * tf * (self.k1 + 1) / (tf + self.k1 * (1 - self.b + self.b * self.lengths[pid] / self.avg))
+        best = sorted(scores.items(), key=lambda x: -x[1])[:k]
+        return [{"article": self.passages[p].article, "title": self.passages[p].title,
+                 "published": self.passages[p].published, "url": self.passages[p].url,
+                 "passage": self.passages[p].text, "score": round(s, 2)} for p, s in best]
+
+
+class ArticleAgent(Agent):
+    system = ARTICLE_SYSTEM
+
+    def __init__(self, chat, index: ArticleIndex):
+        super().__init__(chat)
+        self.index = index
+
+    def tool_specs(self) -> list[dict]:
+        return [
+            {"type": "function", "function": {
+                "name": "search_articles", "description": "Keyword search over article passages.",
+                "parameters": {"type": "object", "properties": {
+                    "query": {"type": "string"}, "k": {"type": "integer", "description": "How many passages (max 20)."}},
+                    "required": ["query"]}}},
+            {"type": "function", "function": {
+                "name": "read_article", "description": "Full text of one article (first 8,000 characters).",
+                "parameters": {"type": "object", "properties": {"article": {"type": "string"}}, "required": ["article"]}}},
+        ]
+
+    def call_tool(self, name: str, args: dict) -> Any:
+        if name == "search_articles":
+            return self.index.search(args["query"], min(int(args.get("k") or 8), 20))
+        if name == "read_article":
+            a = self.index.articles[args["article"]]
+            return {"article": args["article"], "url": a.url, "title": a.title, "published": a.published, "text": a.text[:8000]}
+        raise ValueError(f"unknown tool {name!r}")
+
+

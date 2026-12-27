@@ -1,0 +1,10 @@
+javax.faces.component.UIPanel@5dc2aa14,State,Covered Entity Type,Individuals Affected,Breach Submission Date,Type of Breach,Location of Breached Information,javax.faces.component.UIPanel@4d6f7807,Web Description
+Lakeside Example Health System,MN,Healthcare Provider,"120,500",03/14/2024,Hacking/IT Incident,Network Server,No,
+Example Mutual Health Plan,OH,Health Plan,"2,300",11/02/2021,"Hacking/IT Incident, Unauthorized Access/Disclosure",Email,Yes,
+Example Billing Services LLC,TX,Business Associate,900,07/30/2023,Hacking/IT Incident,Network Server,Yes,
+"Jane Example, DDS",CA,Healthcare Provider,640,05/05/2022,Hacking/IT Incident,Email,No,
+Riverside Example Clinic,WA,Healthcare Provider,800,01/10/2022,Theft,Laptop,No,
+Old Example Hospital,NY,Healthcare Provider,5000,06/01/2019,Hacking/IT Incident,Network Server,No,the staff member Dr Someone clicked a link
+"Jon Example, M.D., P.C.",IL,Healthcare Provider,700,02/02/2023,Hacking/IT Incident,Email,No,
+Jan Q Example,IL,Healthcare Provider,700,02/03/2023,Hacking/IT Incident,Email,No,
+MD Example Cancer Center,TX,Healthcare Provider,9000,04/04/2025,Hacking/IT Incident,Network Server,No,

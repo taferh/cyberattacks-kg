@@ -1,0 +1,39 @@
+{
+ "https://news.example.com/2024/03/10/example-hospital-ransomware": {"incidents": [{
+   "victim": "Example Hospital", "victim_speaker": "victim", "victim_grade": "confirmed", "victim_is_individual": false,
+   "victim_quote": "Example Hospital, which runs examplehospital.org, said in a statement on Friday that it had been hit by a ransomware attack",
+   "facts": [
+    {"field": "victim_domain", "value": "examplehospital.org", "quote": "Example Hospital, which runs examplehospital.org", "speaker": "journalist", "grade": "confirmed", "gives_reasons": false},
+    {"field": "victim_country", "value": "US", "quote": "The Ohio hospital has 600 beds.", "speaker": "journalist", "grade": "confirmed", "gives_reasons": false},
+    {"field": "victim_sector", "value": "healthcare", "quote": "The Ohio hospital has 600 beds.", "speaker": "journalist", "grade": "confirmed", "gives_reasons": false},
+    {"field": "attack_type", "value": "encryption", "quote": "hit by a ransomware attack that encrypted parts of its network", "speaker": "victim", "grade": "confirmed", "gives_reasons": false},
+    {"field": "discovery_date", "value": "2024-03-01", "quote": "\"We detected unauthorised activity on our systems on 1 March 2024 ...\"", "speaker": "victim", "grade": "confirmed", "gives_reasons": false},
+    {"field": "attacker_group", "value": "Akira", "quote": "The Akira ransomware group listed the hospital on its leak site on 2 March.", "speaker": "journalist", "grade": "claimed", "gives_reasons": false},
+    {"field": "cve", "value": "CVE-2023-20269", "quote": "Investigators believe the attackers may have entered through a vulnerable VPN appliance affected by CVE-2023-20269.", "speaker": "investigator", "grade": "confirmed", "gives_reasons": false},
+    {"field": "records_leaked", "value": "120,000", "quote": "About 120,000 patient records were exposed, according to a breach notice the hospital filed", "speaker": "regulator", "grade": "confirmed", "gives_reasons": false},
+    {"field": "entry_point", "value": "stolen-credentials", "quote": "the attack likely began with stolen credentials, pointing to logins from a known Akira server", "speaker": "threat-intel", "grade": "attributed", "gives_reasons": true},
+    {"field": "downtime_days", "value": "9", "quote": "systems were restored after 9 days", "speaker": "victim", "grade": "confirmed", "gives_reasons": false},
+    {"field": "ransom_paid_usd", "value": "500000", "quote": "The hospital paid a ransom of $500,000.", "speaker": "victim", "grade": "confirmed", "gives_reasons": false},
+    {"field": "attack_type", "value": "wiper", "quote": "hit by a ransomware attack that encrypted parts of its network", "speaker": "victim", "grade": "confirmed", "gives_reasons": false}
+   ]}]},
+ "https://zeitung.example.de/2023/07/20/cyberangriff-muster-bau": {"incidents": [{
+   "victim": "Muster Bau GmbH", "victim_speaker": "victim", "victim_grade": "confirmed", "victim_is_individual": false,
+   "victim_quote": "Die Muster Bau GmbH aus Stuttgart ist Opfer eines Cyberangriffs geworden.",
+   "facts": [
+    {"field": "victim_country", "value": "DE", "quote": "Die Muster Bau GmbH aus Stuttgart", "speaker": "journalist", "grade": "confirmed", "gives_reasons": false},
+    {"field": "victim_sector", "value": "construction", "quote": "Das Bauunternehmen best\u00e4tigte am 18. Juli 2023", "speaker": "journalist", "grade": "confirmed", "gives_reasons": false},
+    {"field": "disclosure_date", "value": "2023-07-18", "quote": "Das Bauunternehmen best\u00e4tigte am 18. Juli 2023, dass bei dem Angriff Daten von Kunden und Mitarbeitern gestohlen wurden.", "speaker": "victim", "grade": "confirmed", "gives_reasons": false},
+    {"field": "attack_type", "value": "data-theft", "quote": "Das Bauunternehmen best\u00e4tigte am 18. Juli 2023, dass bei dem Angriff Daten von Kunden und Mitarbeitern gestohlen wurden.", "speaker": "victim", "grade": "confirmed", "gives_reasons": false},
+    {"field": "attacker_group", "value": "LockBit", "quote": "Die Gruppe LockBit hat sich auf ihrer Seite zu dem Angriff bekannt.", "speaker": "attacker", "grade": "claimed", "gives_reasons": false}
+   ]}]},
+ "https://blog.example.net/play-claims-acme-dental": {"incidents": [{
+   "victim": "Acme Dental Care", "victim_speaker": "journalist", "victim_grade": "claimed", "victim_is_individual": false,
+   "victim_quote": "The Play ransomware gang claimed this week that it attacked Acme Dental Care, a dental practice in Leeds",
+   "facts": [
+    {"field": "victim_country", "value": "GB", "quote": "a dental practice in Leeds", "speaker": "journalist", "grade": "confirmed", "gives_reasons": false},
+    {"field": "victim_sector", "value": "healthcare", "quote": "a dental practice in Leeds", "speaker": "journalist", "grade": "confirmed", "gives_reasons": false},
+    {"field": "attacker_group", "value": "Play", "quote": "The Play ransomware gang claimed this week that it attacked Acme Dental Care", "speaker": "attacker", "grade": "claimed", "gives_reasons": false},
+    {"field": "attack_date", "value": "2024-04-29", "quote": "The gang listed the practice on 29 April 2024", "speaker": "attacker", "grade": "claimed", "gives_reasons": false},
+    {"field": "attack_type", "value": "data-theft", "quote": "and stole patient files", "speaker": "attacker", "grade": "claimed", "gives_reasons": false}
+   ]}]}
+}
