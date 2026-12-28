@@ -7,6 +7,7 @@ dependencies = ["rdflib>=7.1", "pyshacl>=0.30", "trafilatura>=2.0", "huggingface
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+langextract = ["langextract>=1.0"]
 
 [project.scripts]
 cyberkg = "cyberkg.__main__:main"

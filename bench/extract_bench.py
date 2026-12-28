@@ -15,6 +15,7 @@ Steps, all on private data (article texts and gold labels never go into this rep
   python -m bench.extract_bench sample --work WORK --out gold/sample.jsonl
   python -m bench.extract_bench draft  --sample gold/sample.jsonl --model MODEL --out gold/draft.jsonl
   python -m bench.extract_bench run    --sample gold/sample.jsonl --model MODEL --price-in 0.03 --price-out 0.17 --out runs/MODEL.jsonl
+  python -m bench.extract_bench run    --sample gold/sample.jsonl --model langextract:gemini-3.5-flash-lite --out runs/lx.jsonl
   python -m bench.extract_bench score  --gold gold/reviewed.jsonl runs/*.jsonl
 """
 
@@ -28,12 +29,15 @@ import re
 import sys
 import time
 from collections import Counter, defaultdict
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from cyberkg import extract  # noqa: E402
+from cyberkg import extract, langextract_backend  # noqa: E402
+
+LANGEXTRACT_PREFIX = "langextract:"
 
 # the field groups the decision rule and the report use
 GROUPS = {
@@ -42,7 +46,7 @@ GROUPS = {
     "attack type": ("attack_type",),
     "attacker": ("attacker_group",),
     "entry point": ("entry_point", "cve", "technique"),
-    "AI involvement": ("ai_agent_count", "ai_human_role", "swarm_sign"),
+    "AI involvement": ("ai_role", "ai_agent_count", "ai_human_role", "swarm_sign"),
     "victim details": ("victim_country", "victim_sector", "victim_size", "victim_domain", "victim_parent"),
     "impact": ("records_leaked", "downtime_days", "ransom_demanded_usd", "ransom_paid_usd"),
 }
@@ -111,9 +115,68 @@ def sample(articles: dict[str, dict], reports: dict[str, dict], n: int = 200, em
 
 # ---------------------------------------------------------------- run a model (draft or candidate)
 
+def parse_candidate_spec(model: str, use_langextract: bool = False) -> tuple[str, str]:
+    """Resolve a candidate model spec into ('langextract' | 'llm', bare_model_id)."""
+    if model.startswith(LANGEXTRACT_PREFIX):
+        return "langextract", model[len(LANGEXTRACT_PREFIX):]
+    if use_langextract:
+        return "langextract", model
+    return "llm", model
+
+
+@dataclass
+class LangExtractRunner:
+    """Benchmark adapter for the optional Google LangExtract backend."""
+
+    model_id: str
+    api_key: str | None = None
+    extraction_passes: int = 1
+    max_char_buffer: int = 4000
+    usage: dict = field(default_factory=lambda: {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
+
+    @property
+    def model(self) -> str:
+        return f"{LANGEXTRACT_PREFIX}{self.model_id}"
+
+    def extract_article(self, article: extract.Article):
+        self.usage["calls"] += 1
+        return langextract_backend.extract_article(
+            article,
+            model_id=self.model_id,
+            api_key=self.api_key,
+            extraction_passes=self.extraction_passes,
+            max_char_buffer=self.max_char_buffer,
+        )
+
+
+def make_candidate(
+    model: str,
+    base_url: str | None = None,
+    use_langextract: bool = False,
+    extraction_passes: int = 1,
+    max_char_buffer: int = 4000,
+    api_key: str | None = None,
+):
+    """Instantiate either a LangExtractRunner or an OpenAI-compatible extract.LLM."""
+    backend, model_id = parse_candidate_spec(model, use_langextract=use_langextract)
+    if backend == "langextract":
+        return LangExtractRunner(
+            model_id=model_id,
+            api_key=api_key,
+            extraction_passes=extraction_passes,
+            max_char_buffer=max_char_buffer,
+        )
+    kw: dict = {"model": model_id}
+    if base_url:
+        kw["base_url"] = base_url
+    if api_key is not None:
+        kw["api_key"] = api_key
+    return extract.LLM(**kw)
+
+
 def run_model(items: list[dict], llm, price_in: float = 0.0, price_out: float = 0.0) -> list[dict]:
     """Each article through the model and the pipeline's own checks; per article: verified incidents, failed
-    quotes, broken output, seconds and cost (USD per million tokens in and out)."""
+    quotes, bad values, broken output, seconds and cost (USD per million tokens in and out)."""
     out = []
     for it in items:
         art = extract.Article(url=it["url"], title=it["title"], text=it["text"], published=it.get("published"),
@@ -121,15 +184,19 @@ def run_model(items: list[dict], llm, price_in: float = 0.0, price_out: float = 
         before = dict(getattr(llm, "usage", {}) or {})
         t0, broken = time.time(), None
         try:
-            _, rep = extract.extract(art, llm)
+            if hasattr(llm, "extract_article"):
+                _, rep = llm.extract_article(art)
+            else:
+                _, rep = extract.extract(art, llm)
             rep = rep.__dict__
         except Exception as e:  # schema or parse failure after retries: counts against the model
-            rep, broken = {"verified": [], "failed_quotes": 0, "kept": 0}, f"{type(e).__name__}: {e}"[:300]
+            rep, broken = {"verified": [], "failed_quotes": 0, "bad_values": 0, "kept": 0}, f"{type(e).__name__}: {e}"[:300]
         after = getattr(llm, "usage", {}) or {}
         tin = after.get("prompt_tokens", 0) - before.get("prompt_tokens", 0)
         tout = after.get("completion_tokens", 0) - before.get("completion_tokens", 0)
         out.append({"url": it["url"], "model": getattr(llm, "model", "?"), "verified": rep.get("verified", []),
-                    "failed_quotes": rep.get("failed_quotes", 0), "kept": rep.get("kept", 0), "broken": broken,
+                    "failed_quotes": rep.get("failed_quotes", 0), "bad_values": rep.get("bad_values", 0),
+                    "kept": rep.get("kept", 0), "broken": broken,
                     "skipped": rep.get("skipped"), "seconds": round(time.time() - t0, 2),
                     "cost": (tin * price_in + tout * price_out) / 1e6, "tokens": [tin, tout]})
     return out
@@ -155,7 +222,7 @@ def score(gold: list[dict], run: list[dict], hidden_only: bool = True) -> dict:
     """Micro-averaged precision, recall and F1 per field group, over the articles in both files."""
     gold_by = {g["url"]: g for g in gold if g.get("hidden") or not hidden_only}
     counts: dict[str, list[int]] = {k: [0, 0, 0] for k in GROUPS}
-    n = failed = kept = broken = irrelevant_claims = 0
+    n = failed = bad_values = kept = broken = irrelevant_claims = 0
     secs, cost = [], []
     for r in run:
         g = gold_by.get(r["url"])
@@ -163,6 +230,7 @@ def score(gold: list[dict], run: list[dict], hidden_only: bool = True) -> dict:
             continue
         n += 1
         failed += r["failed_quotes"]
+        bad_values += r.get("bad_values", 0)
         kept += r["kept"]
         broken += bool(r["broken"])
         secs.append(r["seconds"])
@@ -192,6 +260,7 @@ def score(gold: list[dict], run: list[dict], hidden_only: bool = True) -> dict:
         fields[group] = {"precision": p, "recall": rc, "f1": f1, "support": tp + fn}
     return {"model": run[0]["model"] if run else None, "articles": n, "fields": fields,
             "failed_quote_rate": failed / (failed + kept) if failed + kept else 0.0,
+            "bad_values": bad_values,
             "broken_rate": broken / n if n else 0.0, "claims_on_irrelevant": irrelevant_claims,
             "seconds_per_article": sum(secs) / n if n else None, "cost_per_article": sum(cost) / n if n else None}
 
@@ -227,6 +296,10 @@ def main(argv=None):
         r = sub.add_parser(name); r.add_argument("--sample", required=True); r.add_argument("--model", required=True)
         r.add_argument("--base-url"); r.add_argument("--out", required=True)
         r.add_argument("--price-in", type=float, default=0.0); r.add_argument("--price-out", type=float, default=0.0)
+        r.add_argument("--langextract", action="store_true", help="use the optional google/langextract backend")
+        r.add_argument("--extraction-passes", type=int, default=1, help="LangExtract extraction passes")
+        r.add_argument("--max-char-buffer", type=int, default=4000, help="LangExtract max character buffer")
+        r.add_argument("--api-key", default=None, help="optional API key override")
     sc = sub.add_parser("score"); sc.add_argument("--gold", required=True); sc.add_argument("runs", nargs="+")
     sc.add_argument("--all", action="store_true", help="score every gold article, not only the hidden test set")
     a = ap.parse_args(argv)
@@ -236,12 +309,19 @@ def main(argv=None):
         print(f"{len(rows)} articles, {sum(r['hidden'] for r in rows)} hidden, "
               f"{sum(not (r.get('language') or 'en').startswith('en') for r in rows)} not in English")
     elif a.cmd in ("draft", "run"):
-        llm = extract.LLM(model=a.model, **({"base_url": a.base_url} if a.base_url else {}))
+        llm = make_candidate(
+            a.model,
+            base_url=a.base_url,
+            use_langextract=a.langextract,
+            extraction_passes=a.extraction_passes,
+            max_char_buffer=a.max_char_buffer,
+            api_key=a.api_key,
+        )
         items = _jsonl(a.sample)
         res = run_model(items, llm, a.price_in, a.price_out)
         if a.cmd == "draft":  # the reviewer's file: one article per line, the draft to correct in "incidents"
             res = [{"url": it["url"], "title": it["title"], "hidden": it["hidden"], "incidents": r["verified"],
-                    "reviewed": False, "drafted_by": a.model} for it, r in zip(items, res)]
+                    "reviewed": False, "drafted_by": llm.model} for it, r in zip(items, res)]
         _write(a.out, res)
     else:
         gold = _jsonl(a.gold)

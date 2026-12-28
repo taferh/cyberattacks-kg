@@ -347,8 +347,8 @@ def _value(fieldname: str, raw: str, quote: str) -> Any:
     kind = FIELDS[fieldname][1]
     v = (raw or "").strip()
     if isinstance(kind, list):
-        v = v.lower()
-        return v if v in kind else None
+        lookup = {k.lower(): k for k in kind}
+        return lookup.get(v.lower())
     if kind == "date":
         m = _DATE.match(v)
         if not m:
@@ -474,9 +474,11 @@ def to_claims(article: Article, extraction: dict, extractor: str, prompt: str) -
                 batch.state(v, ns.cy("cveId"), Literal(val))
                 claim(atk, "exploits", v, sp, sg, quote, why)
             elif fname == "technique":
-                t = IRI(ns.technique_iri(val.upper()))
+                tid = val.upper()
+                t = IRI(ns.technique_iri(tid))
                 batch.typed(t, "Technique")
-                batch.state(t, ns.cy("mitreId"), Literal(val.upper()))
+                batch.label(t, TECHNIQUES.get(tid, tid))
+                batch.state(t, ns.cy("mitreId"), Literal(tid))
                 claim(atk, "usedTechnique", t, sp, sg, quote, why)
             elif fname in ("records_leaked", "downtime_days", "ransom_demanded_usd", "ransom_paid_usd"):
                 p = {"records_leaked": "recordsLeaked", "downtime_days": "downtimeDays",

@@ -149,3 +149,11 @@ def test_llm_surfaces_error_body_and_falls_back_on_reasoning_effort(monkeypatch)
     llm2 = LLM(model="gemini-2.5-flash", api_key="bad", retries=5)
     with pytest.raises(RuntimeError, match="API_KEY_INVALID"):
         llm2("s", "u", SCHEMA)
+
+
+def test_technique_id_value_matches_case_insensitively():
+    from cyberkg.extract import _value
+
+    assert _value("technique", "T1486", "Data encrypted") == "T1486"
+    assert _value("technique", "t1566", "Phishing email") == "T1566"
+    assert _value("technique", "T9999", "Unknown") is None
