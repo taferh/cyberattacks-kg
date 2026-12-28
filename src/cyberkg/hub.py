@@ -56,15 +56,20 @@ def pull(work: Path, private_repo: str) -> list[str]:
     return sorted(str(p.relative_to(work)) for p in Path(path).rglob("*") if p.is_file())
 
 
+FLAT_LOGO_EXTS = ("png", "ico", "svg", "jpg", "jpeg", "webp", "gif")
+
+
 def push(work: Path, private_repo: str, public_repo: str | None, message: str) -> None:
     from huggingface_hub import HfApi
 
     api = HfApi()
     api.create_repo(private_repo, repo_type="dataset", private=True, exist_ok=True)
+    private_deletes = ["raw/pending/**", *[f"public/logos/*.{ext}" for ext in FLAT_LOGO_EXTS]]
     api.upload_folder(folder_path=work, repo_id=private_repo, repo_type="dataset", ignore_patterns=PUSH_IGNORE,
-                      delete_patterns=["raw/pending/**"], commit_message=message)
+                      delete_patterns=private_deletes, commit_message=message)
     if public_repo and (work / "public/public.nt").exists():
         (work / "public/README.md").write_text(CARD, encoding="utf-8")
         api.create_repo(public_repo, repo_type="dataset", private=False, exist_ok=True)
+        public_deletes = [f"logos/*.{ext}" for ext in FLAT_LOGO_EXTS]
         api.upload_folder(folder_path=work / "public", repo_id=public_repo, repo_type="dataset",
-                          commit_message=message)
+                          delete_patterns=public_deletes, commit_message=message)

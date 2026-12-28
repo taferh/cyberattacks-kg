@@ -111,6 +111,22 @@ def fetch_logos(named: dict[str, str], folder: Path, get=_get, today: str | None
     folder.mkdir(parents=True, exist_ok=True)
     index_path = folder / "index.json"
     index = json.loads(index_path.read_text()) if index_path.exists() else {}
+    # Migrate flat logos (<hash>.<ext>) into 2-hex subdirectories (<hh>/<hash>.<ext>) so Hugging Face
+    # repositories stay well below their 10,000 files-per-directory limit.
+    for entry in index.values():
+        rel = entry.get("file") if isinstance(entry, dict) else None
+        if rel and "/" not in rel and len(rel) >= 2:
+            sharded = f"{rel[:2]}/{rel}"
+            src_f, dst_f = folder / rel, folder / sharded
+            if src_f.exists():
+                dst_f.parent.mkdir(parents=True, exist_ok=True)
+                src_f.replace(dst_f)
+            entry["file"] = sharded
+    for stray in list(folder.iterdir()):
+        if stray.is_file() and stray.name != "index.json" and len(stray.name) >= 2:
+            dst_f = folder / stray.name[:2] / stray.name
+            dst_f.parent.mkdir(parents=True, exist_ok=True)
+            stray.replace(dst_f)
     day = today or date.today().isoformat()
 
     def stale(entry):
@@ -131,8 +147,11 @@ def fetch_logos(named: dict[str, str], folder: Path, get=_get, today: str | None
             return domain, {"missing": True, "checked": day}
         data, ext, src = found
         data, ext = shrink(data, ext)
-        name = f"{hashlib.sha256(domain.encode()).hexdigest()[:16]}.{ext}"
-        (folder / name).write_bytes(data)
+        h = hashlib.sha256(domain.encode()).hexdigest()[:16]
+        name = f"{h[:2]}/{h}.{ext}"
+        target = folder / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
         return domain, {"file": name, "source": src, "retrieved": day}
 
     with ThreadPoolExecutor(max(1, workers)) as ex:

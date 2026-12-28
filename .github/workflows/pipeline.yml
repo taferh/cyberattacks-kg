@@ -13,8 +13,8 @@
 #   CYBERKG_EXTRACT_MODEL    optional, defaults to gemini-3.5-flash-lite when GEMINI_API_KEY is set
 #   CYBERKG_LLM_BASE_URL     optional, overrides the OpenAI-compatible base URL
 #   CYBERKG_REASONING_EFFORT optional, defaults to "low" (set empty to disable)
-#   CYBERKG_EXTRACT_WORKERS  optional, defaults to 8 for Gemini
-#   CYBERKG_TRIAGE_WORKERS   optional, defaults to 4 for Gemini
+#   CYBERKG_EXTRACT_WORKERS  optional, defaults to 4 for Gemini
+#   CYBERKG_TRIAGE_WORKERS   optional, defaults to 2 for Gemini
 name: pipeline
 on:
   schedule:
@@ -121,8 +121,8 @@ jobs:
             export CYBERKG_LLM_BASE_URL="https://generativelanguage.googleapis.com/v1beta/openai/"
             export CYBERKG_EXTRACT_MODEL="${CYBERKG_EXTRACT_MODEL:-gemini-3.5-flash-lite}"
             export CYBERKG_LLM_API_KEY="${CYBERKG_LLM_API_KEY:-$GEMINI_API_KEY}"
-            export CYBERKG_EXTRACT_WORKERS="${CYBERKG_EXTRACT_WORKERS:-8}"
-            export CYBERKG_TRIAGE_WORKERS="${CYBERKG_TRIAGE_WORKERS:-4}"
+            export CYBERKG_EXTRACT_WORKERS="${CYBERKG_EXTRACT_WORKERS:-4}"
+            export CYBERKG_TRIAGE_WORKERS="${CYBERKG_TRIAGE_WORKERS:-2}"
           fi
 
           RUN_TO="${INPUT_RUN_TO:-$(date -u +%F)}"

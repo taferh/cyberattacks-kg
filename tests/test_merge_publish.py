@@ -234,6 +234,7 @@ def test_logos_budget_retry_and_shrink(tmp_path):
     assert set(index) == {"a.example", "b.example"}  # the budget: the first two, in the order given
     assert len(b.statements) == 1
     f = tmp_path / index["a.example"]["file"]
+    assert "/" in index["a.example"]["file"]
     assert f.suffix == ".png" and Image.open(f).size == (64, 64)
     calls.clear()
     fetch_logos(named, tmp_path, get, today="2026-12-28", budget=2)
@@ -241,6 +242,15 @@ def test_logos_budget_retry_and_shrink(tmp_path):
     fetch_logos(named, tmp_path, get, today="2027-07-01", budget=5)
     assert any("b.example" in c for c in calls)  # missing ones are tried again after half a year
     assert shrink(b"<svg/>", "svg") == (b"<svg/>", "svg")
+
+
+def test_logos_migrates_flat_files_into_two_hex_subdirs(tmp_path):
+    (tmp_path / "ab1234567890cdef.png").write_bytes(b"png")
+    (tmp_path / "index.json").write_text(json.dumps({"old.example": {"file": "ab1234567890cdef.png", "retrieved": "2026-12-20"}}))
+    b, index = fetch_logos({"org1": "old.example"}, tmp_path, get=lambda u: None, today="2026-12-28", budget=0)
+    assert index["old.example"]["file"] == "ab/ab1234567890cdef.png"
+    assert (tmp_path / "ab/ab1234567890cdef.png").exists() and not (tmp_path / "ab1234567890cdef.png").exists()
+    assert b.statements[0].o.value == "logos/ab/ab1234567890cdef.png"
 
 
 def test_records_of_unnamed_victims_are_withheld(tmp_path):

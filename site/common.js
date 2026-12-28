@@ -160,7 +160,7 @@ const REGION = Object.fromEntries(Object.entries({
 
 function debounce(f, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => f(...a), ms); }; }
 
-function logoUrl(path) { return /^logos\/[\w.-]+$/.test(path) ? (CFG.logos || "") + path : ""; }
+function logoUrl(path) { return /^logos\/(?:[0-9a-f]{2}\/)?[\w.-]+$/.test(path) ? (CFG.logos || "") + path : ""; }
 
 async function sparql(query) {
   const r = await fetch(CFG.sparql, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/sparql-results+json" }, body: new URLSearchParams({ query }) });
