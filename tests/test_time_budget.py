@@ -116,3 +116,23 @@ def test_skip_news_and_worker_env_overrides(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "merge", lambda: {})
     run.run(serve=False)
     assert run.report["steps"]["news"]["skipped"] == "skip_news enabled"
+
+
+def test_extract_aborts_after_ten_consecutive_errors(tmp_path):
+    logs = []
+    calls = 0
+
+    def broken_llm(system, user, schema):
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("HTTP 400: API_KEY_INVALID")
+
+    run = pipeline.Run(tmp_path, datetime(2026, 12, 14), datetime(2026, 12, 21), llm=broken_llm,
+                       config={"extract_workers": 1}, log=logs.append)
+    run.extract([art(i) for i in range(15)])
+    step = run.report["steps"]["extract"]
+    assert calls == 10
+    assert step["left for the next run"] == 5
+    assert "API_KEY_INVALID" in step["sample error"]
+    assert "aborted" in step
+    assert any("first model error" in m for m in logs)

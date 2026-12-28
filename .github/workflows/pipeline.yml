@@ -59,6 +59,30 @@ jobs:
       - name: Install cyberkg
         run: pip install --disable-pip-version-check -e .
 
+      - name: Preflight LLM check
+        if: ${{ inputs.skip_news != true }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CYBERKG_LLM_API_KEY: ${{ secrets.CYBERKG_LLM_API_KEY }}
+          CYBERKG_LLM_BASE_URL: ${{ vars.CYBERKG_LLM_BASE_URL }}
+          CYBERKG_EXTRACT_MODEL: ${{ vars.CYBERKG_EXTRACT_MODEL }}
+          CYBERKG_REASONING_EFFORT: ${{ vars.CYBERKG_REASONING_EFFORT }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${GEMINI_API_KEY:-}" && -z "${CYBERKG_LLM_BASE_URL:-}" ]]; then
+            export CYBERKG_LLM_BASE_URL="https://generativelanguage.googleapis.com/v1beta/openai/"
+            export CYBERKG_EXTRACT_MODEL="${CYBERKG_EXTRACT_MODEL:-gemini-2.5-flash}"
+            export CYBERKG_LLM_API_KEY="${CYBERKG_LLM_API_KEY:-$GEMINI_API_KEY}"
+          fi
+          python - <<'PY'
+          from cyberkg.extract import LLM, SCHEMA, SYSTEM
+          llm = LLM(retries=2)
+          print(f"Preflight: model={llm.model} base_url={llm.base_url} key_set={bool(llm.api_key)} reasoning={llm.reasoning_effort}")
+          ans = llm(SYSTEM, "Title: Local bakery wins award\nArticle: Local bakery wins bread prize.", SCHEMA)
+          print(f"Preflight OK: format={llm.formats[0]} reasoning={llm.reasoning_effort} usage={llm.usage} keys={list(ans)}")
+          PY
+
       - name: Pull QLever Docker image
         run: |
           df -h /

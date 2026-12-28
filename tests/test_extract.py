@@ -120,3 +120,32 @@ def test_ai_driven_attack_headlines_pass_relevance_and_discover():
     cands = list(discover.scan([row]))
     assert len(cands) == 1 and cands[0].title_match
     assert "AI" in triage.SYSTEM and "agent" in triage.SYSTEM.lower()
+
+
+def test_llm_surfaces_error_body_and_falls_back_on_reasoning_effort(monkeypatch):
+    import io
+    import urllib.error
+    import pytest
+    from cyberkg.extract import LLM
+
+    calls = []
+
+    def fake_post(self, body):
+        calls.append((body.get("reasoning_effort"), (body.get("response_format") or {}).get("type")))
+        if body.get("reasoning_effort"):
+            raise urllib.error.HTTPError("u", 400, "Bad Request", {}, io.BytesIO(b'{"error":"unsupported reasoning_effort"}'))
+        return {"choices": [{"message": {"content": '{"incidents": []}'}}], "usage": {"prompt_tokens": 3}}
+
+    monkeypatch.setattr(LLM, "_post", fake_post)
+    llm = LLM(model="gemini-2.5-flash", api_key="k", reasoning_effort="low")
+    assert llm("s", "u", SCHEMA) == {"incidents": []}
+    assert llm.reasoning_effort is None
+    assert calls == [("low", "json_schema"), (None, "json_schema")]
+
+    def bad_key_post(self, body):
+        raise urllib.error.HTTPError("u", 400, "Bad Request", {}, io.BytesIO(b'{"error":{"status":"API_KEY_INVALID"}}'))
+
+    monkeypatch.setattr(LLM, "_post", bad_key_post)
+    llm2 = LLM(model="gemini-2.5-flash", api_key="bad", retries=5)
+    with pytest.raises(RuntimeError, match="API_KEY_INVALID"):
+        llm2("s", "u", SCHEMA)

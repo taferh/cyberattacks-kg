@@ -304,19 +304,38 @@ class Run:
 
     def extract(self, arts: list[extract.Article], name: str | None = None) -> None:
         """name: the output files' suffix (the run's tag by default; a second pass over the same week adds its own)."""
+        import threading
         t0, name = time.time(), name or self.tag
         total = extract.Batch()
         reports, left = [], []
         carried = self.pending("articles")
         seen = {a.url for a in arts}
         arts = [a for a in carried if a.url not in seen] + list(arts)
+        lock = threading.Lock()
+        err_state: dict = {"consec": 0, "ok": 0, "first": None, "aborted": False}
 
         def one(a):
+            with lock:
+                if err_state["aborted"]:
+                    return a, None, None
             if self.late():
                 return a, None, None
             try:
-                return a, *extract.extract(a, self.llm)
+                b, rep = extract.extract(a, self.llm)
+                if not rep.skipped:
+                    with lock:
+                        err_state["ok"] += 1
+                        err_state["consec"] = 0
+                return a, b, rep
             except Exception as e:
+                with lock:
+                    if err_state["first"] is None:
+                        err_state["first"] = str(e)[:400]
+                        self.log(f"[extract] first model error: {err_state['first']}")
+                    err_state["consec"] += 1
+                    if err_state["ok"] == 0 and err_state["consec"] >= 10 and not err_state["aborted"]:
+                        err_state["aborted"] = True
+                        self.log("[extract] aborting after 10 consecutive model errors with 0 successes")
                 return a, extract.Batch(), extract.Report(a.url, skipped=f"model error: {e}")
 
         from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -338,12 +357,17 @@ class Run:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
         kept = sum(r["kept"] for r in reports)
         failed = sum(r["failed_quotes"] for r in reports)
-        self.step("extract", {"articles": len(arts), "from earlier runs": len(carried), "left for the next run": len(left),
-                              "skipped": sum(1 for r in reports if r["skipped"]),
-                              "incidents": sum(r["incidents"] for r in reports), "claims kept": kept,
-                              "quotes not found": failed, "values not fitting": sum(r["bad_values"] for r in reports),
-                              "failed quote rate": round(failed / max(1, kept + failed), 3),
-                              "model usage": getattr(self.llm, "usage", None)}, t0)
+        step_out = {"articles": len(arts), "from earlier runs": len(carried), "left for the next run": len(left),
+                    "skipped": sum(1 for r in reports if r["skipped"]),
+                    "incidents": sum(r["incidents"] for r in reports), "claims kept": kept,
+                    "quotes not found": failed, "values not fitting": sum(r["bad_values"] for r in reports),
+                    "failed quote rate": round(failed / max(1, kept + failed), 3),
+                    "model usage": getattr(self.llm, "usage", None)}
+        if err_state["first"]:
+            step_out["sample error"] = err_state["first"]
+        if err_state["aborted"]:
+            step_out["aborted"] = "10 consecutive model errors with 0 successes"
+        self.step("extract", step_out, t0)
 
     def merge(self) -> dict[str, str]:
         t0 = time.time()

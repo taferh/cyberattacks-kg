@@ -34,16 +34,32 @@ SCHEMA = {
 def triage(titles: list[str], llm: Callable[[str, str, dict], dict], batch: int = 40, workers: int = 1,
            log: Callable[[str], None] | None = None) -> list[bool]:
     """One keep/drop per title, `workers` batches at a time. Titles the model does not answer for are kept."""
+    import threading
     from concurrent.futures import ThreadPoolExecutor
 
     keep = [True] * len(titles)
     starts = list(range(0, len(titles), batch))
+    lock = threading.Lock()
+    state = {"ok": 0, "err": 0, "logged": False}
 
     def one(start: int) -> tuple[int, dict | None]:
+        with lock:
+            if state["ok"] == 0 and state["err"] >= 5:
+                return start, None
         chunk = titles[start:start + batch]
         try:
-            return start, llm(SYSTEM, "\n".join(f"{i}: {t}" for i, t in enumerate(chunk)), SCHEMA)
-        except Exception:
+            ans = llm(SYSTEM, "\n".join(f"{i}: {t}" for i, t in enumerate(chunk)), SCHEMA)
+            with lock:
+                state["ok"] += 1
+            return start, ans
+        except Exception as e:
+            with lock:
+                state["err"] += 1
+                if log and not state["logged"]:
+                    state["logged"] = True
+                    log(f"[triage] first model error: {e}")
+                elif log and state["ok"] == 0 and state["err"] == 5:
+                    log("[triage] aborting remaining batches after 5 consecutive errors with 0 successes")
             return start, None  # on failure, keep everything in the batch
 
     with ThreadPoolExecutor(max(1, workers)) as ex:

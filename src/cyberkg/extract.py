@@ -242,16 +242,30 @@ class LLM:
                     self.usage["calls"] += 1
                     for k in ("prompt_tokens", "completion_tokens"):
                         self.usage[k] += int((res.get("usage") or {}).get(k, 0) or 0)
-                return parse_json(res["choices"][0]["message"]["content"])
+                return parse_json(res["choices"][0]["message"].get("content") or "")
             except urllib.error.HTTPError as e:
-                last = e
-                if e.code in (400, 422) and len(self.formats) > 1:
-                    with self._lock:  # the provider refuses this format: step down once, for all later calls
+                try:
+                    err_body = e.read().decode("utf-8", "replace").strip()[:400]
+                except Exception:
+                    err_body = ""
+                detail = f"HTTP {e.code} {e.reason}: {err_body}" if err_body else f"HTTP {e.code} {e.reason}"
+                last = RuntimeError(detail)
+                low = err_body.lower()
+                if e.code in (401, 403) or (e.code == 400 and any(k in low for k in ("api_key_invalid", "api key not valid", "invalid api key"))):
+                    raise RuntimeError(f"the model endpoint refused the token ({detail})") from e
+                if e.code == 404:
+                    raise RuntimeError(f"the model or endpoint was not found ({detail})") from e
+                if e.code in (400, 422):
+                    with self._lock:
+                        if self.reasoning_effort and "reasoning_effort" in low:
+                            self.reasoning_effort = None
+                            continue
                         if self.formats[0] == fmt and len(self.formats) > 1:
                             self.formats.pop(0)
-                    continue
-                if e.code in (401, 403):
-                    raise RuntimeError(f"the model endpoint refused the token ({e.code})") from e
+                            continue
+                        if self.reasoning_effort:
+                            self.reasoning_effort = None
+                            continue
                 if e.code == 429:
                     retry_after = e.headers.get("Retry-After") if e.headers else None
                     delay = float(retry_after) if retry_after and retry_after.isdigit() else min(60, 2 ** (attempt + 1))
