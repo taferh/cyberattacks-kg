@@ -90,7 +90,8 @@ class Claim:
     @property
     def iri(self) -> IRI:
         o = self.o.value if isinstance(self.o, IRI) else f"{self.o.value}^^{self.o.datatype}@{self.o.lang}"
-        return IRI(ns.claim_iri(self.s.value, self.p.value, o, self.source.value, self.record or self.quote or ""))
+        return IRI(ns.claim_iri(self.s.value, self.p.value, o, self.source.value, self.record or self.quote or "",
+                                self.grade, self.extractor))
 
     def annotations(self) -> list[tuple[IRI, Term]]:
         """The claim's own properties, as (predicate, object) pairs on the claim IRI."""

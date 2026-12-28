@@ -335,9 +335,9 @@ class Run:
                         err_state["first"] = str(e)[:400]
                         self.log(f"[extract] first model error: {err_state['first']}")
                     err_state["consec"] += 1
-                    if err_state["ok"] == 0 and err_state["consec"] >= 10 and not err_state["aborted"]:
+                    if err_state["consec"] >= 10 and not err_state["aborted"]:
                         err_state["aborted"] = True
-                        self.log("[extract] aborting after 10 consecutive model errors with 0 successes")
+                        self.log(f"[extract] aborting after {err_state['consec']} consecutive model errors (e.g. quota exhausted)")
                 return a, extract.Batch(), extract.Report(a.url, skipped=f"model error: {e}")
 
         from concurrent.futures import ThreadPoolExecutor, as_completed

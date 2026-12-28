@@ -220,6 +220,9 @@ def to_nquads(lines: "Iterable[str] | Callable[[], Iterable[str]]", out: TextIO,
     # pass 2: write
     counts = {"claim_quads": 0, "meta_quads": 0, "entity_quads": 0, "claims": len(reifiers)}
     seen: set[int] = set()          # 64-bit hashes of lines already written (duplicates across files)
+    single_claim_preds = {ns.cy(k) for k in ("source", "evidenceGrade", "extractor", "speaker",
+                                             "quote", "sourceRecord", "promptVersion", "retrieved")}
+    seen_single: set[tuple[str, str]] = set()  # prevent colliding legacy claim IRIs from emitting two grades/sources
     asserted_reified: set[str] = set()
     meta_g, ent_g = f"<{ns.GRAPH_CLAIMS_META}>", f"<{ns.GRAPH_ENTITIES}>"
     for s, p, o in again():
@@ -232,7 +235,13 @@ def to_nquads(lines: "Iterable[str] | Callable[[], Iterable[str]]", out: TextIO,
         if h in seen:
             continue
         seen.add(h)
-        if term(s) in reifiers:
+        sterm = term(s)
+        if sterm in reifiers:
+            if p.value in single_claim_preds:
+                sk = (sterm, p.value)
+                if sk in seen_single:
+                    continue
+                seen_single.add(sk)
             out.write(f"{text} {meta_g} .\n")
             counts["meta_quads"] += 1
         elif text in reifies:

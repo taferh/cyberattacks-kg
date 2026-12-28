@@ -40,26 +40,28 @@ def triage(titles: list[str], llm: Callable[[str, str, dict], dict], batch: int 
     keep = [True] * len(titles)
     starts = list(range(0, len(titles), batch))
     lock = threading.Lock()
-    state = {"ok": 0, "err": 0, "logged": False}
+    state = {"consec": 0, "logged": False, "aborted": False}
 
     def one(start: int) -> tuple[int, dict | None]:
         with lock:
-            if state["ok"] == 0 and state["err"] >= 5:
+            if state["aborted"]:
                 return start, None
         chunk = titles[start:start + batch]
         try:
             ans = llm(SYSTEM, "\n".join(f"{i}: {t}" for i, t in enumerate(chunk)), SCHEMA)
             with lock:
-                state["ok"] += 1
+                state["consec"] = 0
             return start, ans
         except Exception as e:
             with lock:
-                state["err"] += 1
+                state["consec"] += 1
                 if log and not state["logged"]:
                     state["logged"] = True
                     log(f"[triage] first model error: {e}")
-                elif log and state["ok"] == 0 and state["err"] == 5:
-                    log("[triage] aborting remaining batches after 5 consecutive errors with 0 successes")
+                if state["consec"] >= 5 and not state["aborted"]:
+                    state["aborted"] = True
+                    if log:
+                        log("[triage] aborting remaining batches after 5 consecutive model errors")
             return start, None  # on failure, keep everything in the batch
 
     with ThreadPoolExecutor(max(1, workers)) as ex:

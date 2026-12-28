@@ -66,3 +66,23 @@ def test_claim_needs_quote_or_record():
         Claim(IRI("http://x/s"), IRI("http://x/p"), Literal("o"), IRI("http://x/src"), "claimed", "t")
     with pytest.raises(ValueError):
         Claim(IRI("http://x/s"), IRI("http://x/p"), Literal("o"), IRI("http://x/src"), "sure", "t", record="r")
+
+
+def test_different_grades_get_distinct_claim_iris_and_nquads_dedups_legacy_collisions():
+    s, p, o, src = IRI(ns.attack_iri("a")), IRI(ns.cy("attackDate")), Literal("2026-12-20"), IRI(ns.source_iri("news-1"))
+    c1 = Claim(s, p, o, src, "attributed", "llm:m1", quote="Hit on 2026-12-20")
+    c2 = Claim(s, p, o, src, "claimed", "llm:m1", quote="Hit on 2026-12-20")
+    assert c1.iri != c2.iri
+
+    # Legacy colliding claim IRI with two different grades in two files must keep only one grade quad.
+    c_iri = IRI(ns.ID + "claim/legacycollision1234567")
+    legacy_lines = [
+        f"<{s.value}> <{p.value}> \"2026-12-20\" .\n",
+        f"<{c_iri.value}> <{ns.RDF_REIFIES}> <<( <{s.value}> <{p.value}> \"2026-12-20\" )>> .\n",
+        f"<{c_iri.value}> <{ns.cy('evidenceGrade')}> <{ns.vocab('evidence-grade', 'attributed')}> .\n",
+        f"<{c_iri.value}> <{ns.cy('evidenceGrade')}> <{ns.vocab('evidence-grade', 'claimed')}> .\n",
+    ]
+    out = io.StringIO()
+    to_nquads(legacy_lines, out)
+    grade_lines = [ln for ln in out.getvalue().splitlines() if "evidenceGrade" in ln]
+    assert len(grade_lines) == 1
