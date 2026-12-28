@@ -517,13 +517,14 @@ class Run:
         if articles is None and self.config.get("articles"):
             articles = [extract.Article(**a) for a in json.loads(Path(self.config["articles"]).read_text(encoding="utf-8"))]
         news = self.p(f"rdf/news-{self.tag}.nt")
+        pending = self.p("raw/pending")
+        has_pending = any(pending.glob("candidates-*")) or any(pending.glob("articles-*"))
         if self.config.get("skip_news"):
             self.step("news", {"skipped": "skip_news enabled"}, time.time())
-        elif articles is None and news.exists() and self.config.get("reuse_news", True):
+        elif articles is None and news.exists() and (news.stat().st_size > 0 or has_pending) and self.config.get("reuse_news", True):
             # a rerun of the same dates after a failed run: the news was extracted and saved, do not pay for it twice
             self.step("reuse", {"reused": news.name, "claims": sum(1 for line in news.open(encoding="utf-8") if "22-rdf-syntax-ns#reifies>" in line)}, time.time())
             # ... and what that run had no time for: carried-over candidates and articles, into files of their own
-            pending = self.p("raw/pending")
             more = self.fetch([]) if any(pending.glob("candidates-*")) else []
             if more or any(pending.glob("articles-*")):
                 self.extract(more, name=f"{self.tag}-more-{datetime.now(timezone.utc):%Y%m%d%H%M}")

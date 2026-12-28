@@ -137,6 +137,7 @@ jobs:
           echo "Running window $RUN_FROM to $RUN_TO (skip_news=${CYBERKG_SKIP_NEWS:-0}, model=${CYBERKG_EXTRACT_MODEL:-default})"
 
           python -c "from cyberkg import hub; from pathlib import Path; print('pulled', len(hub.pull(Path('$WORK'), '$CYBERKG_PRIVATE_DATASET')), 'files')"
+          ls -lh "$WORK/rdf"/news-*.nt 2>/dev/null || echo "no prior news-*.nt files"
 
           status=0
           timeout --kill-after=60 $(( CYBERKG_DEADLINE + 600 - $(date +%s) )) \

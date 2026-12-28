@@ -136,3 +136,18 @@ def test_extract_aborts_after_ten_consecutive_errors(tmp_path):
     assert "API_KEY_INVALID" in step["sample error"]
     assert "aborted" in step
     assert any("first model error" in m for m in logs)
+
+
+def test_empty_news_file_without_pending_is_not_reused(tmp_path, monkeypatch):
+    run = pipeline.Run(tmp_path, datetime(2026, 12, 22), datetime(2026, 12, 27), llm=object(), log=lambda m: None)
+    (tmp_path / f"rdf/news-{run.tag}.nt").write_text("")
+    discovered = []
+    monkeypatch.setattr(run, "structured", lambda *a: None)
+    monkeypatch.setattr(run, "discover", lambda: discovered.append(True) or [])
+    monkeypatch.setattr(run, "stories", lambda c: c)
+    monkeypatch.setattr(run, "triage", lambda c: c)
+    monkeypatch.setattr(run, "fetch", lambda c: [])
+    monkeypatch.setattr(run, "extract", lambda a, name=None: run.step("extract", {}, time.time()))
+    monkeypatch.setattr(run, "merge", lambda: {})
+    run.run(serve=False)
+    assert discovered == [True] and "reuse" not in run.report["steps"]
