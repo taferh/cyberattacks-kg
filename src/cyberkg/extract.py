@@ -66,11 +66,11 @@ TECHNIQUES = {
 FIELDS = {
     # field: (what it is, allowed values or a value type)
     "victim_domain": ("the victim's own web domain, only if the article gives it", "domain"),
-    "victim_country": ("the victim's country, as an ISO 3166-1 alpha-2 code", "country"),
+    "victim_country": ("the victim's country, as an ISO 3166-1 alpha-2 code (include whenever stated by country, nationality, city, state or regulator)", "country"),
     "victim_sector": ("the victim's sector", SECTORS),
     "victim_size": ("the victim's size: micro <10 staff, small <50, medium <250, large", SIZE_BANDS),
     "victim_parent": ("the victim's parent organisation, by name", "text"),
-    "attacker_group": ("the attacker group, by the name the article uses", "text"),
+    "attacker_group": ("the named attacker group, by the name the article uses (omit if unknown or unnamed)", "text"),
     "directing_party": ("who directed the attack", DIRECTING),
     "attack_date": ("when the attack happened, YYYY-MM-DD", "date"),
     "discovery_date": ("when the victim discovered it, YYYY-MM-DD", "date"),
@@ -79,7 +79,7 @@ FIELDS = {
     "entry_point": ("how the attackers got in", ENTRY_POINTS),
     "cve": ("an exploited vulnerability, CVE-YYYY-NNNN", "cve"),
     "technique": ("an attacker technique, as an ATT&CK ID from the list", list(TECHNIQUES)),
-    "records_leaked": ("number of records or people whose data was exposed", "integer"),
+    "records_leaked": ("number of records, customers, employees or people whose data was exposed (plain integer, e.g. 85000)", "integer"),
     "downtime_days": ("days the victim's operations were disrupted", "integer"),
     "ransom_demanded_usd": ("ransom demanded, in US dollars", "integer"),
     "ransom_paid_usd": ("ransom paid, in US dollars", "integer"),
@@ -111,6 +111,8 @@ Rules:
   threat-intelligence attribution explains its evidence.
 - "victim_is_individual" is true when the victim is a person, a sole trader, or a business named after a person.
 - Use only the values listed for each field. Leave a field out when the article does not state it.
+- Always extract victim_country, victim_sector and records_leaked when the article states or clearly identifies them
+  (such as "U.K. telecom company", "Indian banks", or "85,000 customers").
 - Write dates as YYYY-MM-DD, and only when the article gives the full date or makes it certain.
 
 Fields:
@@ -342,6 +344,9 @@ _LEGAL = re.compile(r"[,.]?\s+(inc|llc|ltd|limited|gmbh|ag|sa|s\.a\.|plc|bv|b\.v
                     r"company|srl|sarl|sas|kg|nv|pty|pte)\.?$", re.I)
 
 
+_UNKNOWN_TEXT = {"unknown", "undetermined", "unidentified", "unnamed", "none", "n/a", "na", "not attributed", "not available"}
+
+
 def _value(fieldname: str, raw: str, quote: str) -> Any:
     """Map a model value onto the ontology; None if it does not fit."""
     kind = FIELDS[fieldname][1]
@@ -349,6 +354,8 @@ def _value(fieldname: str, raw: str, quote: str) -> Any:
     if isinstance(kind, list):
         lookup = {k.lower(): k for k in kind}
         return lookup.get(v.lower())
+    if fieldname == "attacker_group" and v.lower() in _UNKNOWN_TEXT:
+        return None
     if kind == "date":
         m = _DATE.match(v)
         if not m:

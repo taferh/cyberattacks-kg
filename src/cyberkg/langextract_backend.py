@@ -47,7 +47,11 @@ PROMPT_VERSION = "langextract-v1"
 PROMPT_DESCRIPTION = (
     "Extract publicly reported cyberattack facts from a news article as verbatim text spans.\n"
     "Rules:\n"
-    "- Report only specific cyberattacks against named victim organisations described by the article.\n"
+    "- Report ONLY specific cyberattacks against named victim organisations that are the subject of the article.\n"
+    "- Ignore other historical breaches mentioned only in passing as background context, and never emit generic "
+    "plural categories (such as 'hospitals and clinics') as a victim or 'unknown' as an attacker_group.\n"
+    "- Use the Published date line at the top of the text to resolve partial dates such as 'December 22'; "
+    "do not guess an earlier year.\n"
     "- Group spans belonging to the same attack using the same incident_id attribute ('1', '2', ...).\n"
     "- Every extraction_text MUST be copied verbatim from the article (a supporting clause or sentence "
     "of 20-300 characters, or the exact entity/CVE span).\n"
@@ -607,12 +611,26 @@ def to_extraction_dict(annotated_doc: Any, article: Article) -> dict[str, Any]:
             )
 
     incidents: list[dict[str, Any]] = []
+    by_victim: dict[str, dict[str, Any]] = {}
     for iid in group_order:
         g = groups[iid]
         if not g["victims"]:
             continue
         best_victim = max(g["victims"], key=lambda c: _victim_priority(c, norm_source))
-        incidents.append({**best_victim, "facts": g["facts"]})
+        vkey = normalise(best_victim.get("victim") or "")
+        if vkey and vkey in by_victim:
+            existing = by_victim[vkey]
+            seen = {(f["field"], f["value"].lower(), normalise(f["quote"])) for f in existing["facts"]}
+            for f in g["facts"]:
+                dk = (f["field"], f["value"].lower(), normalise(f["quote"]))
+                if dk not in seen:
+                    seen.add(dk)
+                    existing["facts"].append(f)
+            continue
+        inc = {**best_victim, "facts": list(g["facts"])}
+        incidents.append(inc)
+        if vkey:
+            by_victim[vkey] = inc
 
     return {"incidents": incidents}
 
@@ -637,9 +655,14 @@ def _default_api_key() -> str | None:
 
 
 def _document_text(article: Article) -> str:
-    if article.title and article.text:
-        return f"{article.title}\n\n{article.text}"
-    return article.text or article.title or ""
+    parts = []
+    if article.title:
+        parts.append(article.title)
+    if article.published:
+        parts.append(f"Published: {article.published}")
+    if article.text:
+        parts.append(article.text)
+    return "\n\n".join(parts)
 
 
 def build_examples(lx: Any | None = None) -> list[Any]:

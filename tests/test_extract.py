@@ -157,3 +157,5 @@ def test_technique_id_value_matches_case_insensitively():
     assert _value("technique", "T1486", "Data encrypted") == "T1486"
     assert _value("technique", "t1566", "Phishing email") == "T1566"
     assert _value("technique", "T9999", "Unknown") is None
+    assert _value("attacker_group", "unknown", "unknown hackers") is None
+    assert _value("attacker_group", "LockBit", "LockBit claimed") == "LockBit"

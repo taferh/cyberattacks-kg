@@ -660,3 +660,35 @@ def test_benchmark_recognizes_langextract_candidates_and_scores_head_to_head(mon
     assert sc["bad_values"] == 1
     assert sc["seconds_per_article"] is not None
 
+
+def test_langextract_includes_published_header_and_merges_duplicate_victims():
+    article = extract.Article(
+        url="https://example.com/woolworths",
+        title="Woolworths hit by cyberattack",
+        text="Woolworths confirmed a disruption in Australia. Later Woolworths disclosed 5000000 records leaked.",
+        published="2026-12-28",
+    )
+    doc_text = langextract_backend._document_text(article)
+    assert "Published: 2026-12-28" in doc_text
+    doc = FakeAnnotatedDocument(
+        text=doc_text,
+        extractions=[
+            FakeExtraction("victim", "Woolworths confirmed a disruption in Australia.",
+                           _span(doc_text, "Woolworths confirmed a disruption in Australia."),
+                           {"incident_id": "1", "value": "Woolworths", "speaker": "victim", "grade": "confirmed"}),
+            FakeExtraction("attack_type", "Woolworths confirmed a disruption in Australia.",
+                           _span(doc_text, "Woolworths confirmed a disruption in Australia."),
+                           {"incident_id": "1", "value": "disruption", "speaker": "victim", "grade": "confirmed"}),
+            FakeExtraction("victim", "Later Woolworths disclosed 5000000 records leaked.",
+                           _span(doc_text, "Later Woolworths disclosed 5000000 records leaked."),
+                           {"incident_id": "2", "value": "Woolworths", "speaker": "victim", "grade": "confirmed"}),
+            FakeExtraction("records_leaked", "Later Woolworths disclosed 5000000 records leaked.",
+                           _span(doc_text, "Later Woolworths disclosed 5000000 records leaked."),
+                           {"incident_id": "2", "value": "5000000", "speaker": "victim", "grade": "confirmed"}),
+        ],
+    )
+    out = langextract_backend.to_extraction_dict(doc, article)
+    assert len(out["incidents"]) == 1
+    assert out["incidents"][0]["victim"] == "Woolworths"
+    assert {f["field"] for f in out["incidents"][0]["facts"]} == {"attack_type", "records_leaked"}
+
