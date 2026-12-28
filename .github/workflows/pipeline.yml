@@ -44,6 +44,11 @@ on:
         required: false
         default: true
         type: boolean
+      preflight_only:
+        description: "Run only the 1-article Gemini API preflight check and exit"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: cyberkg-pipeline
@@ -81,19 +86,27 @@ jobs:
             export CYBERKG_LLM_API_KEY="${CYBERKG_LLM_API_KEY:-$GEMINI_API_KEY}"
           fi
           python - <<'PY'
-          from cyberkg.extract import LLM, SCHEMA, SYSTEM
+          from cyberkg.extract import Article, LLM, extract
           llm = LLM(retries=2)
           print(f"Preflight: model={llm.model} base_url={llm.base_url} key_set={bool(llm.api_key)} reasoning={llm.reasoning_effort}")
-          ans = llm(SYSTEM, "Title: Local bakery wins award\nArticle: Local bakery wins bread prize.", SCHEMA)
-          print(f"Preflight OK: format={llm.formats[0]} reasoning={llm.reasoning_effort} usage={llm.usage} keys={list(ans)}")
+          art = Article(
+              url="https://example.org/preflight-check",
+              title="Example Hospital confirms LockBit ransomware attack",
+              text="On 2026-12-20, Example Hospital in Germany confirmed that ransomware group LockBit encrypted servers and exposed 12,000 patient records.",
+              published="2026-12-21",
+          )
+          batch, rep = extract(art, llm)
+          print(f"Preflight OK: format={llm.formats[0]} reasoning={llm.reasoning_effort} incidents={rep.incidents} claims={rep.kept} failed_quotes={rep.failed_quotes} usage={llm.usage}")
           PY
 
       - name: Pull QLever Docker image
+        if: ${{ inputs.preflight_only != true }}
         run: |
           df -h /
           docker pull docker.io/adfreiburg/qlever:latest
 
       - name: Run pipeline and sync datasets
+        if: ${{ inputs.preflight_only != true }}
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           CYBERKG_PUBLIC_SALT: ${{ secrets.CYBERKG_PUBLIC_SALT }}
