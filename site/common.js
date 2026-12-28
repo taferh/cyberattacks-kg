@@ -1,6 +1,6 @@
 // Shared by the dashboard (app.js) and the explorer (explore.js): settings, DOM and number helpers, the
-// tooltip, tables, bar and heatmap charts, regions, and reading the prepared views.
-// Every name comes from data: it is inserted with textContent, never as HTML.
+// tooltip, tables, bar and heatmap charts, regions, static claim provenance loaders, and Hugging Face Space
+// status/wake-up controls. Every name comes from data: it is inserted with textContent, never as HTML.
 "use strict";
 
 const CFG = Object.assign({ data: "data/", sparql: "/sparql", ask: "/api/ask", me: "/api/me", login: "/login" }, window.CYBERKG || {});
@@ -59,6 +59,7 @@ function hover(g, value, label, extra) {
 // a figure: title, subtitle, chart, and its table view
 function card(id, title, sub, draw, table, note) {
   const fig = $(id);
+  if (!fig) return;
   const body = el("div");
   let showTable = false;
   const btn = el("button", { type: "button", class: "toggle", "aria-pressed": "false", text: "Table" });
@@ -145,7 +146,6 @@ function heatmap(body, rowKeys, colKeys, value, rowLabel, colLabel) {
     el("span", { text: ` (darkest = ${fmt.format(max)})` })));
 }
 
-// choropleth: one hue, darker = more attacks, on a log scale (a few countries dominate); a scale legend below
 // Regions (UN M49 groupings, as used by most attack trackers). Europe also counts Cyprus, Turkey and the three
 // South Caucasus states; Iran counts with the Middle East. Antarctica and uninhabited territories have no region.
 const REGION_NAMES = { europe: "Europe", "north-america": "North America", "latin-america": "Latin America",
@@ -180,3 +180,315 @@ function claimedMark(r) {
   return r.named && r.victim_grade !== "confirmed" && r.victim_grade !== "attributed"
     ? el("span", { class: "claimed", title: "Claimed by the attackers, not confirmed", text: "claimed" }) : null;
 }
+
+// ------------------------------------------------------------------ static claim provenance
+
+const _CLAIM_SHARD_CACHE = new Map();
+let _ENTITY_CLAIMS_CACHE = undefined;
+
+// Deterministic 2-hex shard key (FNV-1a 32-bit mod shards), matching src/cyberkg/views.py
+function claimShard(shortId, shards) {
+  let h = 2166136261 >>> 0;
+  for (const b of new TextEncoder().encode(shortId)) h = Math.imul(h ^ b, 16777619) >>> 0;
+  return (h % shards).toString(16).padStart(2, "0");
+}
+
+function _unpackClaim(c, sources) {
+  const s = (sources && sources[c.s]) || {};
+  return {
+    p: c.p, o: c.o, oname: c.oname || null, grade: c.g, speaker: c.sp || null,
+    srcname: s.name || c.s, url: c.r || s.url || null, quote: c.q || null, date: c.d || null, rule: c.rule || null,
+  };
+}
+
+async function loadStaticAttackClaims(shortId, meta) {
+  const m = meta || (typeof DATA !== "undefined" && DATA && DATA.meta) || (typeof D !== "undefined" && D && D.meta);
+  const n = m && m.claim_shards;
+  if (!n) return null;
+  const sh = claimShard(shortId, n);
+  if (!_CLAIM_SHARD_CACHE.has(sh)) {
+    const r = await fetch(`${CFG.data}claims/${sh}.json`);
+    if (!r.ok) return null;
+    _CLAIM_SHARD_CACHE.set(sh, await r.json());
+  }
+  const shard = _CLAIM_SHARD_CACHE.get(sh);
+  const items = (shard.attacks && shard.attacks[shortId]) || [];
+  return items.map((c) => _unpackClaim(c, shard.sources));
+}
+
+// Maps display relationship verbs from KG.VERB to ontology predicates stored in claims/entities.json
+const _REL_PREDS = {
+  exploits: ["exploits"],
+  exploited: ["exploits"],
+  uses: ["usesTechnique", "usesSoftware"],
+  "attributed to": ["attributedTo"],
+};
+
+async function loadStaticEntityClaims(subjectKey, objectKey, relVerb) {
+  if (_ENTITY_CLAIMS_CACHE === undefined) {
+    try {
+      const r = await fetch(`${CFG.data}claims/entities.json`);
+      _ENTITY_CLAIMS_CACHE = r.ok ? await r.json() : null;
+    } catch {
+      _ENTITY_CLAIMS_CACHE = null;
+    }
+  }
+  if (!_ENTITY_CLAIMS_CACHE) return null;
+  const ent = _ENTITY_CLAIMS_CACHE.entities || {};
+  const sources = _ENTITY_CLAIMS_CACHE.sources || {};
+  const allowed = relVerb && _REL_PREDS[relVerb.replace(/^←\s*/, "")] ? new Set(_REL_PREDS[relVerb.replace(/^←\s*/, "")]) : null;
+  const collect = (subj, obj) => (ent[subj] || [])
+    .filter((c) => (!obj || c.o === obj) && (!allowed || allowed.has(c.p)))
+    .map((c) => _unpackClaim(c, sources));
+  let hits = collect(subjectKey, objectKey);
+  if (objectKey && !hits.length) hits = collect(objectKey, subjectKey);
+  if (objectKey && !hits.length && allowed) {
+    // Relax predicate filter in case predicate name differs slightly
+    hits = (ent[subjectKey] || []).filter((c) => c.o === objectKey).map((c) => _unpackClaim(c, sources));
+    if (!hits.length) hits = (ent[objectKey] || []).filter((c) => c.o === subjectKey).map((c) => _unpackClaim(c, sources));
+  }
+  return hits;
+}
+
+function renderClaimEntry(c) {
+  const g = (c.grade || "").split("/").pop() || "claimed";
+  const src = c.url && /^https?:\/\//.test(c.url)
+    ? el("a", { href: c.url, rel: "noopener nofollow", target: "_blank", text: c.srcname || c.url })
+    : el("span", { text: c.srcname || "source withheld" });
+  const parts = [
+    el("span", { class: "grade " + g, text: g }),
+    " ",
+    c.speaker ? el("span", { class: "claim-meta", text: c.speaker.split("/").pop() + " · " }) : null,
+    c.rule ? el("span", { class: "claim-rule", text: `rule: ${c.rule}` }) : null,
+    c.rule ? " · " : null,
+    src,
+    c.date ? el("span", { class: "claim-meta", text: ` (retrieved ${c.date.slice(0, 10)})` }) : null,
+  ].filter(Boolean);
+  return el("div", { class: "claim-entry" },
+    el("div", { class: "claim-line" }, ...parts),
+    c.quote ? el("p", { class: "q", text: "“" + c.quote + "”" }) : null);
+}
+
+async function renderAttackClaims(host, r, { dict = {}, meta = {} } = {}) {
+  host.replaceChildren(el("p", { class: "note", text: "Loading claim provenance…" }));
+  let rows = null;
+  try { rows = await loadStaticAttackClaims(r.id, meta); } catch { rows = null; }
+  if (!rows) {
+    const iri = (meta.id_base || "") + r.id;
+    if (!iri || !/^[\w:/.#-]+$/.test(iri)) {
+      host.replaceChildren(el("p", { class: "note", text: "No claim provenance available for this attack." }));
+      return;
+    }
+    const q = `PREFIX cy: <${meta.id_base.replace(/id\/$/, "ns#")}> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?p ?o ?oname ?grade ?speaker ?src ?srcname ?url ?quote ?date WHERE {
+  GRAPH ?c { <${iri}> ?p ?o } ?c cy:evidenceGrade ?grade ; cy:source ?src .
+  OPTIONAL { ?c cy:speaker ?speaker } OPTIONAL { ?c cy:quote ?quote } OPTIONAL { ?o rdfs:label|cy:nameMentioned ?oname }
+  OPTIONAL { ?src rdfs:label ?srcname } OPTIONAL { ?src cy:url ?url } OPTIONAL { ?c cy:retrieved ?date }
+} LIMIT 300`;
+    try {
+      if (!CFG.sparql) throw new Error("no endpoint");
+      rows = await sparql(q);
+    } catch {
+      const wakeBtn = SpaceWake.info() ? SpaceWake.wakeButton({
+        label: "Wake live query engine to load claims",
+        onReady: () => renderAttackClaims(host, r, { dict, meta }),
+      }) : null;
+      host.replaceChildren(
+        el("p", { class: "note", text: "Static claim shards are not available for this build and the live SPARQL endpoint is asleep or unreachable." }),
+        wakeBtn);
+      return;
+    }
+  }
+  const byFact = new Map();
+  const vocabBase = meta.vocab_base || "";
+  for (const x of rows) {
+    const p = (x.p || "").split(/[#/]/).pop();
+    const rawO = x.o || "";
+    const vocabKey = vocabBase && rawO.startsWith(vocabBase) ? rawO.slice(vocabBase.length) : rawO;
+    const o = x.oname
+      || (rawO.includes("/anon/") || rawO.startsWith("anon/") ? "not named (only suspected, or the name may be a person's)"
+      : (dict[vocabKey] && dict[vocabKey].name) || (dict[rawO] && dict[rawO].name) || rawO.split("/").pop());
+    const key = p + "|" + o;
+    (byFact.get(key) || byFact.set(key, { p, o, claims: [] }).get(key)).claims.push(x);
+  }
+  if (!byFact.size) {
+    host.replaceChildren(el("p", { class: "note", text: "No claims found for this attack." }));
+    return;
+  }
+  host.replaceChildren(...[...byFact.values()].map((f) =>
+    el("div", { class: "claim" }, el("strong", { text: `${f.p}: ${f.o}` }), ...f.claims.map(renderClaimEntry))));
+}
+
+// ------------------------------------------------------------------ Hugging Face Space status & wake-up
+
+const SpaceWake = (() => {
+  let state = "unknown";   // "unknown" | "running" | "asleep" | "waking"
+  let stage = "";
+  let elapsed = 0;
+  let pollTimer = null;
+  let startedAt = 0;
+  const listeners = new Set();
+  const readyCallbacks = [];
+
+  function info() {
+    const raw = CFG.askPage || CFG.sparql || "";
+    if (!/^https?:\/\//i.test(raw)) return null;
+    try {
+      const u = new URL(raw);
+      if (typeof location !== "undefined" && u.origin === location.origin) return null;
+      const m = u.hostname.match(/^([^-]+)-(.+)\.hf\.space$/i);
+      const api = CFG.spaceApi || (m ? `https://huggingface.co/api/spaces/${m[1]}/${m[2]}` : null);
+      return {
+        origin: u.origin,
+        api,
+        repo: m ? `${m[1]}/${m[2]}` : u.hostname,
+        sparql: CFG.sparql || `${u.origin}/sparql`,
+        askPage: CFG.askPage || `${u.origin}/#ask`,
+      };
+    } catch { return null; }
+  }
+
+  function notify() {
+    const snap = { state, stage, elapsed };
+    for (const entry of [...listeners]) {
+      if (entry.el) {
+        if (entry.el.isConnected) entry.seen = true;
+        else if (entry.seen) { listeners.delete(entry); continue; }
+      }
+      try { entry.fn(snap); } catch { /* ignore listener errors */ }
+    }
+  }
+
+  function _stageToState(st) {
+    if (st === "RUNNING") return "running";
+    if (st === "BUILDING" || st === "APP_STARTING" || st === "RUNNING_BUILDING") return "waking";
+    return "asleep";
+  }
+
+  function _flushReady() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    while (readyCallbacks.length) {
+      const cb = readyCallbacks.shift();
+      try { cb(); } catch { /* ignore */ }
+    }
+  }
+
+  async function check() {
+    const sp = info();
+    if (!sp) return { state: "running", stage: "RUNNING", elapsed: 0 };
+    if (!sp.api) {
+      state = state === "waking" ? "waking" : "asleep";
+      notify();
+      return { state, stage, elapsed };
+    }
+    try {
+      const r = await fetch(sp.api, { cache: "no-store" });
+      if (!r.ok) throw new Error(String(r.status));
+      const d = await r.json();
+      stage = (d.runtime && d.runtime.stage) || "";
+      const next = _stageToState(stage);
+      if (state === "waking" && next === "asleep" && elapsed < 25) {
+        // Space API can take a few seconds to transition from SLEEPING to APP_STARTING after wake fetch
+      } else {
+        state = next;
+      }
+      if (state === "running") _flushReady();
+    } catch {
+      if (state !== "waking") { state = "asleep"; stage = "UNREACHABLE"; }
+    }
+    notify();
+    return { state, stage, elapsed };
+  }
+
+  function wake({ onReady } = {}) {
+    const sp = info();
+    if (!sp) { if (onReady) onReady(); return; }
+    if (state === "running") { if (onReady) onReady(); return; }
+    if (onReady) readyCallbacks.push(onReady);
+    if (state === "waking" && pollTimer) { notify(); return; }
+    state = "waking";
+    stage = stage && stage !== "SLEEPING" && stage !== "PAUSED" ? stage : "APP_STARTING";
+    startedAt = Date.now();
+    elapsed = 0;
+    notify();
+    // Ping the Space origin to trigger Hugging Face auto-wake
+    try { fetch(sp.origin, { mode: "no-cors", cache: "no-store" }).catch(() => {}); } catch { /* ignore */ }
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = setInterval(async () => {
+      elapsed = Math.round((Date.now() - startedAt) / 1000);
+      if (elapsed > 300) {
+        clearInterval(pollTimer); pollTimer = null;
+        state = "asleep"; stage = "TIMEOUT";
+        notify();
+        return;
+      }
+      await check();
+    }, 5000);
+  }
+
+  function subscribe(fn, elOwner = null) {
+    const entry = { fn, el: elOwner, seen: !!(elOwner && elOwner.isConnected) };
+    listeners.add(entry);
+    fn({ state, stage, elapsed });
+    return () => listeners.delete(entry);
+  }
+
+  function labelFor({ state: s, stage: st, elapsed: sec }, compactMode = false) {
+    if (s === "running") return "Awake";
+    if (s === "waking") {
+      const step = st === "BUILDING" ? "building" : st === "APP_STARTING" ? "starting" : "waking";
+      return compactMode ? `Waking up…` : `Waking up (${step}${sec ? `, ${sec}s` : ""})…`;
+    }
+    if (s === "unknown") return compactMode ? "Checking…" : "Checking live engine…";
+    return compactMode ? "Asleep — click to wake" : "Asleep — click to wake (~1–2 min)";
+  }
+
+  function statusPill({ compact: isCompact = false, onReady = null } = {}) {
+    const dot = el("span", { class: "space-dot", "aria-hidden": "true" });
+    const txt = el("span", { class: "space-label", text: labelFor({ state, stage, elapsed }, isCompact) });
+    const btn = el("button", { type: "button", class: "space-pill is-" + state, title: "Live query engine status (Hugging Face Space)" }, dot, txt);
+    const update = (snap) => {
+      btn.className = "space-pill is-" + snap.state;
+      txt.textContent = labelFor(snap, isCompact);
+      btn.setAttribute("aria-busy", snap.state === "waking" ? "true" : "false");
+    };
+    subscribe(update, btn);
+    btn.addEventListener("click", () => {
+      if (state === "running") { if (onReady) onReady(); }
+      else wake({ onReady });
+    });
+    return btn;
+  }
+
+  function wakeButton({ label = "Wake live query engine", onReady = null } = {}) {
+    const btn = el("button", { type: "button", class: "btn-wake", text: label });
+    subscribe((snap) => {
+      if (snap.state === "running") {
+        btn.textContent = "Live query engine is awake";
+        btn.disabled = true;
+      } else if (snap.state === "waking") {
+        btn.textContent = labelFor(snap, false);
+        btn.disabled = true;
+      } else {
+        btn.textContent = label;
+        btn.disabled = false;
+      }
+    }, btn);
+    btn.addEventListener("click", () => wake({ onReady }));
+    return btn;
+  }
+
+  function initNav(linkId = "sparql-link") {
+    const sp = info();
+    const link = $(linkId);
+    if (!sp || !link) return;
+    const pill = statusPill({
+      compact: true,
+      onReady: () => { window.open(link.href, "_blank", "noopener"); },
+    });
+    link.after(pill);
+    check();
+  }
+
+  return { info, check, wake, subscribe, labelFor, statusPill, wakeButton, initNav };
+})();

@@ -11,8 +11,8 @@ const gvId = (kind, key) => kind + "|" + key;
 const gvShort = (s, n = 24) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 class GraphView {
-  constructor(box, { onSelect = () => {}, height = 600, label = "The knowledge graph" } = {}) {
-    Object.assign(this, { box, onSelect, W: 1000, H: height, nodes: new Map(), links: new Map(), selected: null,
+  constructor(box, { onSelect = () => {}, onSelectEdge = () => {}, height = 600, label = "The knowledge graph" } = {}) {
+    Object.assign(this, { box, onSelect, onSelectEdge, W: 1000, H: height, nodes: new Map(), links: new Map(), selected: null, selectedEdge: null,
       view: { x: 0, y: 0, k: 1 }, mode: "explore", history: [] });
     this.svg = el("svg:svg", { class: "gv", viewBox: `0 0 ${this.W} ${this.H}`, role: "group", "aria-label": label });
     this.gLinks = el("svg:g", { class: "gv-links" });
@@ -32,13 +32,13 @@ class GraphView {
   // ------------------------------------------------------------ what is shown
 
   clear() {
-    this.nodes.clear(); this.links.clear(); this.selected = null;
+    this.nodes.clear(); this.links.clear(); this.selected = null; this.selectedEdge = null;
     this.gLinks.replaceChildren(); this.gNodes.replaceChildren();
     this.view = { x: 0, y: 0, k: 1 }; this._transform();
   }
   snapshot() {
     return { nodes: [...this.nodes.values()].map((n) => ({ ...n, g: null, labelEl: null, items: n.items && n.items.slice() })),
-      links: [...this.links.values()].map((l) => ({ ...l, g: null, line: null, text: null })), selected: this.selected, mode: this.mode };
+      links: [...this.links.values()].map((l) => ({ ...l, g: null, hit: null, line: null, text: null })), selected: this.selected, selectedEdge: this.selectedEdge, mode: this.mode };
   }
   remember() { this.history.push(this.snapshot()); if (this.history.length > 30) this.history.shift(); }
   undo() {
@@ -47,7 +47,10 @@ class GraphView {
     this.clear(); this.mode = s.mode;
     for (const n of s.nodes) this.nodes.set(n.id, n);
     for (const l of s.links) this.links.set(l.id, l);
-    this._render(); this.select(s.selected, true); this._kick(0.3);
+    this._render();
+    if (s.selectedEdge && this.links.has(s.selectedEdge)) this.selectEdge(s.selectedEdge, true);
+    else this.select(s.selected, true);
+    this._kick(0.3);
     return true;
   }
 
@@ -132,6 +135,7 @@ class GraphView {
 
   select(id, quiet = false) {
     this.selected = id && this.nodes.has(id) ? id : null;
+    this.selectedEdge = null;
     const near = new Set([this.selected]);
     for (const l of this.links.values()) if (l.a === this.selected || l.b === this.selected) { near.add(l.a); near.add(l.b); }
     for (const n of this.nodes.values()) n.g && n.g.classList.toggle("dim", !!this.selected && !near.has(n.id));
@@ -144,12 +148,37 @@ class GraphView {
       const key = (l.a === this.selected ? ">" : "<") + l.rel;
       const label = on && !l.more && (this.mode === "paths" || !named.has(key));
       if (label) named.add(key);
+      l.g.classList.remove("sel");
       l.g.classList.toggle("on", on);
       l.g.classList.toggle("named", label);
       l.g.classList.toggle("dim", !!this.selected && !on);
       l.line.setAttribute("marker-end", l.more ? "" : on ? "url(#gv-arrow-on)" : "url(#gv-arrow)");
     }
     if (!quiet) { const n = this.nodes.get(this.selected); this.onSelect(n ? n.kind : null, n ? n.key : null, n); }
+  }
+
+  // Clickable edge selection: highlights the edge and both endpoints, and reports provenance to the side panel
+  selectEdge(edgeId, quiet = false) {
+    const link = edgeId && this.links.has(edgeId) ? this.links.get(edgeId) : null;
+    if (!link || link.more) { this.select(null, quiet); return; }
+    this.selected = null;
+    this.selectedEdge = link.id;
+    const ends = new Set([link.a, link.b]);
+    for (const n of this.nodes.values()) {
+      if (!n.g) continue;
+      n.g.classList.toggle("dim", !ends.has(n.id));
+      n.g.classList.toggle("sel", ends.has(n.id));
+      n.g.classList.toggle("quiet", false);
+    }
+    for (const l of this.links.values()) {
+      const isSel = l.id === link.id;
+      l.g.classList.toggle("sel", isSel);
+      l.g.classList.toggle("on", isSel);
+      l.g.classList.toggle("named", isSel || this.mode === "paths");
+      l.g.classList.toggle("dim", !isSel);
+      l.line.setAttribute("marker-end", l.more ? "" : isSel ? "url(#gv-arrow-on)" : "url(#gv-arrow)");
+    }
+    if (!quiet) this.onSelectEdge(link, this.nodes.get(link.a), this.nodes.get(link.b));
   }
 
   fit() {
@@ -228,10 +257,15 @@ class GraphView {
     for (const l of this.links.values()) {
       if (l.g) continue;
       const cls = "gv-link" + (l.more ? " more" : "") + (l.grade ? " " + l.grade : "");
+      const na = this.nodes.get(l.a), nb = this.nodes.get(l.b);
+      const edgeDesc = `${na ? na.label : l.a} ${l.rel || "linked to"} ${nb ? nb.label : l.b}`;
+      l.hit = l.more ? null : el("svg:line", { class: "gv-edge-hit" });
       l.line = el("svg:line", { class: "gv-edge", "marker-end": l.more ? null : "url(#gv-arrow)" });
       l.text = el("svg:text", { class: "gv-rel", "text-anchor": "middle", text: l.rel || "" });
-      l.g = el("svg:g", { class: cls }, l.line, l.text);
-      l.g.append(el("svg:title", { text: `${l.rel}${l.grade ? ` (${l.grade})` : ""}` }));
+      l.g = el("svg:g", l.more ? { class: cls } : { class: cls, tabindex: "0", role: "button",
+        "aria-label": `${edgeDesc} (${l.grade || "stated"}) — click for supporting claims` }, l.hit, l.line, l.text);
+      l.g.append(el("svg:title", { text: `${edgeDesc}${l.grade ? ` (${l.grade})` : ""} · click for evidence` }));
+      if (!l.more) this._edgeEvents(l);
       this.gLinks.append(l.g);
     }
     for (const n of this.nodes.values()) {
@@ -252,7 +286,8 @@ class GraphView {
       this.gNodes.append(g);
     }
     for (const n of this.nodes.values()) n.g.classList.toggle("open", n.expanded);
-    this.select(this.selected, true);
+    if (this.selectedEdge && this.links.has(this.selectedEdge)) this.selectEdge(this.selectedEdge, true);
+    else this.select(this.selected, true);
     this._draw();
   }
   _draw() {
@@ -260,8 +295,10 @@ class GraphView {
       const a = this.nodes.get(l.a), b = this.nodes.get(l.b);
       if (!a || !b) continue;
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, ra = a.r + 2, rb = (b.kind === "more" ? 17 : b.r) + 5;
-      l.line.setAttribute("x1", a.x + dx * ra / d); l.line.setAttribute("y1", a.y + dy * ra / d);
-      l.line.setAttribute("x2", b.x - dx * rb / d); l.line.setAttribute("y2", b.y - dy * rb / d);
+      const x1 = a.x + dx * ra / d, y1 = a.y + dy * ra / d, x2 = b.x - dx * rb / d, y2 = b.y - dy * rb / d;
+      l.line.setAttribute("x1", x1); l.line.setAttribute("y1", y1);
+      l.line.setAttribute("x2", x2); l.line.setAttribute("y2", y2);
+      if (l.hit) { l.hit.setAttribute("x1", x1); l.hit.setAttribute("y1", y1); l.hit.setAttribute("x2", x2); l.hit.setAttribute("y2", y2); }
       l.text.setAttribute("x", (a.x + b.x) / 2); l.text.setAttribute("y", (a.y + b.y) / 2 - 4);
     }
     for (const n of this.nodes.values()) n.g.setAttribute("transform", `translate(${n.x.toFixed(1)},${n.y.toFixed(1)})`);
@@ -345,9 +382,20 @@ class GraphView {
       else if (e.key === "Delete" || e.key === "Backspace") this.hide(n.id);
     });
   }
+  _edgeEvents(l) {
+    const na = () => this.nodes.get(l.a), nb = () => this.nodes.get(l.b);
+    l.g.addEventListener("pointerdown", (e) => { e.stopPropagation(); hideTip(); });
+    l.g.addEventListener("pointermove", (e) => {
+      const a = na(), b = nb();
+      showTip(e, `${l.rel || "linked"} (${l.grade || "stated"})`, `${a ? a.label : l.a} → ${b ? b.label : l.b}`, "Click to inspect supporting claims");
+    });
+    l.g.addEventListener("pointerleave", hideTip);
+    l.g.addEventListener("click", (e) => { e.stopPropagation(); hideTip(); this.selectEdge(l.id); });
+    l.g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); this.selectEdge(l.id); } });
+  }
   _panZoom() {
     this.svg.addEventListener("pointerdown", (e) => {
-      if (e.target.closest(".gv-node")) return;
+      if (e.target.closest(".gv-node, .gv-link:not(.more)")) return;
       const s = this._point(e), v = { ...this.view };
       this.svg.setPointerCapture(e.pointerId);
       this.svg.classList.add("panning");
@@ -357,6 +405,6 @@ class GraphView {
     });
     // zoom with ctrl/⌘ + wheel or a pinch; a plain wheel scrolls the page as usual
     this.svg.addEventListener("wheel", (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); this.zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false });
-    this.svg.addEventListener("click", (e) => { if (!e.target.closest(".gv-node")) this.select(null); });
+    this.svg.addEventListener("click", (e) => { if (!e.target.closest(".gv-node, .gv-link:not(.more)")) this.select(null); });
   }
 }

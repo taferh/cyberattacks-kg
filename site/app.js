@@ -1,11 +1,19 @@
-// The dashboard: loads the prepared views (src/cyberkg/views.py), filters in the browser, draws plain SVG.
-// Shared helpers are in common.js. Every name comes from data: it is inserted with textContent, never as HTML.
+// The dashboard: loads the prepared views (src/cyberkg/views.py), filters in the browser, draws plain SVG,
+// and organises the experience into focused tabs leading with connected knowledge-graph paths.
+// Shared helpers (including static claim loaders and Hugging Face Space wake-up) are in common.js.
+// Every name comes from data: it is inserted with textContent, never as HTML.
 "use strict";
 
 let DATA = null;      // {rows: [object], dict, campaigns, meta}
 let WORLD = null;     // {viewBox, countries: {alpha-2: svg path}, other: [path]}, from site/world.json
 let VIEW = [];        // filtered rows
 let VIEW_ALL = [];    // the same filters at any evidence grade: the question sections compare grades themselves
+
+const TAB_IDS = ["graph", "threats", "ai", "attacks", "ask"];
+let ACTIVE_TAB = "graph";
+const DIRTY_TABS = new Set(TAB_IDS);
+let HIGHLIGHT_STORY = 0;
+let AI_ROLE_FILTER = "";
 
 // ------------------------------------------------------------------ helpers
 
@@ -15,6 +23,82 @@ function victimLabel(r) {
   if (r.named) return r.victim;
   const size = r.size ? name(r.size).toLowerCase() + " " : "";
   return `${size}${r.sector ? name(r.sector).toLowerCase() : "unknown-sector"} organisation, ${country(r.country)}`;
+}
+const kgLink = (kind, key, text) => el("a", { class: "kg", href: "explore.html#e=" + encodeURIComponent(kind + ":" + key), text: text || KG.name(kind, key) });
+const kgPathUrl = (a, b) => "explore.html#path=" + encodeURIComponent(`${a.kind}:${a.key}~${b.kind}:${b.key}`);
+const linkList = (kind, keys, n = 3) => keys.length ? el("span", {}, ...keys.slice(0, n).flatMap((k, i) => [i ? ", " : "", kgLink(kind, k)]), keys.length > n ? ` +${keys.length - n}` : "") : "–";
+const gradeNote = "This section counts attacks at every evidence grade, whatever the evidence filter says: it is about how the evidence compares.";
+const INITIAL = "initial-access";
+const toExplorer = (kind, key) => { location.href = "explore.html#e=" + encodeURIComponent(kind + ":" + key); };
+const clip = (t, n) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
+const clickable = (g, go) => { g.style.cursor = "pointer"; g.addEventListener("click", go); g.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); }); };
+function bucketise(values, edges) { return edges.map(([label, test]) => ({ label, value: values.filter(test).length })); }
+
+// ------------------------------------------------------------------ tabs (ARIA tablist, URL hash synced)
+
+function parseHash() {
+  const h = location.hash.slice(1);
+  if (!h) return { tab: null, attack: null };
+  if (h === "ask") return { tab: "ask", attack: null };
+  if (TAB_IDS.includes(h)) return { tab: h, attack: null };
+  const p = new URLSearchParams(h);
+  const tab = p.get("tab"), attack = p.get("attack");
+  return { tab: TAB_IDS.includes(tab) ? tab : null, attack: attack || null };
+}
+
+function setHash(h) {
+  try { history.replaceState(null, "", location.pathname + location.search + (h ? "#" + h : "")); } catch { /* sandboxed viewers */ }
+}
+
+function activateTab(id, { syncHash = true } = {}) {
+  if (!TAB_IDS.includes(id)) id = "graph";
+  ACTIVE_TAB = id;
+  for (const tid of TAB_IDS) {
+    const btn = $("tab-" + tid), panel = $("panel-" + tid);
+    const on = tid === id;
+    if (btn) {
+      btn.setAttribute("aria-selected", String(on));
+      btn.setAttribute("tabindex", on ? "0" : "-1");
+    }
+    if (panel) panel.hidden = !on;
+  }
+  if (syncHash && $("detail").hidden) {
+    setHash(id === "ask" ? "ask" : id === "graph" ? "" : "tab=" + id);
+  }
+  if (DATA && DIRTY_TABS.has(id)) renderTab(id);
+}
+
+function setupTabs() {
+  const tablist = document.querySelector('[role="tablist"]');
+  const tabs = TAB_IDS.map((id) => $("tab-" + id)).filter(Boolean);
+  for (const btn of tabs) {
+    btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+  }
+  if (tablist) {
+    tablist.addEventListener("keydown", (e) => {
+      const idx = tabs.indexOf(document.activeElement);
+      if (idx < 0) return;
+      let next = idx;
+      if (e.key === "ArrowRight") next = (idx + 1) % tabs.length;
+      else if (e.key === "ArrowLeft") next = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === "Home") next = 0;
+      else if (e.key === "End") next = tabs.length - 1;
+      else return;
+      e.preventDefault();
+      tabs[next].focus();
+      activateTab(tabs[next].dataset.tab);
+    });
+  }
+  const askNav = $("ask-nav-link");
+  if (askNav) askNav.addEventListener("click", (e) => { e.preventDefault(); activateTab("ask"); $("ask").scrollIntoView({ behavior: "smooth", block: "start" }); });
+  addEventListener("hashchange", () => {
+    const { tab, attack } = parseHash();
+    if (tab && tab !== ACTIVE_TAB) activateTab(tab, { syncHash: false });
+    if (attack && DATA) {
+      const row = DATA.rows.find((r) => r.id === attack);
+      if (row) detail(row);
+    }
+  });
 }
 
 // ------------------------------------------------------------------ charts
@@ -66,7 +150,7 @@ function worldMap(body, counts, onClick, region) {
     svg.append(probe);
     for (const p of svg.querySelectorAll("path[data-code]")) {
       if (REGION[p.dataset.code] !== region) continue;
-      let b = null;  // each country's largest land mass only: France's frame is not stretched to French Guiana
+      let b = null;
       for (const ring of p.getAttribute("d").split(/(?=M)/)) {
         probe.setAttribute("d", ring);
         const r = probe.getBBox();
@@ -80,7 +164,7 @@ function worldMap(body, counts, onClick, region) {
       const [, , VW, VH] = WORLD.viewBox.split(" ").map(Number), ratio = VH / VW, pad = 12;
       let w = x1 - x0 + 2 * pad, h = y1 - y0 + 2 * pad;
       const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-      if (h / w > ratio) w = h / ratio; else h = w * ratio;  // keep the whole map's proportions
+      if (h / w > ratio) w = h / ratio; else h = w * ratio;
       svg.setAttribute("viewBox", `${cx - w / 2} ${cy - h / 2} ${w} ${h}`);
     }
   }
@@ -119,7 +203,7 @@ function apply() {
     if (f.named && !r.named) return false;
     return true;
   };
-  const inSelection = DATA.rows.filter((r) => keep(r));  // every filter but the region: the tabs show these per region
+  const inSelection = DATA.rows.filter((r) => keep(r));
   VIEW = f.region ? inSelection.filter((r) => REGION[r.country] === f.region) : inSelection;
   VIEW_ALL = DATA.rows.filter((r) => keep(r, true) && (!f.region || REGION[r.country] === f.region));
   const perRegion = new Map(countBy(inSelection.filter((r) => REGION[r.country]).map((r) => ({ region: REGION[r.country] })), "region"));
@@ -149,7 +233,7 @@ function setupFilters() {
     $("f-region").append(el("label", {}, el("input", { type: "radio", name: "region", value: v, checked: (q.get("region") || "") === v ? "" : null }),
       el("span", { class: "t", text: t }), el("span", { class: "n" })));
   }
-  $("f-region").addEventListener("change", (e) => {  // a country outside the chosen region is cleared
+  $("f-region").addEventListener("change", (e) => {
     const c = $("f-country").value;
     if (e.target.value && c && REGION[c] !== e.target.value) $("f-country").value = "";
   });
@@ -165,11 +249,25 @@ function setupFilters() {
   $("filters").addEventListener("submit", (e) => e.preventDefault());
 }
 
-// ------------------------------------------------------------------ the views
+// ------------------------------------------------------------------ rendering pipeline
 
 function renderAll() {
+  for (const id of TAB_IDS) DIRTY_TABS.add(id);
+  renderKpis();
+  renderTab(ACTIVE_TAB);
+}
+
+function renderTab(id) {
+  DIRTY_TABS.delete(id);
+  if (id === "graph") renderGraphTab();
+  else if (id === "threats") renderThreatsTab();
+  else if (id === "ai") renderAiTab();
+  else if (id === "attacks") renderAttacksTab();
+  else if (id === "ask") renderAskTab();
+}
+
+function renderKpis() {
   const R = VIEW, n = R.length;
-  // KPIs
   const named = R.filter((r) => r.named).length;
   const groups = new Set(R.flatMap((r) => r.groups)).size;
   const strong = R.filter((r) => r.victim_grade === "confirmed" || r.victim_grade === "attributed").length;
@@ -178,16 +276,228 @@ function renderAll() {
   const head = headline(R);
   $("kpis").replaceChildren(
     tile(head.label, fmt.format(head.value), head.sub, true),
-    tile("Victim named", pct(named, n), `${fmt.format(named)} named; ${fmt.format(R.filter((r) => r.named && (r.victim_grade === "confirmed" || r.victim_grade === "attributed")).length)} of them confirmed or attributed`),
-    tile("Victim confirmed or attributed", pct(strong, n), "the others are only claimed, mostly on leak sites"),
-    tile("Attacker groups", fmt.format(groups), "after merging aliases and rebrands"),
+    tile("Victim named", pct(named, n), `${fmt.format(named)} named; ${fmt.format(R.filter((r) => r.named && (r.victim_grade === "confirmed" || r.victim_grade === "attributed")).length)} confirmed or attributed`),
+    tile("Confirmed or attributed", pct(strong, n), "the others are leak-site or news claims"),
+    tile("Attacker groups", fmt.format(groups), "aliases and rebrands merged"),
     tile("AI involvement known", fmt.format(ai), `${pct(ai, n)} of attacks; unknown is not "no"`),
-    tile("Linked to an exploited CVE", pct(cveLinked, n), `${fmt.format(R.filter((r) => r.vulns.length).length)} stated by a source, the rest possibly, through a group known to exploit it`));
+    tile("Linked to a CVE", pct(cveLinked, n), `${fmt.format(R.filter((r) => r.vulns.length).length)} stated; rest possible via group`));
 
-  // Q1
+  const badgeAi = $("badge-ai");
+  if (badgeAi) { badgeAi.textContent = fmt.format(ai); badgeAi.hidden = !ai; }
+  const badgeAtt = $("badge-attacks");
+  if (badgeAtt) { badgeAtt.textContent = compact.format(n); badgeAtt.hidden = !n; }
+}
+
+// ------------------------------------------------------------------ Tab 1: Graph & Overview
+
+function buildHighlightStories(R, Rall) {
+  const E = KG.ent || {}, I = KG.idx;
+  const stories = [];
+
+  const mitForGroup = (g) => {
+    const score = new Map();
+    for (const t of (E.groups && E.groups[g] && E.groups[g].techniques) || []) {
+      for (const m of (E.techniques && E.techniques[t] && E.techniques[t].mitigations) || []) score.set(m, (score.get(m) || 0) + 1);
+    }
+    return [...score].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+  };
+  const initTechForGroup = (g) => ((E.groups && E.groups[g] && E.groups[g].techniques) || [])
+    .find((t) => ((E.techniques && E.techniques[t] && E.techniques[t].tactics) || []).includes(INITIAL)) || ((E.groups && E.groups[g] && E.groups[g].techniques) || [])[0] || null;
+
+  // Story 1: Group → CVE → Product category → Mitigation (patch priority chain)
+  if (E.vulns && Object.keys(E.vulns).length && I) {
+    const vulnCounts = new Map();
+    for (const r of Rall) {
+      for (const v of r.vulns) vulnCounts.set(v, (vulnCounts.get(v) || 0) + 2);
+      for (const v of r.vulns_inferred) vulnCounts.set(v, (vulnCounts.get(v) || 0) + 1);
+    }
+    const bestVuln = [...vulnCounts].sort((a, b) => b[1] - a[1]).map(([v]) => v).find((v) => {
+      const x = E.vulns[v];
+      const by = [...(I.vulnBy.get(v) || new Map()).keys()].filter((k) => k.startsWith("group/"));
+      return x && x.category && by.length;
+    });
+    if (bestVuln) {
+      const vObj = E.vulns[bestVuln];
+      const by = [...(I.vulnBy.get(bestVuln) || new Map()).entries()].filter(([k]) => k.startsWith("group/"))
+        .sort((a, b) => (I.groupAttacks.get(b[0]) || []).length - (I.groupAttacks.get(a[0]) || []).length);
+      const [gKey, gGrade] = by[0];
+      const catKey = vObj.category;
+      const mitKey = mitForGroup(gKey);
+      const statedN = Rall.filter((r) => r.vulns.includes(bestVuln)).length;
+      const possN = Rall.filter((r) => r.vulns_inferred.includes(bestVuln)).length;
+      const nodes = [
+        { kind: "group", key: gKey, label: KG.name("group", gKey), sub: `${fmt.format((I.groupAttacks.get(gKey) || []).length)} attacks` },
+        { kind: "vuln", key: bestVuln, label: KG.name("vuln", bestVuln), rel: "exploits", grade: gGrade || "attributed",
+          sub: [vObj.cvss != null ? `CVSS ${vObj.cvss}` : null, vObj.epss != null ? `EPSS ${(100 * vObj.epss).toFixed(0)}%` : null].filter(Boolean).join(" · ") || `${statedN + possN} linked` },
+        { kind: "category", key: catKey, label: KG.name("category", catKey), rel: "product category", grade: "inferred",
+          sub: [vObj.vendor, vObj.product].filter(Boolean).join(" ") || "inferred category" },
+      ];
+      if (mitKey) nodes.push({ kind: "mitigation", key: mitKey, label: KG.name("mitigation", mitKey).replace(/^M\d+ /, ""), rel: "countered by", grade: "attributed", sub: (E.mitigations[mitKey] || {}).id || "ATT&CK" });
+      stories.push({
+        id: "patch",
+        tag: "Patch priority chain",
+        title: `${KG.name("group", gKey)} → ${KG.name("vuln", bestVuln)} → ${KG.name("category", catKey)}`,
+        summary: `${fmt.format(statedN)} stated and ${fmt.format(possN)} possible attacks connect ${KG.name("group", gKey)} to ${KG.name("vuln", bestVuln)} (${vObj.product || "affected product"}), classified under ${KG.name("category", catKey)}.`,
+        nodes,
+        ctaLabel: "Trace in graph",
+        ctaHref: kgPathUrl({ kind: "group", key: gKey }, { kind: "category", key: catKey }),
+      });
+    }
+  }
+
+  // Story 2: Sector → Active group → Initial-access technique → Mitigation
+  const topSector = countBy(Rall, "sector")[0]?.[0];
+  if (topSector && E.groups && E.techniques && I) {
+    const sectorGroups = countBy(Rall.filter((r) => r.sector === topSector), "groups", true);
+    const chosenGroup = sectorGroups.find(([g]) => initTechForGroup(g))?.[0] || sectorGroups[0]?.[0];
+    if (chosenGroup) {
+      const techKey = initTechForGroup(chosenGroup);
+      const mitKey = techKey ? ((E.techniques[techKey] || {}).mitigations || [])[0] : mitForGroup(chosenGroup);
+      const hits = sectorGroups.find(([g]) => g === chosenGroup)?.[1] || 0;
+      const nodes = [
+        { kind: "sector", key: topSector, label: KG.name("sector", topSector), sub: `${fmt.format(Rall.filter((r) => r.sector === topSector).length)} attacks` },
+        { kind: "group", key: chosenGroup, label: KG.name("group", chosenGroup), rel: "targeted by", grade: "claimed", sub: `${fmt.format(hits)} in sector` },
+      ];
+      if (techKey) nodes.push({ kind: "technique", key: techKey, label: KG.name("technique", techKey).replace(/^T[\d.]+ /, ""), rel: "gets in via", grade: "attributed", sub: (E.techniques[techKey] || {}).id || "ATT&CK" });
+      if (mitKey) nodes.push({ kind: "mitigation", key: mitKey, label: KG.name("mitigation", mitKey).replace(/^M\d+ /, ""), rel: "mitigated by", grade: "attributed", sub: (E.mitigations[mitKey] || {}).id || "ATT&CK" });
+      stories.push({
+        id: "sector",
+        tag: "Sector defence chain",
+        title: `${KG.name("sector", topSector)} → ${KG.name("group", chosenGroup)}${mitKey ? " → " + KG.name("mitigation", mitKey).replace(/^M\d+ /, "") : ""}`,
+        summary: `Follow the most targeted sector in your filter through its leading attacker group to the ATT&CK initial-access technique and the mitigation mapped to it.`,
+        nodes,
+        ctaLabel: "Trace in graph",
+        ctaHref: mitKey ? kgPathUrl({ kind: "sector", key: topSector }, { kind: "mitigation", key: mitKey }) : "explore.html#e=" + encodeURIComponent("sector:" + topSector),
+      });
+    }
+  }
+
+  // Story 3: AI-driven attack path (AI role → Attack / Victim → Sector → Evidence)
+  const aiAttacks = R.filter((r) => r.ai_roles.length || r.ai_agents || r.swarm.length)
+    .sort((a, b) => (GRADES.indexOf(a.ai_grade || "speculative") - GRADES.indexOf(b.ai_grade || "speculative")) || (b.named - a.named) || (b.date || "").localeCompare(a.date || ""));
+  if (aiAttacks.length) {
+    const sample = aiAttacks[0];
+    const roleKey = sample.ai_roles[0] || null;
+    const nodes = [];
+    if (roleKey) nodes.push({ kind: "ai_role", key: roleKey, label: name(roleKey), sub: `${fmt.format(R.filter((r) => r.ai_roles.includes(roleKey)).length)} attacks` });
+    nodes.push({ kind: "attack", key: sample.id, attackRow: sample, label: clip(victimLabel(sample), 26), rel: roleKey ? "seen in" : "AI attack", grade: sample.ai_grade || sample.victim_grade || "attributed", sub: sample.date || "date unknown" });
+    if (sample.sector) nodes.push({ kind: "sector", key: sample.sector, label: KG.name("sector", sample.sector), rel: "victim sector", grade: sample.victim_grade || "attributed", sub: country(sample.country) });
+    if (sample.groups[0]) nodes.push({ kind: "group", key: sample.groups[0], label: KG.name("group", sample.groups[0]), rel: "attributed to", grade: sample.group_grade || "claimed", sub: sample.human_role ? name(sample.human_role) : "group" });
+    stories.push({
+      id: "ai",
+      tag: "AI-driven attack path",
+      title: `${roleKey ? name(roleKey) + " · " : ""}${clip(victimLabel(sample), 34)}`,
+      summary: `${fmt.format(aiAttacks.length)} AI-involved attacks in this selection. Click the highlighted attack node to inspect its static claim provenance immediately.`,
+      nodes,
+      sampleAttack: sample,
+      ctaLabel: "Open AI spotlight",
+      onCta: () => activateTab("ai"),
+    });
+  }
+
+  return stories;
+}
+
+function drawHighlightSvg(story) {
+  const nodes = story.nodes;
+  const W = 960, H = 164, padX = 115;
+  const span = nodes.length > 1 ? (W - 2 * padX) / (nodes.length - 1) : 0;
+  const y = 78;
+  const svg = el("svg:svg", { class: "hl-svg", viewBox: `0 0 ${W} ${H}`, width: "100%", role: "group", "aria-label": story.title });
+  svg.append(el("svg:defs", {}, el("svg:marker", { id: "hl-arrow", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto" },
+    el("svg:path", { d: "M0,1L9,5L0,9z", class: "gv-arrow on" }))));
+
+  nodes.forEach((nd, i) => {
+    const x = nodes.length === 1 ? W / 2 : padX + i * span;
+    nd._x = x;
+    if (i > 0) {
+      const prev = nodes[i - 1];
+      const x1 = prev._x + 30, x2 = x - 34;
+      const lcls = "hl-edge" + (nd.grade ? " " + nd.grade : "");
+      svg.append(
+        el("svg:line", { class: lcls, x1, y1: y, x2, y2: y, "marker-end": "url(#hl-arrow)" }),
+        el("svg:text", { class: "hl-rel", x: (x1 + x2) / 2, y: y - 10, "text-anchor": "middle", text: nd.rel || "" }),
+        nd.grade ? el("svg:text", { class: "hl-grade", x: (x1 + x2) / 2, y: y + 18, "text-anchor": "middle", text: nd.grade }) : null);
+    }
+  });
+
+  nodes.forEach((nd) => {
+    const fam = nd.kind === "attack" ? "event" : (KG.FAMILY[nd.kind] || "behaviour");
+    const glyph = nd.kind === "attack" ? "A" : KG.glyph(nd.kind, nd.key);
+    const kindLabel = nd.kind === "attack" ? "Attack" : (KG.KINDS[nd.kind]?.label || nd.kind);
+    const g = el("svg:g", { class: `hl-node fam-${fam}`, transform: `translate(${nd._x},${y})`, role: "button", tabindex: "0",
+      "aria-label": `${kindLabel}: ${nd.label}` });
+    g.append(
+      el("svg:circle", { class: "shape", r: 22 }),
+      el("svg:text", { class: "glyph", "text-anchor": "middle", dy: "0.35em", "font-size": glyph.length > 2 ? 9 : 11, text: glyph }),
+      el("svg:text", { class: "hl-kind", y: -32, "text-anchor": "middle", text: kindLabel }),
+      el("svg:text", { class: "hl-label", y: 40, "text-anchor": "middle", text: clip(nd.label, 24) }),
+      nd.sub ? el("svg:text", { class: "hl-sub", y: 56, "text-anchor": "middle", text: clip(nd.sub, 26) }) : null);
+    const go = () => {
+      hideTip();
+      if (nd.attackRow) detail(nd.attackRow);
+      else toExplorer(nd.kind, nd.key);
+    };
+    hover(g, nd.sub || kindLabel, `${kindLabel}: ${nd.label}`, nd.attackRow ? "Click to open static claim provenance" : "Click to explore in the knowledge graph");
+    clickable(g, go);
+    svg.append(g);
+  });
+  return svg;
+}
+
+function renderHighlights() {
+  const fig = $("c-highlights");
+  const stories = buildHighlightStories(VIEW, VIEW_ALL);
+  if (!stories.length) {
+    fig.replaceChildren(el("p", { class: "empty", text: "No connected graph paths match the current filter selection. Widen your filters or open the full interactive graph." }));
+    return;
+  }
+  if (HIGHLIGHT_STORY >= stories.length) HIGHLIGHT_STORY = 0;
+  const current = stories[HIGHLIGHT_STORY];
+
+  const switcher = el("div", { class: "hl-switcher", role: "group", "aria-label": "Choose a connected path" },
+    stories.map((st, idx) => el("button", {
+      type: "button",
+      class: "hl-pill" + (idx === HIGHLIGHT_STORY ? " on" : ""),
+      "aria-pressed": String(idx === HIGHLIGHT_STORY),
+      text: st.tag,
+      onclick: () => { HIGHLIGHT_STORY = idx; renderHighlights(); },
+    })));
+
+  const stage = el("div", { class: "hl-stage" },
+    drawHighlightSvg(current),
+    el("div", { class: "hl-caption" },
+      el("p", { class: "hl-summary", text: current.summary }),
+      el("div", { class: "hl-actions" },
+        current.sampleAttack ? el("button", { type: "button", class: "toggle", text: "Inspect claim provenance", onclick: () => detail(current.sampleAttack) }) : null,
+        current.ctaHref ? el("a", { class: "toggle", href: current.ctaHref, text: current.ctaLabel + " →" })
+          : current.onCta ? el("button", { type: "button", class: "toggle", text: current.ctaLabel + " →", onclick: current.onCta }) : null)));
+
+  const cards = el("div", { class: "hl-cards" }, stories.map((st, idx) => {
+    const chips = el("div", { class: "hl-mini-path" }, st.nodes.flatMap((nd, i) => [
+      i ? el("span", { class: "hl-sep", "aria-hidden": "true", text: "→" }) : null,
+      el("button", {
+        type: "button",
+        class: `tag fam-${nd.kind === "attack" ? "event" : (KG.FAMILY[nd.kind] || "behaviour")}`,
+        onclick: (e) => { e.stopPropagation(); if (nd.attackRow) detail(nd.attackRow); else toExplorer(nd.kind, nd.key); },
+      }, el("span", { class: "glyph", text: nd.kind === "attack" ? "A" : KG.glyph(nd.kind, nd.key) }), clip(nd.label, 20)),
+    ]));
+    return el("div", { class: "hl-card" + (idx === HIGHLIGHT_STORY ? " active" : ""), onclick: () => { HIGHLIGHT_STORY = idx; renderHighlights(); } },
+      el("span", { class: "hl-card-tag", text: st.tag }),
+      el("h4", { text: st.title }),
+      chips,
+      el("p", { class: "note", text: st.summary }));
+  }));
+
+  fig.replaceChildren(switcher, stage, cards);
+}
+
+function renderGraphTab() {
+  renderHighlights();
+  const R = VIEW, n = R.length, f = readFilters();
   const months = new Map();
   for (const r of R) if (r.date) { const m = r.date.slice(0, 7); months.set(m, (months.get(m) || 0) + 1); }
-  const f = readFilters(), series = [];
+  const series = [];
   for (let y = f.from; y <= f.to; y++) for (let m = 1; m <= 12; m++) {
     const key = `${y}-${String(m).padStart(2, "0")}`;
     if (y === f.to && key > (DATA.meta.last_date || "9999").slice(0, 7)) break;
@@ -203,120 +513,10 @@ function renderAll() {
   card("c-month", "Attacks per month", "By date of attack; if unknown, by leak-site listing or disclosure date.",
     (b) => columns(b, series), () => ({ head: ["Month", "Attacks"], rows: series.map((d) => [d.key, d.value]), numeric: [1] }),
     `${pct(R.filter((r) => r.date_kind === "attack").length, n)} of these have a reported attack date. The last bar, in a darker shade, is the month so far; recent months fill in as reports arrive.`);
-
-  const topGroups = countBy(R, "groups", true).slice(0, 12);
-  card("c-groups", "Most active groups", "Attacks attributed or claimed, any evidence grade.",
-    (b) => bars(b, topGroups.map(([k, v]) => ({ label: name(k), value: v, key: k })), { onClick: (d) => { $("f-group").value = d.label; apply(); } }),
-    () => ({ head: ["Group", "Attacks"], rows: topGroups.map(([k, v]) => [name(k), v]), numeric: [1] }),
-    `${pct(R.filter((r) => r.groups.length).length, n)} of attacks have a named group. Click a group to filter.`);
-
-  const topCountries = countBy(R, "country").slice(0, 12);
-  card("c-countries", "Most affected countries", "Country of the victim.",
-    (b) => bars(b, topCountries.map(([k, v]) => ({ label: country(k), value: v, key: k })), { onClick: (d) => { $("f-country").value = d.key; apply(); } }),
-    () => ({ head: ["Country", "Attacks"], rows: topCountries.map(([k, v]) => [country(k), v]), numeric: [1] }));
-
-  const hg = topGroups.slice(0, 10).map(([k]) => k), hs = countBy(R, "sector").slice(0, 12).map(([k]) => k);
-  const cell = new Map();
-  for (const r of R) for (const g of r.groups) if (r.sector) cell.set(g + "|" + r.sector, (cell.get(g + "|" + r.sector) || 0) + 1);
-  card("c-heat", "Which groups hit which sectors", "The ten most active groups in this selection, by sector of the victim.",
-    (b) => heatmap(b, hg, hs, (g, s) => cell.get(g + "|" + s) || 0, name, name),
-    () => ({ head: ["Group", ...hs.map(name)], rows: hg.map((g) => [name(g), ...hs.map((s) => cell.get(g + "|" + s) || 0)]), numeric: hs.map((_, i) => i + 1) }));
-
-  questions(VIEW_ALL);
-
-  // CQ9: proposed campaigns
-  const inView = new Set(R.map((r) => r.id));
-  const camps = DATA.campaigns.map((c) => ({ ...c, here: c.attacks.filter((a) => inView.has(a)).length })).filter((c) => c.here).slice(0, 50);
-  card("c-campaigns", "Proposed campaigns", "Attacks linked by a rule: the same vulnerability and group within 30 days, or a shared supplier. Proposals for review, not reported facts.",
-    (b) => camps.length ? b.append(tableView({ head: ["Campaign", "Attacks here", "All attacks", "Rule", "Evidence"],
-      rows: camps.map((c) => [c.name || c.id, c.here, c.attacks.length, c.rules.join(", "), c.grade]), numeric: [1, 2] })) : empty(b, "No proposed campaign in this selection."),
-    null);
-
-  // Q4
-  const techs = countBy(R, "techniques", true).slice(0, 15);
-  const tf = $("f-type").value;
-  card("c-techniques", "Most common techniques", tf ? `MITRE ATT&CK techniques in ${name(tf).toLowerCase()} attacks.` : "MITRE ATT&CK techniques; choose a type above to compare types.",
-    (b) => bars(b, techs.map(([k, v]) => ({ label: techLabel(k), value: v })), { labelWidth: 230 }),
-    () => ({ head: ["Technique", "Attacks"], rows: techs.map(([k, v]) => [techLabel(k), v]), numeric: [1] }),
-    `${pct(R.filter((r) => r.techniques.length).length, n)} of attacks report a technique.`);
-  const types = countBy(R, "types", true);
-  card("c-types", "Types of attack", "An attack can have several types (ADR 0010).",
-    (b) => bars(b, types.map(([k, v]) => ({ label: name(k), value: v, key: k })), { onClick: (d) => { $("f-type").value = d.key; apply(); } }),
-    () => ({ head: ["Type", "Attacks"], rows: types.map(([k, v]) => [name(k), v]), numeric: [1] }));
-
-  // Q5
-  const fields = [["records", "Records leaked"], ["downtime_days", "Downtime"], ["ransom_usd", "Ransom demanded"], ["ransom_paid_usd", "Ransom paid"], ["disclosed", "Disclosure date"], ["techniques", "Technique"], ["groups", "Attacker group"]];
-  const known = fields.map(([k, label]) => ({ label, value: R.filter((r) => Array.isArray(r[k]) ? r[k].length : r[k] != null).length, total: n }));
-  card("c-known", "How much is known", "Share of attacks in this selection where each field is reported.",
-    (b) => meters(b, known), () => ({ head: ["Field", "Known", "Of"], rows: known.map((d) => [d.label, d.value, d.total]), numeric: [1, 2] }),
-    "Impact is rarely reported; the figures beside cover only the attacks where it is.");
-  const bySector = countBy(R, "sector").slice(0, 12).map(([s, v]) => {
-    const rs = R.filter((r) => r.sector === s), nums = (k) => rs.map((r) => r[k]).filter((x) => x != null);
-    return [name(s), v, nums("records").length ? compact.format(nums("records").reduce((a, b) => a + b, 0)) : null,
-      nums("downtime_days").length ? median(nums("downtime_days")) : null, nums("ransom_usd").length ? "$" + compact.format(median(nums("ransom_usd"))) : null,
-      `${nums("records").length}/${nums("downtime_days").length}/${nums("ransom_usd").length}`];
-  });
-  card("c-impact", "Impact by sector", "Where reported. Known for: records / downtime / ransom.",
-    (b) => b.append(tableView({ head: ["Sector", "Attacks", "Records leaked", "Median downtime (days)", "Median ransom", "Known for"], rows: bySector, numeric: [1, 2, 3, 4] })), null);
-
-  // Q6
-  const delays = new Map();
-  for (const r of R) if (r.date_kind === "attack" && r.date && r.disclosed && r.country) {
-    const d = days(r.date, r.disclosed);
-    if (d >= 0) (delays.get(r.country) || delays.set(r.country, []).get(r.country)).push(d);
-  }
-  const delayRows = [...delays.entries()].filter(([, v]) => v.length >= 3).map(([c, v]) => ({ label: country(c), value: median(v), unit: "days (median)", extra: `${v.length} attacks`, n: v.length }))
-    .sort((a, b) => b.value - a.value).slice(0, 20);
-  card("c-delay", "Days from attack to public disclosure", "Median per country, where both dates are reported (countries with at least 3 such attacks).",
-    (b) => bars(b, delayRows), () => ({ head: ["Country", "Median days", "Attacks"], rows: delayRows.map((d) => [d.label, d.value, d.n]), numeric: [1, 2] }),
-    `Both dates are known for ${pct([...delays.values()].reduce((a, v) => a + v.length, 0), n)} of attacks.`);
-
-  // Q7
-  const aiRows = R.filter((r) => r.ai_roles.length || r.ai_agents || r.swarm.length).slice(0, 100);
-  card("c-ai", "Attacks involving AI, LLMs or agents", "How AI was involved (weapon, unsanctioned agent, target or attack surface), agent count, human role, directing party and evidence strength (ADR 0044).",
-    (b) => aiRows.length ? b.append(tableView({ head: ["Date", "Victim", "AI role", "Agents", "Human role", "Directed by", "Evidence"],
-      rows: aiRows.map((r) => [r.date, victimLabel(r), r.ai_roles.map(name).join(", ") || "–", r.ai_agents ? name(r.ai_agents) : "–", r.human_role ? name(r.human_role) : "–", r.directed_by ? name(r.directed_by) : "–", r.ai_grade]) })) : empty(b, "No attack with AI involvement in this selection."),
-    null, "AI roles keep attacker-side tools, unsanctioned agent escapes, attacks targeting AI systems and AI attack-surface compromises apart; secondary dataset records stay graded attributed until checked against primary reports.");
-
-  explorer();
 }
 
-// the last full month of the selection and its change on the month before; the current month counts as "so far"
-function monthName(key) { return new Date(key + "-01T00:00:00Z").toLocaleDateString("en", { month: "long", year: "numeric", timeZone: "UTC" }); }
-function shiftMonth(key, by) { const d = new Date(key + "-01T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() + by); return d.toISOString().slice(0, 7); }
-function headline(R) {
-  const f = readFilters(), latest = (DATA.meta.last_date || new Date().toISOString()).slice(0, 7);
-  const current = f.to >= +latest.slice(0, 4) ? latest : null;  // a month still running
-  const full = current ? shiftMonth(current, -1) : `${f.to}-12`, before = shiftMonth(full, -1);
-  const count = (k) => R.filter((r) => r.date && r.date.startsWith(k)).length;
-  const v = count(full), p = count(before);
-  const change = p ? Math.round((100 * (v - p)) / p) : null;
-  const prev = monthName(before).split(" ")[0];
-  const parts = [change == null ? `none in ${prev}` : change ? `${change > 0 ? "up" : "down"} ${Math.abs(change)}% on ${prev}` : `as many as in ${prev}`];
-  if (current) parts.push(`${fmt.format(count(current))} so far in ${monthName(current).split(" ")[0]}`);
-  parts.push(`${fmt.format(R.length)} in this selection`);
-  return { label: `Attacks in ${monthName(full)}, the last full month`, value: v, sub: parts.join(" · ") };
-}
+// ------------------------------------------------------------------ Tab 2: Threats & Patching
 
-function tile(label, value, sub, hero) {
-  return el("div", { class: "tile" + (hero ? " hero" : "") }, el("div", { class: "label", text: label }), el("div", { class: "value", text: value }), el("div", { class: "sub", text: sub }));
-}
-
-// ------------------------------------------------------------------ the competency questions (docs/competency-questions.md)
-
-const kgLink = (kind, key, text) => el("a", { class: "kg", href: "explore.html#e=" + encodeURIComponent(kind + ":" + key), text: text || KG.name(kind, key) });
-const linkList = (kind, keys, n = 3) => keys.length ? el("span", {}, ...keys.slice(0, n).flatMap((k, i) => [i ? ", " : "", kgLink(kind, k)]), keys.length > n ? ` +${keys.length - n}` : "") : "–";
-const gradeNote = "This section counts attacks at every evidence grade, whatever the evidence filter says: it is about how the evidence compares.";
-const INITIAL = "initial-access";
-function bucketise(values, edges) {  // edges: [[label, test]]
-  return edges.map(([label, test]) => ({ label, value: values.filter(test).length }));
-}
-
-const toExplorer = (kind, key) => { location.href = "explore.html#e=" + encodeURIComponent(kind + ":" + key); };
-const clip = (t, n) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
-const clickable = (g, go) => { g.style.cursor = "pointer"; g.addEventListener("click", go); g.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); }); };
-
-// a matrix, rows and columns ordered by their counts (a node-link picture of 8 × 12 links would be a hairball)
 function matrix(body, rows, cols, rowN, colN, mapped) {
   if (!rows.length || !cols.length) return empty(body);
   const W = Math.max(body.clientWidth || 900, 600), labelW = 230, barW = 130, gx = labelW + barW + 12;
@@ -353,7 +553,6 @@ function matrix(body, rows, cols, rowN, colN, mapped) {
   body.append(svg);
 }
 
-// parallel sets: every band is a whole path across the axes, so following one value keeps its paths intact
 function parallelSets(body, triples, axes) {
   if (!triples.length) return empty(body);
   const tot = axes.map((_, i) => { const m = new Map(); for (const t of triples) m.set(t[i], (m.get(t[i]) || 0) + t[3]); return m; });
@@ -406,19 +605,39 @@ function parallelSets(body, triples, axes) {
   body.append(svg);
 }
 
-function questions(R) {
-  const E = KG.ent, I = KG.idx, f = readFilters();
+function renderThreatsTab() {
+  const R = VIEW, n = R.length, Rall = VIEW_ALL, E = KG.ent, I = KG.idx, f = readFilters();
+
+  $("p-who").replaceChildren(pathLine(["Attack", "attacked by", "Group", "attacked", "Sector"]));
+  const topGroups = countBy(R, "groups", true).slice(0, 12);
+  card("c-groups", "Most active groups", "Attacks attributed or claimed, any evidence grade.",
+    (b) => bars(b, topGroups.map(([k, v]) => ({ label: name(k), value: v, key: k })), { onClick: (d) => { $("f-group").value = d.label; apply(); } }),
+    () => ({ head: ["Group", "Attacks"], rows: topGroups.map(([k, v]) => [name(k), v]), numeric: [1] }),
+    `${pct(R.filter((r) => r.groups.length).length, n)} of attacks have a named group. Click a group to filter.`);
+
+  const topCountries = countBy(R, "country").slice(0, 12);
+  card("c-countries", "Most affected countries", "Country of the victim.",
+    (b) => bars(b, topCountries.map(([k, v]) => ({ label: country(k), value: v, key: k })), { onClick: (d) => { $("f-country").value = d.key; apply(); } }),
+    () => ({ head: ["Country", "Attacks"], rows: topCountries.map(([k, v]) => [country(k), v]), numeric: [1] }));
+
+  const hg = topGroups.slice(0, 10).map(([k]) => k), hs = countBy(R, "sector").slice(0, 12).map(([k]) => k);
+  const cell = new Map();
+  for (const r of R) for (const g of r.groups) if (r.sector) cell.set(g + "|" + r.sector, (cell.get(g + "|" + r.sector) || 0) + 1);
+  card("c-heat", "Which groups hit which sectors", "The ten most active groups in this selection, by sector of the victim.",
+    (b) => heatmap(b, hg, hs, (g, s) => cell.get(g + "|" + s) || 0, name, name),
+    () => ({ head: ["Group", ...hs.map(name)], rows: hg.map((g) => [name(g), ...hs.map((s) => cell.get(g + "|" + s) || 0)]), numeric: hs.map((_, i) => i + 1) }));
+
   if (!E || !Object.keys(E.vulns).length) {
-    for (const id of ["c-patch", "c-category", "c-kevcat", "c-speed", "c-speed-year", "c-groups-in", "c-mitigations", "c-flow", "c-confirm", "c-confirm-delay", "c-confirm-groups", "c-mcampaigns"])
+    for (const id of ["c-patch", "c-category", "c-kevcat", "c-speed", "c-speed-year", "c-groups-in", "c-mitigations", "c-flow"])
       $(id).replaceChildren(el("p", { class: "empty", text: "The reference data (entities.json) could not be loaded." }));
     return;
   }
 
-  // CQ1, CQ3, CQ5: which exploited vulnerabilities are behind the attacks, in which products
+  // CQ1, CQ3, CQ5
   $("p-patch").replaceChildren(pathLine(["Attack", "attacked by", "Group", "exploits", "CVE", "affects", "Product", "category", "Product category"]),
     el("p", { class: "note", text: "A CVE is linked to an attack when a source says so (stated), or when the attack is by a group that a source says exploits it, dated from the CVE's publication to two years after (possibly; rule group-exploits-cve, graded inferred). " + gradeNote }));
   const stated = new Map(), possible = new Map();
-  for (const r of R) {
+  for (const r of Rall) {
     for (const v of r.vulns) stated.set(v, (stated.get(v) || 0) + 1);
     for (const v of r.vulns_inferred) possible.set(v, (possible.get(v) || 0) + 1);
   }
@@ -432,10 +651,10 @@ function questions(R) {
       rows: vrows.map((d) => [kgLink("vuln", d.k), [d.v.vendor, d.v.product].filter(Boolean).join(" ") || null,
         d.v.category ? kgLink("category", d.v.category) : null, d.v.cvss, d.v.epss != null ? (100 * d.v.epss).toFixed(0) + "%" : null,
         d.v.ransomware ? "yes" : d.v.kev ? "not known" : "not in KEV", linkList("group", d.by), d.s, d.p]), numeric: [3, 4, 7, 8] })),
-    null, `${pct(R.filter((r) => r.vulns.length || r.vulns_inferred.length).length, R.length)} of attacks here are linked to a CVE; ${pct(R.filter((r) => r.vulns.length).length, R.length)} by a source's statement. EPSS: estimated chance of exploitation in the next 30 days.`);
+    null, `${pct(Rall.filter((r) => r.vulns.length || r.vulns_inferred.length).length, Rall.length)} of attacks here are linked to a CVE; ${pct(Rall.filter((r) => r.vulns.length).length, Rall.length)} by a source's statement. EPSS: estimated chance of exploitation in the next 30 days.`);
 
   const byCat = new Map();
-  for (const r of R) {
+  for (const r of Rall) {
     const cats = new Set([...r.vulns, ...r.vulns_inferred].map((v) => (E.vulns[v] || {}).category).filter(Boolean));
     for (const c of cats) byCat.set(c, (byCat.get(c) || 0) + 1);
   }
@@ -454,9 +673,8 @@ function questions(R) {
     () => ({ head: ["Product category", "CVEs", "Used by ransomware"], rows: kevRows.map(([k, x]) => [KG.name("category", k), x.n, x.rw]), numeric: [1, 2] }),
     `${fmt.format(kev.length)} CVEs; ${pct(kev.filter(([, v]) => v.ransomware).length, kev.length)} known to be used in ransomware campaigns.`);
 
-  // CQ1, CQ5 by sector: each attack path sector → group → product category, kept whole (parallel sets, not a Sankey)
   const paths = new Map();
-  for (const r of R) {
+  for (const r of Rall) {
     if (!r.sector) continue;
     const cats = new Set([...r.vulns, ...r.vulns_inferred].map((v) => (E.vulns[v] || {}).category).filter(Boolean));
     for (const g of r.groups) for (const c of cats) { const k = [r.sector, g, c].join("|"); paths.set(k, (paths.get(k) || 0) + 1); }
@@ -466,9 +684,9 @@ function questions(R) {
     (b) => parallelSets(b, triples, [["sector", "Victim sector", 7], ["group", "Attacker group", 9], ["category", "Product category", 7]]),
     () => ({ head: ["Victim sector", "Attacker group", "Product category", "Attack paths"],
       rows: triples.sort((a, b) => b[3] - a[3]).slice(0, 60).map(([s, g, c, n]) => [name(s), name(g), KG.name("category", c), n]), numeric: [3] }),
-    `Unit: attack paths. An attack by two groups, or linked to CVEs in two kinds of product, counts once on each path, so the bands can add up to more than the ${fmt.format(new Set(R.filter((r) => r.sector && r.groups.length && [...r.vulns, ...r.vulns_inferred].some((v) => (E.vulns[v] || {}).category)).map((r) => r.id)).size)} attacks behind them. CVE links are stated or possibly (graded inferred). Smaller sectors, groups and categories are folded into “Other”.`);
+    `Unit: attack paths. CVE links are stated or possibly (graded inferred). Smaller sectors, groups and categories are folded into “Other”.`);
 
-  // CQ2: how fast exploitation follows disclosure
+  // CQ2
   $("p-speed").replaceChildren(pathLine(["CVE", "published", "date", "known exploited since", "date", "← exploits", "Group", "← attacked by", "Attack"]),
     el("p", { class: "note", text: "Publication dates from the CVE List (the vendor's record), exploitation dates from CISA KEV. The first attack is the first one here by a group known to exploit the CVE, so it is only a possible first use." }));
   const gaps = kev.filter(([, v]) => v.published).map(([, v]) => days(v.published, v.kev));
@@ -479,7 +697,7 @@ function questions(R) {
     () => ({ head: ["Days from publication to KEV", "CVEs"], rows: speed.map((d) => [d.label, d.value]), numeric: [1] }),
     gaps.length ? `Median ${median(gaps.filter((d) => d >= 0))} days for CVEs exploited after publication; ${pct(gaps.filter((d) => d <= 7).length, gaps.length)} within a week. Old CVEs added late (KEV began in November 2021) make the long tail.` : null);
   const firstAttack = new Map();
-  for (const r of R) for (const v of r.vulns_inferred.concat(r.vulns)) if (r.date && (!firstAttack.has(v) || r.date < firstAttack.get(v))) firstAttack.set(v, r.date);
+  for (const r of Rall) for (const v of r.vulns_inferred.concat(r.vulns)) if (r.date && (!firstAttack.has(v) || r.date < firstAttack.get(v))) firstAttack.set(v, r.date);
   const years = new Map();
   for (const [k, v] of Object.entries(E.vulns)) {
     if (!v.published) continue;
@@ -494,10 +712,10 @@ function questions(R) {
     (b) => b.append(tableView({ head: ["Published", "In KEV", "Median days to KEV", "With an attack here", "Median days to first attack"], rows: yrows, numeric: [1, 2, 3, 4] })), null,
     "Recent years look faster partly because late additions have not happened yet.");
 
-  // CQ7, CQ11: how the groups get in, and what covers it
+  // CQ7, CQ11
   $("p-groups").replaceChildren(pathLine(["Attack", "attacked by", "Group", "uses", "Technique", "← mitigates", "Mitigation"]),
     el("p", { class: "note", text: "What a group uses comes from MITRE ATT&CK and ransomware.live's group profiles; mitigations from ATT&CK. " + gradeNote }));
-  const topG = countBy(R, "groups", true).slice(0, 12);
+  const topG = countBy(Rall, "groups", true).slice(0, 12);
   const mitScore = (g) => {
     const s = new Map();
     for (const t of (E.groups[g] || {}).techniques || []) for (const m of (E.techniques[t] || {}).mitigations || []) s.set(m, (s.get(m) || 0) + 1);
@@ -506,47 +724,131 @@ function questions(R) {
   const ways = (g) => ((E.groups[g] || {}).techniques || []).filter((t) => ((E.techniques[t] || {}).tactics || []).includes(INITIAL));
   card("c-groups-in", "The most active groups: how they get in, with what, and what covers it", "Initial-access techniques, CVEs and tools the sources link to each group, and the mitigations that cover most of its techniques.",
     (b) => b.append(tableView({ head: ["Group", "Attacks", "Ways in (ATT&CK)", "CVEs", "Tools", "Mitigations covering most of its techniques"],
-      rows: topG.map(([g, n]) => {
+      rows: topG.map(([g, cnt]) => {
         const e = E.groups[g] || {}, cves = Object.keys(e.cves || {}), soft = e.software || [];
-        return [kgLink("group", g, name(g)), n, linkList("technique", ways(g), 3), cves.length ? linkList("vuln", cves, 2) : "–", soft.length ? linkList("software", soft, 3) : "–", linkList("mitigation", mitScore(g), 3)];
+        return [kgLink("group", g, name(g)), cnt, linkList("technique", ways(g), 3), cves.length ? linkList("vuln", cves, 2) : "–", soft.length ? linkList("software", soft, 3) : "–", linkList("mitigation", mitScore(g), 3)];
       }), numeric: [1] })), null,
     "A blank means no source here describes it for that group, not that the group does not do it.");
   const viaTech = new Map();
-  for (const r of R) {
+  for (const r of Rall) {
     const techs = new Set(r.techniques);
     for (const g of r.groups) for (const t of ways(g)) techs.add(t);
     for (const t of techs) if (((E.techniques[t] || {}).tactics || []).includes(INITIAL)) viaTech.set(t, (viaTech.get(t) || 0) + 1);
   }
   const trows = [...viaTech].sort((a, b) => b[1] - a[1]).slice(0, 8);
   const rowSet = new Set(trows.map(([t]) => t)), colAtt = new Map();
-  for (const r of R) {  // attacks whose group is known for a shown way in that the mitigation is mapped to, each attack once
+  for (const r of Rall) {
     const techs = new Set(r.techniques.filter((t) => rowSet.has(t)));
     for (const g of r.groups) for (const t of ways(g)) if (rowSet.has(t)) techs.add(t);
     for (const m of new Set([...techs].flatMap((t) => (E.techniques[t] || {}).mitigations || []))) colAtt.set(m, (colAtt.get(m) || 0) + 1);
   }
   const mcols = [...colAtt].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([m]) => m);
-  const entry = countBy(R, "entry", true);
+  const entry = countBy(Rall, "entry", true);
   card("c-mitigations", "The ways in, and the mitigations ATT&CK maps to them", "Rows: initial-access techniques, by attacks whose group is known for them. Columns: mitigations, ordered by how many of those attacks they are mapped to. A filled cell: ATT&CK maps the mitigation to the technique.",
     (b) => matrix(b, trows, mcols, viaTech, colAtt, (m, t) => ((E.techniques[t] || {}).mitigations || []).includes(m)),
     () => ({ head: ["Technique", "Attacks", ...mcols.map((m) => KG.name("mitigation", m))],
-      rows: trows.map(([t, n]) => [KG.name("technique", t), n, ...mcols.map((m) => (((E.techniques[t] || {}).mitigations || []).includes(m) ? "mapped" : ""))]), numeric: [1] }),
+      rows: trows.map(([t, cnt]) => [KG.name("technique", t), cnt, ...mcols.map((m) => (((E.techniques[t] || {}).mitigations || []).includes(m) ? "mapped" : ""))]), numeric: [1] }),
     "A mapping says ATT&CK lists the mitigation against the technique, not that it stops every attack that uses it. " + (entry.length ? `Reported for the attack itself: ${entry.slice(0, 4).map(([k, v]) => `${name(k).toLowerCase()} ${fmt.format(v)}`).join(", ")}.` : "No report here says how the attack itself got in; the rows come from what the groups are known for."));
+}
 
-  // CQ12, CQ13: leak-site claims confirmed by the victim's own report
+// ------------------------------------------------------------------ Tab 3: AI & Campaigns
+
+const AI_ROLE_META = [
+  ["ai-role/weapon", "Weapon", "Attackers used AI, an LLM or agents to carry out the attack."],
+  ["ai-role/unsanctioned-agent", "Unsanctioned agent", "Agents acted beyond operator intent (e.g. sandbox escape)."],
+  ["ai-role/target", "Target", "An AI model, API key or ML platform was targeted."],
+  ["ai-role/surface", "Attack surface", "An AI agent or LLM wired to tools or data was exploited."],
+];
+
+function renderAiTab() {
+  const R = VIEW, n = R.length, Rall = VIEW_ALL, E = KG.ent;
+
+  $("p-ai").replaceChildren(pathLine(["Attack", "AI role", "AI role", "← AI role", "Group"]),
+    el("p", { class: "note", text: "AI roles keep distinct phenomena separate (ADR 0044). Click any attack row below to open its static claim provenance." }));
+
+  const allAi = R.filter((r) => r.ai_roles.length || r.ai_agents || r.swarm.length);
+  const filteredAi = AI_ROLE_FILTER ? allAi.filter((r) => r.ai_roles.includes(AI_ROLE_FILTER)) : allAi;
+  const atlasOf = (r) => r.techniques.filter((t) => {
+    const lbl = techLabel(t);
+    return /^AML\./i.test(lbl) || t.includes("atlas");
+  });
+
+  card("c-ai", "Attacks involving AI, LLMs or agents", "Filter by AI role (weapon, unsanctioned agent, target or attack surface), inspect MITRE ATLAS techniques, agent counts, human role, directing party and evidence strength (ADR 0044).",
+    (b) => {
+      const strip = el("div", { class: "ai-roles-strip" },
+        el("button", {
+          type: "button",
+          class: "ai-role-tile" + (AI_ROLE_FILTER === "" ? " on" : ""),
+          onclick: () => { AI_ROLE_FILTER = ""; renderAiTab(); },
+        }, el("span", { class: "ai-role-n", text: fmt.format(allAi.length) }), el("strong", { text: "All AI-involved" }), el("span", { class: "ai-role-d", text: "Every attack with a reported AI role, agent count or swarm sign." })),
+        ...AI_ROLE_META.map(([key, title, desc]) => {
+          const cnt = allAi.filter((r) => r.ai_roles.includes(key)).length;
+          return el("button", {
+            type: "button",
+            class: "ai-role-tile" + (AI_ROLE_FILTER === key ? " on" : ""),
+            onclick: () => { AI_ROLE_FILTER = AI_ROLE_FILTER === key ? "" : key; renderAiTab(); },
+          }, el("span", { class: "ai-role-n", text: fmt.format(cnt) }), el("strong", { text: title }), el("span", { class: "ai-role-d", text: desc }));
+        }));
+      b.append(strip);
+      if (!filteredAi.length) {
+        b.append(el("p", { class: "empty", text: "No attack with AI involvement in this selection." }));
+        return;
+      }
+      const tbody = el("tbody");
+      for (const r of filteredAi.slice(0, 120)) {
+        const atlas = atlasOf(r);
+        const tr = el("tr", { class: "click", tabindex: "0" },
+          el("td", { class: "n", text: r.date || "–" }),
+          el("td", {}, el("span", { class: "victim" }, el("span", { class: r.named ? null : "anon", text: victimLabel(r) }), claimedMark(r))),
+          el("td", {}, r.ai_roles.length ? el("span", { class: "tags" }, r.ai_roles.map((ar) => el("span", { class: "tag", text: name(ar) }))) : "–"),
+          el("td", { text: [r.ai_agents ? name(r.ai_agents) : null, r.human_role ? name(r.human_role) : null].filter(Boolean).join(" · ") || "–" }),
+          el("td", { text: r.directed_by ? name(r.directed_by) : "–" }),
+          el("td", { text: atlas.length ? atlas.map(techLabel).slice(0, 2).join(", ") : (r.techniques.length ? r.techniques.map(techLabel).slice(0, 2).join(", ") : "–") }),
+          el("td", {}, r.ai_grade ? el("span", { class: "grade " + r.ai_grade, text: r.ai_grade }) : "–"));
+        tr.addEventListener("click", () => detail(r));
+        tr.addEventListener("keydown", (e) => { if (e.key === "Enter") detail(r); });
+        tbody.append(tr);
+      }
+      b.append(el("div", { class: "tablewrap" }, el("table", { class: "data" },
+        el("thead", {}, el("tr", {}, ["Date", "Victim", "AI role", "Agents · Human role", "Directed by", "ATLAS / Techniques", "Evidence"].map((h, i) => el("th", { class: i === 0 ? "n" : null, text: h })))),
+        tbody)));
+    },
+    null,
+    "AI roles keep attacker-side tools, unsanctioned agent escapes, attacks targeting AI systems and AI attack-surface compromises apart; secondary dataset records stay graded attributed until checked against primary reports.");
+
+  // CQ9: campaigns
+  $("p-campaigns").replaceChildren(pathLine(["Campaign", "exploits", "CVE", "affects", "Product"]), pathLine(["Campaign", "attributed to", "Group", "← attacked by", "Attack"]));
+  if (E && E.campaigns) {
+    const mc = Object.entries(E.campaigns).filter(([, c]) => Object.keys(c.cves || {}).length).sort((a, b) => (b[1].last || "").localeCompare(a[1].last || "")).slice(0, 20);
+    card("c-mcampaigns", "Campaigns that exploited known vulnerabilities (MITRE ATT&CK)", "The CVEs each campaign exploited, the product they affect, and the group it is attributed to.",
+      (b) => b.append(tableView({ head: ["Campaign", "Seen", "CVEs", "Products", "Attributed to"],
+        rows: mc.map(([k, c]) => { const cves = Object.keys(c.cves); return [kgLink("mcampaign", k), [c.first, c.last].filter(Boolean).map((d) => d.slice(0, 7)).join(" to "), linkList("vuln", cves, 3),
+          [...new Set(cves.map((v) => (E.vulns[v] || {}).product).filter(Boolean))].slice(0, 2).join(", ") || null, (c.groups || []).length ? linkList("group", c.groups, 2) : "–"]; }) })), null);
+  } else {
+    $("c-mcampaigns").replaceChildren(el("p", { class: "empty", text: "The reference data (entities.json) could not be loaded." }));
+  }
+
+  const inView = new Set(R.map((r) => r.id));
+  const camps = DATA.campaigns.map((c) => ({ ...c, here: c.attacks.filter((a) => inView.has(a)).length })).filter((c) => c.here).slice(0, 50);
+  card("c-campaigns", "Proposed campaigns", "Attacks linked by a rule: the same vulnerability and group within 30 days, or a shared supplier. Proposals for review, not reported facts.",
+    (b) => camps.length ? b.append(tableView({ head: ["Campaign", "Attacks here", "All attacks", "Rule", "Evidence"],
+      rows: camps.map((c) => [c.name || c.id, c.here, c.attacks.length, c.rules.join(", "), el("span", { class: "grade " + (c.grade || "inferred"), text: c.grade || "inferred" })]), numeric: [1, 2] })) : empty(b, "No proposed campaign in this selection."),
+    null);
+
+  // CQ12, CQ13: leak-site claims confirmed by victim report + disclosure lag
   $("p-confirm").replaceChildren(pathLine(["Attack", "victim", "Organisation", "← victim", "Attack", "reported by", "Regulator notice"]),
     el("p", { class: "note", text: "A leak-site claim and the victim's own report to the US health regulator (HHS) are joined when they name the same organisation: within 60 days they are one attack (merge rule), up to a year later a probable later report (rule claim-later-reported, graded inferred). HHS covers US healthcare only. " + gradeNote }));
   const byId = new Map(DATA.rows.map((r) => [r.id, r]));
   const isLeak = (r) => r.source_kinds.includes("source-kind/leak-site-tracker"), isReg = (r) => r.source_kinds.includes("source-kind/regulator-notice");
-  const confirmed = [];  // [claim row, report date, people, group keys]
-  for (const r of R) {
+  const confirmed = [];
+  for (const r of Rall) {
     if (!isLeak(r)) continue;
     if (isReg(r) && r.disclosed) confirmed.push({ r, days: r.date_kind === "listed" ? days(r.date, r.disclosed) : null, people: r.records, groups: r.groups });
     for (const id of r.later_reported) { const rep = byId.get(id); if (rep) confirmed.push({ r, days: rep.disclosed && r.date ? days(r.date, rep.disclosed) : null, people: rep.records, groups: r.groups }); }
   }
-  // claims against US healthcare, and any other claim a report confirmed (business associates, unknown sector)
   const confirmedIds = new Set(confirmed.map((c) => c.r.id));
-  const usHealthLeak = R.filter((r) => isLeak(r) && ((r.country === "US" && r.sector === "sector/healthcare") || confirmedIds.has(r.id)));
-  const regs = R.filter((r) => isReg(r)), regClaimed = new Set();
+  const usHealthLeak = Rall.filter((r) => isLeak(r) && ((r.country === "US" && r.sector === "sector/healthcare") || confirmedIds.has(r.id)));
+  const regs = Rall.filter((r) => isReg(r)), regClaimed = new Set();
   for (const c of confirmed) { if (isReg(c.r)) regClaimed.add(c.r.id); for (const id of c.r.later_reported) regClaimed.add(id); }
   card("c-confirm", "How many claims are confirmed", "Leak-site claims that the victim itself reported to HHS, and HHS reports that a leak site claimed first.",
     (b) => meters(b, [{ label: "US healthcare leak-site claims later reported to HHS", value: confirmedIds.size, total: usHealthLeak.length },
@@ -571,16 +873,19 @@ function questions(R) {
       rows: grows.map(([g, x]) => [kgLink("group", g, name(g)), x.claims, x.conf, pct(x.conf, x.claims), x.days.length ? median(x.days) : null, fmt.format(x.people)]), numeric: [1, 2, 4, 5] })),
     null, "Only a regulator report gives the number of people; leak sites do not. The group comes only from the leak site.");
 
-  // CQ9: MITRE campaigns with the CVEs they exploited
-  $("p-campaigns").replaceChildren(pathLine(["Campaign", "exploits", "CVE", "affects", "Product"]), pathLine(["Campaign", "attributed to", "Group", "← attacked by", "Attack"]));
-  const mc = Object.entries(E.campaigns).filter(([, c]) => Object.keys(c.cves || {}).length).sort((a, b) => (b[1].last || "").localeCompare(a[1].last || "")).slice(0, 20);
-  card("c-mcampaigns", "Campaigns that exploited known vulnerabilities (MITRE ATT&CK)", "The CVEs each campaign exploited, the product they affect, and the group it is attributed to.",
-    (b) => b.append(tableView({ head: ["Campaign", "Seen", "CVEs", "Products", "Attributed to"],
-      rows: mc.map(([k, c]) => { const cves = Object.keys(c.cves); return [kgLink("mcampaign", k), [c.first, c.last].filter(Boolean).map((d) => d.slice(0, 7)).join(" to "), linkList("vuln", cves, 3),
-        [...new Set(cves.map((v) => (E.vulns[v] || {}).product).filter(Boolean))].slice(0, 2).join(", ") || null, (c.groups || []).length ? linkList("group", c.groups, 2) : "–"]; }) })), null);
+  const delays = new Map();
+  for (const r of R) if (r.date_kind === "attack" && r.date && r.disclosed && r.country) {
+    const d = days(r.date, r.disclosed);
+    if (d >= 0) (delays.get(r.country) || delays.set(r.country, []).get(r.country)).push(d);
+  }
+  const delayRows = [...delays.entries()].filter(([, v]) => v.length >= 3).map(([c, v]) => ({ label: country(c), value: median(v), unit: "days (median)", extra: `${v.length} attacks`, n: v.length }))
+    .sort((a, b) => b.value - a.value).slice(0, 20);
+  card("c-delay", "Days from attack to public disclosure", "Median per country, where both dates are reported (countries with at least 3 such attacks).",
+    (b) => bars(b, delayRows), () => ({ head: ["Country", "Median days", "Attacks"], rows: delayRows.map((d) => [d.label, d.value, d.n]), numeric: [1, 2] }),
+    `Both dates are known for ${pct([...delays.values()].reduce((a, v) => a + v.length, 0), n)} of attacks.`);
 }
 
-// ------------------------------------------------------------------ explorer and details
+// ------------------------------------------------------------------ Tab 4: Attacks & Evidence
 
 let page = 0, search = "";
 function explorer() {
@@ -607,41 +912,145 @@ function explorer() {
   }
   const prev = el("button", { type: "button", class: "toggle", text: "Previous", disabled: page === 0 ? "" : null, onclick: () => { page--; explorer(); } });
   const next = el("button", { type: "button", class: "toggle", text: "Next", disabled: page >= pages - 1 ? "" : null, onclick: () => { page++; explorer(); } });
-  fig.replaceChildren(el("div", { class: "head" }, el("div", {}, el("h3", { text: "Attack explorer" }), el("p", { class: "sub", text: "Click an attack for its facts, sources and evidence." }))),
+  fig.replaceChildren(el("div", { class: "head" }, el("div", {}, el("h3", { text: "Attack explorer" }), el("p", { class: "sub", text: "Click an attack for its facts, sources and static claim provenance." }))),
     el("div", { class: "explorer-tools" }, input, el("span", { class: "note", text: `${fmt.format(rows.length)} attacks` })),
     rows.length ? el("div", { class: "tablewrap" }, el("table", { class: "data" },
       el("thead", {}, el("tr", {}, ["Date", "Victim", "Type", "Group", "Evidence for the victim", "Sources"].map((h, i) => el("th", { class: i === 0 || i === 5 ? "n" : null, text: h })))), tbody)) : el("p", { class: "empty", text: "No attack matches." }),
     el("div", { class: "pager" }, prev, `Page ${page + 1} of ${pages}`, next));
 }
 
-const _CLAIM_SHARD_CACHE = new Map();
-function claimShard(shortId, shards) {
-  let h = 2166136261 >>> 0;
-  for (const b of new TextEncoder().encode(shortId)) h = Math.imul(h ^ b, 16777619) >>> 0;
-  return (h % shards).toString(16).padStart(2, "0");
-}
-async function loadStaticAttackClaims(shortId) {
-  const n = DATA.meta && DATA.meta.claim_shards;
-  if (!n) return null;
-  const sh = claimShard(shortId, n);
-  if (!_CLAIM_SHARD_CACHE.has(sh)) {
-    const r = await fetch(`${CFG.data}claims/${sh}.json`);
-    if (!r.ok) return null;
-    _CLAIM_SHARD_CACHE.set(sh, await r.json());
-  }
-  const shard = _CLAIM_SHARD_CACHE.get(sh);
-  const items = (shard.attacks && shard.attacks[shortId]) || [];
-  return items.map((c) => {
-    const s = (shard.sources && shard.sources[c.s]) || {};
-    return {
-      p: c.p, o: c.o, oname: c.oname || null, grade: c.g, speaker: c.sp || null,
-      srcname: s.name || c.s, url: c.r || s.url || null, quote: c.q || null, date: c.d || null, rule: c.rule || null,
-    };
+function renderAttacksTab() {
+  const R = VIEW, n = R.length;
+  explorer();
+
+  const techs = countBy(R, "techniques", true).slice(0, 15);
+  const tf = $("f-type").value;
+  card("c-techniques", "Most common techniques", tf ? `MITRE ATT&CK techniques in ${name(tf).toLowerCase()} attacks.` : "MITRE ATT&CK techniques; choose a type above to compare types.",
+    (b) => bars(b, techs.map(([k, v]) => ({ label: techLabel(k), value: v })), { labelWidth: 230 }),
+    () => ({ head: ["Technique", "Attacks"], rows: techs.map(([k, v]) => [techLabel(k), v]), numeric: [1] }),
+    `${pct(R.filter((r) => r.techniques.length).length, n)} of attacks report a technique.`);
+
+  const types = countBy(R, "types", true);
+  card("c-types", "Types of attack", "An attack can have several types (ADR 0010).",
+    (b) => bars(b, types.map(([k, v]) => ({ label: name(k), value: v, key: k })), { onClick: (d) => { $("f-type").value = d.key; apply(); } }),
+    () => ({ head: ["Type", "Attacks"], rows: types.map(([k, v]) => [name(k), v]), numeric: [1] }));
+
+  const fields = [["records", "Records leaked"], ["downtime_days", "Downtime"], ["ransom_usd", "Ransom demanded"], ["ransom_paid_usd", "Ransom paid"], ["disclosed", "Disclosure date"], ["techniques", "Technique"], ["groups", "Attacker group"]];
+  const known = fields.map(([k, label]) => ({ label, value: R.filter((r) => Array.isArray(r[k]) ? r[k].length : r[k] != null).length, total: n }));
+  card("c-known", "How much is known", "Share of attacks in this selection where each field is reported.",
+    (b) => meters(b, known), () => ({ head: ["Field", "Known", "Of"], rows: known.map((d) => [d.label, d.value, d.total]), numeric: [1, 2] }),
+    "Impact is rarely reported; the figures beside cover only the attacks where it is.");
+
+  const bySector = countBy(R, "sector").slice(0, 12).map(([s, v]) => {
+    const rs = R.filter((r) => r.sector === s), nums = (k) => rs.map((r) => r[k]).filter((x) => x != null);
+    return [name(s), v, nums("records").length ? compact.format(nums("records").reduce((a, b) => a + b, 0)) : null,
+      nums("downtime_days").length ? median(nums("downtime_days")) : null, nums("ransom_usd").length ? "$" + compact.format(median(nums("ransom_usd"))) : null,
+      `${nums("records").length}/${nums("downtime_days").length}/${nums("ransom_usd").length}`];
   });
+  card("c-impact", "Impact by sector", "Where reported. Known for: records / downtime / ransom.",
+    (b) => b.append(tableView({ head: ["Sector", "Attacks", "Records leaked", "Median downtime (days)", "Median ransom", "Known for"], rows: bySector, numeric: [1, 2, 3, 4] })), null);
 }
 
-function setHash(h) { try { history.replaceState(null, "", location.pathname + location.search + (h ? "#" + h : "")); } catch { /* sandboxed viewers */ } }
-function closeDetail() { $("detail").hidden = true; setHash(""); }
+// ------------------------------------------------------------------ Tab 5: Ask & SPARQL
+
+function renderAskTab() {
+  const sp = SpaceWake.info();
+  const statusHost = $("space-status-ask");
+  if (statusHost) {
+    if (sp) {
+      const pill = SpaceWake.statusPill({ compact: false });
+      const wakeBtn = SpaceWake.wakeButton({
+        label: "Wake live query engine",
+        onReady: () => {},
+      });
+      const openAsk = el("a", { class: "btn-primary", href: sp.askPage, target: "_blank", rel: "noopener", text: "Open Ask agent on Space →" });
+      const openSparql = el("a", { class: "toggle", href: sp.sparql, target: "_blank", rel: "noopener", text: "Open SPARQL endpoint →" });
+      const stageNote = el("p", { class: "note", text: "The static dashboard, graph explorer and claim provenance run immediately from published JSON views. Only live SPARQL queries and the Ask agent need the Hugging Face Space container to be awake." });
+      const banner = el("div", { class: "space-banner" },
+        el("div", { class: "space-banner-top" }, el("strong", { text: "Live query engine status" }), pill),
+        stageNote,
+        el("div", { class: "space-banner-actions" }, wakeBtn, openAsk, openSparql));
+      SpaceWake.subscribe((snap) => {
+        openAsk.classList.toggle("is-disabled", snap.state !== "running");
+        openSparql.classList.toggle("is-disabled", snap.state !== "running");
+        if (snap.state === "running") stageNote.textContent = "The Hugging Face Space is awake. Live SPARQL queries and the graph agent are ready.";
+        else if (snap.state === "waking") stageNote.textContent = `Starting ${sp.repo} (${snap.stage || "waking"}${snap.elapsed ? `, ${snap.elapsed}s elapsed` : ""}). Links will activate automatically once RUNNING.`;
+      }, banner);
+      statusHost.replaceChildren(banner);
+      SpaceWake.check();
+    } else {
+      statusHost.replaceChildren(el("div", { class: "space-banner is-local" },
+        el("div", { class: "space-banner-top" }, el("strong", { text: "Live query engine" }),
+          el("span", { class: "space-pill is-running" }, el("span", { class: "space-dot", "aria-hidden": "true" }), el("span", { class: "space-label", text: "Awake (local endpoint)" }))),
+        el("p", { class: "note", text: "Connected directly to this server's QLever SPARQL endpoint and graph agent." })));
+    }
+  }
+
+  // SPARQL starter card
+  const sparqlCard = $("sparql-card");
+  if (sparqlCard) {
+    const ns = (DATA.meta.id_base || "https://example.org/id/").replace(/id\/$/, "ns#");
+    const examples = [
+      {
+        title: "AI-involved attacks with evidence grades",
+        q: `PREFIX cy: <${ns}>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?attack ?role ?grade ?date WHERE {\n  ?attack a cy:Attack .\n  GRAPH ?c { ?attack cy:aiRole ?role }\n  ?c cy:evidenceGrade ?grade .\n  OPTIONAL { ?attack cy:attackDate ?date }\n}\nORDER BY DESC(?date) LIMIT 50`,
+      },
+      {
+        title: "Top exploited CVEs and attacker groups",
+        q: `PREFIX cy: <${ns}>\nSELECT ?group ?cve (COUNT(DISTINCT ?a) AS ?attacks) WHERE {\n  ?a a cy:Attack ; cy:attackedBy ?group ; cy:exploits ?cve .\n}\nGROUP BY ?group ?cve\nORDER BY DESC(?attacks) LIMIT 30`,
+      },
+    ];
+    const items = examples.map((ex) => {
+      const copy = el("button", { type: "button", class: "toggle", text: "Copy query" });
+      copy.addEventListener("click", async () => { try { await navigator.clipboard.writeText(ex.q); copy.textContent = "Copied"; } catch { copy.textContent = "Copy manually"; } });
+      const runUrl = CFG.sparql ? `${CFG.sparql}?${new URLSearchParams({ query: ex.q })}` : null;
+      const runBtn = runUrl ? el("button", {
+        type: "button", class: "toggle", text: "Run on SPARQL endpoint",
+        onclick: () => {
+          if (sp) SpaceWake.wake({ onReady: () => window.open(runUrl, "_blank", "noopener") });
+          else window.open(runUrl, "_blank", "noopener");
+        },
+      }) : null;
+      return el("div", { class: "sparql-example" },
+        el("div", { class: "sparql-ex-head" }, el("strong", { text: ex.title }), el("div", { class: "sparql-ex-actions" }, copy, runBtn)),
+        el("pre", { text: ex.q }));
+    });
+    sparqlCard.replaceChildren(
+      el("div", { class: "head" }, el("div", {}, el("h3", { text: "Query directly with SPARQL" }),
+        el("p", { class: "sub", text: "Every fact is stored as an RDF 1.2 claim (one named graph per claim in QLever) with source, evidence grade, speaker and quote." }))),
+      ...items);
+  }
+}
+
+// ------------------------------------------------------------------ KPI helpers
+
+function monthName(key) { return new Date(key + "-01T00:00:00Z").toLocaleDateString("en", { month: "long", year: "numeric", timeZone: "UTC" }); }
+function shiftMonth(key, by) { const d = new Date(key + "-01T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() + by); return d.toISOString().slice(0, 7); }
+function headline(R) {
+  const f = readFilters(), latest = (DATA.meta.last_date || new Date().toISOString()).slice(0, 7);
+  const current = f.to >= +latest.slice(0, 4) ? latest : null;
+  const full = current ? shiftMonth(current, -1) : `${f.to}-12`, before = shiftMonth(full, -1);
+  const count = (k) => R.filter((r) => r.date && r.date.startsWith(k)).length;
+  const v = count(full), p = count(before);
+  const change = p ? Math.round((100 * (v - p)) / p) : null;
+  const prev = monthName(before).split(" ")[0];
+  const parts = [change == null ? `none in ${prev}` : change ? `${change > 0 ? "up" : "down"} ${Math.abs(change)}% on ${prev}` : `as many as in ${prev}`];
+  if (current) parts.push(`${fmt.format(count(current))} so far in ${monthName(current).split(" ")[0]}`);
+  parts.push(`${fmt.format(R.length)} in this selection`);
+  return { label: `Attacks in ${monthName(full)}, the last full month`, value: v, sub: parts.join(" · ") };
+}
+
+function tile(label, value, sub, hero) {
+  return el("div", { class: "tile" + (hero ? " hero" : "") }, el("div", { class: "label", text: label }), el("div", { class: "value", text: value }), el("div", { class: "sub", text: sub }));
+}
+
+// ------------------------------------------------------------------ attack claim provenance drawer
+
+function closeDetail() {
+  $("detail").hidden = true;
+  setHash(ACTIVE_TAB === "ask" ? "ask" : ACTIVE_TAB === "graph" ? "" : "tab=" + ACTIVE_TAB);
+}
+
 async function detail(r) {
   const box = $("detail"), body = $("detail-body");
   setHash("attack=" + encodeURIComponent(r.id));
@@ -651,64 +1060,47 @@ async function detail(r) {
   });
   const caveat = r.victim_grade === "claimed" || r.victim_grade === "speculative"
     ? el("p", { class: "caveat", text: r.victim_grade === "claimed" ? "Not confirmed: the attackers claim this, usually on their leak site. Such claims are sometimes false, recycled or exaggerated." : "Not confirmed: the sources only suspect it." }) : null;
-  body.replaceChildren(...[el("h3", { class: "victim" }, r.logo ? el("img", { src: logoUrl(r.logo), alt: "", class: "logo-big" }) : null, el("span", { text: victimLabel(r) }), claimedMark(r)), el("p", { class: "sub", text: [r.date, r.types.map(name).join(", "), r.groups.map(name).join(", ")].filter(Boolean).join(" · ") }),
-    caveat, el("p", {}, copy), el("p", { class: "note", text: "Loading the claims…" })].filter(Boolean));
+  const claimsHost = el("div", { class: "claims-host" });
+  const graphLinks = [
+    ...r.groups.slice(0, 2).map((g) => kgLink("group", g, name(g))),
+    ...r.vulns.slice(0, 2).map((v) => kgLink("vuln", v, name(v))),
+    ...(r.ai_roles || []).slice(0, 2).map((ar) => kgLink("ai_role", ar, name(ar))),
+  ];
+  body.replaceChildren(...[
+    el("h3", { class: "victim" }, r.logo ? el("img", { src: logoUrl(r.logo), alt: "", class: "logo-big" }) : null, el("span", { text: victimLabel(r) }), claimedMark(r)),
+    el("p", { class: "sub", text: [r.date, r.types.map(name).join(", "), r.groups.map(name).join(", ")].filter(Boolean).join(" · ") }),
+    caveat,
+    el("p", { class: "actions" }, copy, ...(graphLinks.length ? [el("span", { class: "note", text: "In graph: " }), ...graphLinks.flatMap((a, i) => [i ? " · " : "", a])] : [])),
+    claimsHost,
+  ].filter(Boolean));
   box.hidden = false;
   $("detail-close").focus();
-  let rows = null;
-  try { rows = await loadStaticAttackClaims(r.id); } catch { rows = null; }
-  if (!rows) {
-    const iri = DATA.meta.id_base + r.id;
-    if (!/^[\w:/.#-]+$/.test(iri)) return;
-    const q = `PREFIX cy: <${DATA.meta.id_base.replace(/id\/$/, "ns#")}> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-SELECT ?p ?o ?oname ?grade ?speaker ?src ?srcname ?url ?quote ?date WHERE {
-  GRAPH ?c { <${iri}> ?p ?o } ?c cy:evidenceGrade ?grade ; cy:source ?src .
-  OPTIONAL { ?c cy:speaker ?speaker } OPTIONAL { ?c cy:quote ?quote } OPTIONAL { ?o rdfs:label|cy:nameMentioned ?oname }
-  OPTIONAL { ?src rdfs:label ?srcname } OPTIONAL { ?src cy:url ?url } OPTIONAL { ?c cy:retrieved ?date }
-} LIMIT 300`;
-    try { if (!CFG.sparql) throw new Error("no endpoint"); rows = await sparql(q); } catch (e) {
-      body.lastChild.textContent = "The claims could not be loaded (the live SPARQL endpoint is asleep or unreachable)."; return;
-    }
-  }
-  body.lastChild.remove();
-  const byFact = new Map();
-  for (const x of rows) {
-    const p = x.p.split(/[#/]/).pop();
-    const rawO = x.o || "";
-    const o = x.oname || (rawO.startsWith(DATA.meta.vocab_base) ? name(rawO.slice(DATA.meta.vocab_base.length))
-      : rawO.includes("/anon/") || rawO.startsWith("anon/") ? "not named (only suspected, or the name may be a person's)"
-      : DATA.attacks.dict && DATA.attacks.dict[rawO] && DATA.attacks.dict[rawO].name ? DATA.attacks.dict[rawO].name
-      : rawO.split("/").pop());
-    const key = p + "|" + o;
-    (byFact.get(key) || byFact.set(key, { p, o, claims: [] }).get(key)).claims.push(x);
-  }
-  for (const f of byFact.values()) {
-    const div = el("div", { class: "claim" }, el("strong", { text: `${f.p}: ${f.o}` }));
-    for (const c of f.claims) {
-      const g = c.grade.split("/").pop();
-      const src = c.url && /^https?:\/\//.test(c.url) ? el("a", { href: c.url, rel: "noopener nofollow", target: "_blank", text: c.srcname || c.url }) : el("span", { text: c.srcname || "source withheld" });
-      div.append(el("div", {}, el("span", { class: "grade " + g, text: g }), " ", c.speaker ? c.speaker.split("/").pop() + " · " : "", c.rule ? `rule:${c.rule} · ` : "", src, c.date ? ` (retrieved ${c.date.slice(0, 10)})` : ""));
-      if (c.quote) div.append(el("p", { class: "q", text: "“" + c.quote + "”" }));
-    }
-    body.append(div);
-  }
-  if (!byFact.size) body.append(el("p", { class: "note", text: "No claims found for this attack." }));
+  await renderAttackClaims(claimsHost, r, { dict: DATA.dict, meta: DATA.meta });
 }
 
 // ------------------------------------------------------------------ ask
 
 async function setupAsk() {
-  if (!CFG.ask) {  // GitHub Pages: sign-in and asking happen on the Space
+  if (!CFG.ask) {
     const box = $("ask").querySelector(".ask");
-    box.replaceChildren(CFG.askPage ? el("p", {}, "The graph agent runs on the project's Hugging Face Space: ", el("a", { href: CFG.askPage, text: "ask it there" }), ".")
-      : el("p", { class: "note", text: "The graph agent is not available in this preview." }));
+    const sp = SpaceWake.info();
+    const wakeBtn = sp ? SpaceWake.wakeButton({
+      label: "Wake Space and open Ask agent",
+      onReady: () => window.open(CFG.askPage || sp.askPage, "_blank", "noopener"),
+    }) : null;
+    box.replaceChildren(
+      el("div", { class: "head" }, el("div", {}, el("h3", { text: "Ask the graph agent" }),
+        el("p", { class: "sub", text: "The interactive graph agent runs on the project's Hugging Face Space so it can query QLever live and cite exact claims." }))),
+      CFG.askPage ? el("p", {}, "Wake the Space above (or below), then ", el("a", { href: CFG.askPage, target: "_blank", rel: "noopener", text: "ask the graph agent on the Space" }), ".")
+        : el("p", { class: "note", text: "The graph agent is not available in this preview." }),
+      wakeBtn ? el("p", {}, wakeBtn) : null);
     return;
   }
   $("login").href = CFG.login;
   try {
     const me = await (await fetch(CFG.me, { credentials: "include" })).json();
     if (me.user) $("ask-who").textContent = me.invited ? `Signed in as ${me.user}; ${me.left_today} questions left today.` : `Signed in as ${me.user}, who is not on the invite list: use your own Hugging Face token.`;
-  } catch { /* the page is served without the agent (GitHub Pages): asking still works with the Space's address */ }
+  } catch { /* served without agent */ }
   $("ask-go").addEventListener("click", async () => {
     const out = $("ask-out"), key = $("ask-key").value.trim(), question = $("ask-q").value.trim();
     if (!question) return;
@@ -721,7 +1113,7 @@ async function setupAsk() {
         el("p", { class: "note" }, "Evidence: ", d.grade ? el("span", { class: "grade " + d.grade, text: d.grade }) : "not stated", ` · ${d.steps} steps, ${d.seconds} s`),
         d.citations && d.citations.length ? el("details", {}, el("summary", { text: `${d.citations.length} citations` }), el("ul", {}, d.citations.map((c) => el("li", { text: c })))) : null,
         d.error ? el("p", { class: "note", text: d.error }) : null].filter(Boolean));
-    } catch (e) { out.textContent = "The agent is not reachable from this page."; }
+    } catch { out.textContent = "The agent is not reachable from this page."; }
   });
 }
 
@@ -729,6 +1121,9 @@ async function setupAsk() {
 
 async function main() {
   document.body.classList.add("loading");
+  setupTabs();
+  const initial = parseHash();
+  if (initial.tab) activateTab(initial.tab, { syncHash: false });
   try {
     const get = async (f) => { const r = await fetch(CFG.data + f); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r.json(); };
     const [attacks, campaigns, meta, ent] = await Promise.all([get("attacks.json"), get("campaigns.json"), get("meta.json"),
@@ -745,17 +1140,23 @@ async function main() {
   const m = DATA.meta;
   if (CFG.notice) $("meta").before(el("p", { class: "notice", text: CFG.notice }));
   $("meta").textContent = `${fmt.format(m.attacks)} attacks from ${m.first_date || "?"} to ${m.last_date || "?"}, ${fmt.format(m.named_victims)} with a named victim. Updated ${m.generated.slice(0, 10)}.`;
-  if (CFG.sparql) $("sparql-link").href = CFG.sparql; else $("sparql-link").remove();
+  if (CFG.sparql) {
+    $("sparql-link").href = CFG.sparql;
+    SpaceWake.initNav("sparql-link");
+  } else {
+    $("sparql-link").remove();
+  }
   setupFilters();
-  apply();
   setupAsk();
+  apply();
   $("detail-close").addEventListener("click", closeDetail);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("detail").hidden) closeDetail(); });
-  const linked = decodeURIComponent((location.hash.match(/^#attack=(.+)$/) || [])[1] || "");
-  const row = linked && DATA.rows.find((r) => r.id === linked);
-  if (row) detail(row);
+  if (initial.attack) {
+    const row = DATA.rows.find((r) => r.id === initial.attack);
+    if (row) detail(row);
+  }
   let w = innerWidth;
-  addEventListener("resize", debounce(() => { if (Math.abs(innerWidth - w) > 40) { w = innerWidth; renderAll(); } }, 200));
+  addEventListener("resize", debounce(() => { if (Math.abs(innerWidth - w) > 40) { w = innerWidth; DIRTY_TABS.add(ACTIVE_TAB); renderTab(ACTIVE_TAB); } }, 200));
   document.body.classList.remove("loading");
 }
 main();

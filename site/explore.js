@@ -399,7 +399,7 @@ function attackTable(box, sel) {
         el("span", { class: r.named ? null : "anon", text: victimText(r) }), claimedMark(r))),
       el("td", { text: r.groups.map(lab).join(", ") || "–" }), el("td", { text: r.types.map(lab).join(", ") || "–" }),
       el("td", {}, r.victim_grade ? el("span", { class: "grade " + r.victim_grade, text: r.victim_grade }) : "–"));
-    const go = () => { location.href = "index.html#attack=" + encodeURIComponent(r.id); };
+    const go = () => openAttackDetail(r);
     tr.addEventListener("click", go);
     tr.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
     return tr;
@@ -407,7 +407,7 @@ function attackTable(box, sel) {
   const more = sel.length > S.shown ? el("button", { type: "button", class: "toggle", text: `Show 50 more of ${fmt.format(sel.length - S.shown)}`, onclick: () => { S.shown += 50; update(); } }) : null;
   box.replaceChildren(el("div", { class: "tablewrap tall" }, el("table", { class: "data" },
     el("thead", {}, el("tr", {}, ["Date", "Victim", "Group", "Type", "Evidence for the victim"].map((h, i) => el("th", { class: i === 0 ? "n" : null, text: h })))), tbody)),
-    ...[more, el("p", { class: "note", text: "Newest first. Click an attack for its facts, sources and evidence on the dashboard." })].filter(Boolean));
+    ...[more, el("p", { class: "note", text: "Newest first. Click an attack to open its static claim provenance." })].filter(Boolean));
 }
 
 function downloadCsv(sel) {
@@ -430,9 +430,73 @@ function downloadCsv(sel) {
 // ------------------------------------------------------------------ one thing and its neighbourhood
 
 const NEIGHBOURS = ["group", "victim", "sector", "country", "type", "technique", "vuln", "year"];
-const KG_KIND = { group: "group", technique: "technique", vuln: "vuln", possible: "vuln", vendor: "vendor", category: "category" };
-// open anything: a kind of the table (with its attacks) or a reference-only kind of the knowledge graph
+const KG_KIND = { group: "group", technique: "technique", vuln: "vuln", possible: "vuln", vendor: "vendor", category: "category", ai_role: "ai_role" };
+
+// Find attacks in the current selection associated with a graph entity, ranked with named & strongest evidence first
+function attacksForEntity(kind, key) {
+  const rows = topSelection();
+  let matched = [];
+  if (kind === "group") matched = rows.filter((r) => r.groups.includes(key));
+  else if (kind === "vuln") matched = rows.filter((r) => r.vulns.includes(key) || r.vulns_inferred.includes(key));
+  else if (kind === "ai_role") matched = rows.filter((r) => (r.ai_roles || []).includes(key));
+  else if (kind === "technique") matched = rows.filter((r) => r.techniques.includes(key));
+  else if (kind === "sector") matched = rows.filter((r) => r.sector === key);
+  else if (kind === "country") matched = rows.filter((r) => r.country === key);
+  else if (kind === "campaign") matched = rows.filter((r) => (r.campaigns || []).includes(key));
+  else if (kind === "category") matched = rows.filter((r) => [...r.vulns, ...r.vulns_inferred].some((v) => (D.ent.vulns[v] || {}).category === key));
+  else if (kind === "vendor") matched = rows.filter((r) => [...r.vulns, ...r.vulns_inferred].some((v) => (D.ent.vulns[v] || {}).vendor === key));
+  else if (kind === "mcampaign") {
+    const c = (D.ent.campaigns || {})[key] || {}, cves = new Set(Object.keys(c.cves || {})), grps = new Set(c.groups || []);
+    matched = rows.filter((r) => (r.vulns.some((v) => cves.has(v)) || r.vulns_inferred.some((v) => cves.has(v))) && (!grps.size || r.groups.some((g) => grps.has(g))));
+    if (!matched.length && grps.size) matched = rows.filter((r) => r.groups.some((g) => grps.has(g)));
+  }
+  const rank = (r) => (r.named ? 0 : 10) + (r.victim_grade ? GRADES.indexOf(r.victim_grade) : 9);
+  return matched.sort((a, b) => rank(a) - rank(b) || (b.date || "").localeCompare(a.date || ""));
+}
+
+function notableAttacksBlock(rows, { limit = 6, title = "Notable attacks" } = {}) {
+  if (!rows.length) return null;
+  const shown = rows.slice(0, limit);
+  return el("div", { class: "notable-attacks" },
+    el("h4", { text: `${title}: ${fmt.format(rows.length)}` }),
+    el("p", { class: "note", text: "Click an attack to inspect its static claim provenance." }),
+    el("ul", { class: "attack-mini-list" }, shown.map((r) => el("li", {},
+      el("button", { type: "button", class: "attack-mini", onclick: () => openAttackDetail(r) },
+        el("span", { class: "attack-mini-top" },
+          el("span", { class: "attack-mini-name" + (r.named ? "" : " anon"), text: victimText(r) }),
+          claimedMark(r),
+          r.victim_grade ? el("span", { class: "grade " + r.victim_grade, text: r.victim_grade }) : null),
+        el("span", { class: "attack-mini-meta", text: [r.date, r.groups.map(lab).slice(0, 2).join(", "), (r.ai_roles || []).map(lab).join(", ")].filter(Boolean).join(" · ") }))))));
+}
+
+async function openAttackDetail(r, back = false) {
+  if (!back) history_.push(["attack", r.id]);
+  const copy = el("button", { type: "button", class: "toggle", text: "Copy dashboard link" });
+  const dashHref = "index.html#attack=" + encodeURIComponent(r.id);
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(new URL(dashHref, location.href).href); copy.textContent = "Link copied"; } catch { copy.textContent = dashHref; }
+  });
+  const caveat = r.victim_grade === "claimed" || r.victim_grade === "speculative"
+    ? el("p", { class: "caveat", text: r.victim_grade === "claimed" ? "Not confirmed: the attackers claim this, usually on their leak site. Such claims are sometimes false, recycled or exaggerated." : "Not confirmed: the sources only suspect it." }) : null;
+  const claimsHost = el("div", { class: "claims-host" });
+  showDetail([
+    el("p", { class: "sub", text: "Attack · static claim provenance" }),
+    el("h3", { class: "victim" }, r.logo ? el("img", { src: logoUrl(r.logo), alt: "", class: "logo-big" }) : null, el("span", { text: victimText(r) }), claimedMark(r)),
+    el("p", { class: "sub", text: [r.date, r.types.map(lab).join(", "), r.groups.map(lab).join(", ")].filter(Boolean).join(" · ") }),
+    caveat,
+    el("p", { class: "actions" }, copy, el("a", { class: "toggle", href: dashHref, text: "Open on the dashboard" }), backButton()),
+    claimsHost,
+  ]);
+  await renderAttackClaims(claimsHost, r, { dict: D.dict, meta: D.meta });
+}
+
+// open anything: an attack, a kind of the table (with its attacks), or a reference-only kind of the knowledge graph
 function openThing(kind, key, back = false) {
+  if (kind === "attack") {
+    const r = D.rows.find((x) => x.id === key);
+    if (r) openAttackDetail(r, back);
+    return;
+  }
   if (DIMS[kind] && kind !== "attack") entity(kind, key, back); else if (KG.KINDS[kind]) kgEntity(kind, key, back);
 }
 function backButton() {
@@ -464,6 +528,8 @@ function entity(dim, key, back = false) {
     el("p", { class: "sub", text: !sel.length && KG_KIND[dim] ? "No attack in the current selection is linked to it; below is what the reference sources say."
       : `${fmt.format(sel.length)} attacks in the selection${dim === "victim" ? "" : `, ${fmt.format(named)} with a named victim`}${dates.length ? `, ${dates[0]} to ${dates[dates.length - 1]}` : ""}` })];
   parts.push(...reference(KG_KIND[dim] || dim, key));
+  const notable = notableAttacksBlock(sel, { limit: 6, title: "Notable attacks in selection" });
+  if (notable) parts.push(notable);
   const svg = egoGraph(dim, key, sel);
   if (svg) parts.push(el("h4", { text: "Linked through the attacks" }), svg, el("p", { class: "note", text: "The most frequent neighbours of each kind, by attacks in common in the selection. Click one to move to it." }));
   const actions = el("p", { class: "actions" },
@@ -569,8 +635,12 @@ function kgPicker(placeholder, onPick) {
 }
 
 function drawGraph() {
-  GVIEW = new GraphView($("gv"), { onSelect: (kind, key, n) => graphPanel(kind, key, n), height: 620 });
-  const start = kgPicker("Start from: a group, CVE, sector, technique, product…", (x) => { PATH.from = x; GVIEW.focus(x.kind, x.key); });
+  GVIEW = new GraphView($("gv"), {
+    onSelect: (kind, key, n) => graphPanel(kind, key, n),
+    onSelectEdge: (link, nodeA, nodeB) => edgePanel(link, nodeA, nodeB),
+    height: 620,
+  });
+  const start = kgPicker("Start from: a group, CVE, sector, technique, AI role, product…", (x) => { PATH.from = x; GVIEW.focus(x.kind, x.key); });
   const to = kgPicker("…and connect it to (optional)", (x) => { PATH.to = x; connect(); });
   const btn = (text, title, f) => el("button", { type: "button", class: "toggle", text, title, "aria-label": title, onclick: f });
   $("gv-tools").replaceChildren(start.box, to.box,
@@ -582,12 +652,12 @@ function drawGraph() {
   PATH.inputs = { start: start.input, to: to.input };
   const fam = (f, glyphs) => el("span", { class: `lg fam-${f}` }, ...glyphs.split(" ").map((g) => el("span", { class: "glyph", text: g })), KG.FAMILIES[f]);
   $("gv-legend").replaceChildren(
-    fam("threat", "G C"), fam("exposure", "CVE Pr"), fam("behaviour", "T Sw"), fam("defence", "M"), fam("context", "Se US"),
+    fam("threat", "G C"), fam("exposure", "CVE Pr"), fam("behaviour", "T Sw AI"), fam("defence", "M"), fam("context", "Se US"),
     el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8 }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "stated or attributed"),
     el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8, class: "lg-claimed" }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "claimed"),
     el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8, class: "lg-speculative" }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "only suspected"),
     el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8, class: "lg-inferred" }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "inferred by a rule"),
-    el("span", { class: "note", text: "Click to select · double-click to open its links · drag to move and pin · ctrl + wheel to zoom" }));
+    el("span", { class: "note", text: "Click a node or any link for provenance · double-click a node to open its links · drag to move and pin · ctrl + wheel to zoom" }));
   const sectors = KG.all("sector"), first = sectors.find(([k]) => k === "sector/healthcare") || sectors[0];
   if (first) { PATH.from = { kind: "sector", key: first[0] }; start.input.value = KG.name("sector", first[0]); GVIEW.focus("sector", first[0]); }
 }
@@ -627,13 +697,82 @@ function connect() {
   drawList();
 }
 
+// Supporting provenance for a clicked edge in the knowledge graph: loads static entity claims
+// (views/claims/entities.json) and/or matching attacks (views/claims/<hh>.json), with graceful fallback.
+async function edgePanel(link, nodeA, nodeB) {
+  drawList();
+  const panel = $("gv-panel");
+  if (!link || !nodeA || !nodeB) return;
+
+  const pill = (nd) => el("button", {
+    type: "button",
+    class: `tag fam-${KG.FAMILY[nd.kind]}`,
+    onclick: () => GVIEW.select(nd.id),
+  }, el("span", { class: "glyph", text: KG.glyph(nd.kind, nd.key) }), nd.label);
+
+  const grade = link.grade || "stated";
+  const provHost = el("div", { class: "edge-prov-host" }, el("p", { class: "note", text: "Loading supporting claims…" }));
+
+  panel.replaceChildren(
+    el("p", { class: "sub", text: "Link provenance" }),
+    el("div", { class: "edge-header" }, pill(nodeA), el("span", { class: "edge-rel-pill", text: link.rel || "linked to" }), pill(nodeB)),
+    el("p", { class: "edge-grade-row" },
+      el("span", { class: "note", text: "Evidence grade: " }),
+      el("span", { class: "grade " + (link.grade || "attributed"), text: grade })),
+    provHost);
+
+  const staticClaims = await loadStaticEntityClaims(nodeA.key, nodeB.key, link.rel);
+  const parts = [];
+
+  if (staticClaims && staticClaims.length) {
+    parts.push(el("h4", { text: `Supporting claims (${fmt.format(staticClaims.length)})` }),
+      ...staticClaims.slice(0, 20).map((c) => el("div", { class: "claim" }, renderClaimEntry(c))));
+  }
+
+  // Check if the edge is backed by attacks in the current selection (e.g. group ↔ sector/country/ai_role/vuln)
+  const both = (k1, k2) => (nodeA.kind === k1 && nodeB.kind === k2) ? [nodeA.key, nodeB.key]
+    : (nodeA.kind === k2 && nodeB.kind === k1) ? [nodeB.key, nodeA.key] : null;
+  let backed = [];
+  const gs = both("group", "sector"), gc = both("group", "country"), ga = both("group", "ai_role"), sa = both("sector", "ai_role"), gv = both("group", "vuln");
+  if (gs) backed = attacksForEntity("group", gs[0]).filter((r) => r.sector === gs[1]);
+  else if (gc) backed = attacksForEntity("group", gc[0]).filter((r) => r.country === gc[1]);
+  else if (ga) backed = attacksForEntity("group", ga[0]).filter((r) => (r.ai_roles || []).includes(ga[1]));
+  else if (sa) backed = attacksForEntity("sector", sa[0]).filter((r) => (r.ai_roles || []).includes(sa[1]));
+  else if (gv) backed = attacksForEntity("group", gv[0]).filter((r) => r.vulns.includes(gv[1]) || r.vulns_inferred.includes(gv[1]));
+
+  if (backed.length) {
+    parts.push(notableAttacksBlock(backed, { limit: 6, title: "Attacks supporting this link" }));
+  }
+
+  // Graceful fallback when no static claim record matched (inferred rule, reference catalogue link, or shards not yet exported)
+  if (!parts.length) {
+    const inferredRule = (nodeA.kind === "category" || nodeB.kind === "category") ? "product-category" : null;
+    const fallbackSource = (nodeA.kind === "mitigation" || nodeB.kind === "mitigation" || nodeA.kind === "technique" || nodeB.kind === "technique" || nodeA.kind === "software" || nodeB.kind === "software" || nodeA.kind === "mcampaign" || nodeB.kind === "mcampaign")
+      ? "MITRE ATT&CK / ransomware.live reference data"
+      : (nodeA.kind === "vuln" || nodeB.kind === "vuln")
+        ? "CISA KEV / CVE List / MITRE ATT&CK reference data"
+        : "Prepared knowledge-graph views";
+    const metaLines = [
+      inferredRule ? ["Rule", inferredRule] : null,
+      ["Source", fallbackSource],
+      ["Relationship", link.rel || "linked"],
+      staticClaims === null ? ["Static claims", "claims/entities.json is not present on this dataset build; showing link metadata."] : null,
+    ].filter(Boolean);
+    parts.push(
+      el("h4", { text: "Provenance summary" }),
+      el("dl", { class: "facts" }, metaLines.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })])));
+  }
+
+  provHost.replaceChildren(...parts);
+}
+
 function graphPanel(kind, key, n) {
   drawList();
   const panel = $("gv-panel");
   if (!kind) {
     if (GVIEW.mode === "paths") return;
     return panel.replaceChildren(el("p", { class: "sub", text: "Nothing selected" }),
-      el("p", { text: "Click a node to see what the sources say about it. Double-click it, or use “Show its links”, to open its neighbours." }),
+      el("p", { text: "Click a node to inspect it, or click any edge to read its supporting claims. Double-click a node, or use “Show its links”, to open its neighbours." }),
       el("h4", { text: "Or start from" }), el("div", { class: "kg-kinds" }, Object.entries(KG.KINDS).map(([k, d]) => {
         const top = KG.all(k)[0];
         return top ? el("button", { type: "button", class: `tag fam-${KG.FAMILY[k]}`, onclick: () => GVIEW.focus(k, top[0]) },
@@ -642,6 +781,7 @@ function graphPanel(kind, key, n) {
   }
   const id = gvId(kind, key), pairs = KG.facts(kind, key).filter(([, v]) => v != null && v !== "");
   const blocks = KG.links(kind, key);
+  const notable = notableAttacksBlock(attacksForEntity(kind, key), { limit: 6, title: "Notable attacks" });
   const act = (text, f, cls = "toggle") => el("button", { type: "button", class: cls, text, onclick: f });
   panel.replaceChildren(...[
     el("p", { class: `sub fam-${KG.FAMILY[kind]}` }, el("span", { class: "glyph", text: KG.glyph(kind, key) }), KG.KINDS[kind].label),
@@ -653,6 +793,7 @@ function graphPanel(kind, key, n) {
       PATH.from && gvId(PATH.from.kind, PATH.from.key) !== id ? act(`Connect to ${gvShort(KG.name(PATH.from.kind, PATH.from.key), 18)}`, () => { PATH.to = { kind, key }; PATH.inputs.to.value = KG.name(kind, key); connect(); }) : null,
       act("Hide", () => GVIEW.hide(id)),
       DIMS[kind] ? act("Its attacks in a table", () => { narrow(kind, key); document.querySelector("#builder").scrollIntoView({ behavior: "smooth" }); }) : null),
+    notable,
     blocks.length ? el("p", { class: "note", text: "Its links. Pick one to add it to the picture." }) : null,
     linkLists(blocks, (b, k, g) => GVIEW.reveal(id, b.kind, k, KG.verb(b.title), g), 24)].filter(Boolean));
 }
@@ -729,9 +870,23 @@ function drawQuery() {
   const text = sparqlText();
   const copy = el("button", { type: "button", class: "toggle", text: "Copy the query" });
   copy.addEventListener("click", async () => { try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; } catch { /* select it by hand */ } });
+  const runUrl = CFG.sparql ? `${CFG.sparql}?${new URLSearchParams({ query: text })}` : null;
+  const sp = SpaceWake.info();
+  let runEl = null, statusEl = null;
+  if (runUrl) {
+    runEl = el("a", { class: "toggle", href: runUrl, target: "_blank", rel: "noopener", text: "Run it on the endpoint" });
+    if (sp) {
+      statusEl = SpaceWake.statusPill({ compact: true, onReady: () => window.open(runUrl, "_blank", "noopener") });
+      runEl.addEventListener("click", (e) => {
+        if (statusEl.classList.contains("is-running")) return;
+        e.preventDefault();
+        SpaceWake.wake({ onReady: () => window.open(runUrl, "_blank", "noopener") });
+      });
+    }
+  }
   $("query").querySelector("div").replaceChildren(
     el("p", { class: "note", text: "The first two columns of this view as a SPARQL query over the public graph, where each link is also a claim with its source and grade. The page itself counts in your browser from the prepared views. Counts can differ slightly: where the graph holds two values for one attack (two dates, two countries), the query counts both, the page the first." }),
-    el("pre", { text }), el("p", {}, copy, " ", CFG.sparql ? el("a", { class: "toggle", href: `${CFG.sparql}?${new URLSearchParams({ query: text })}`, target: "_blank", rel: "noopener", text: "Run it on the endpoint" }) : null));
+    el("pre", { text }), el("p", { class: "query-actions" }, copy, runEl, statusEl));
 }
 
 // ------------------------------------------------------------------ what each link is made of
@@ -800,14 +955,35 @@ async function main() {
   const m = D.meta;
   if (CFG.notice) $("meta").before(el("p", { class: "notice", text: CFG.notice }));
   $("meta").textContent = `${fmt.format(m.attacks)} attacks from ${m.first_date || "?"} to ${m.last_date || "?"}. Updated ${m.generated.slice(0, 10)}.`;
-  if (CFG.sparql) $("sparql-link").href = CFG.sparql; else $("sparql-link").remove();
+  if (CFG.sparql) {
+    $("sparql-link").href = CFG.sparql;
+    SpaceWake.initNav("sparql-link");
+  } else {
+    $("sparql-link").remove();
+  }
   setupFilters();
   D.ent = KG.build(D.ent, topSelection()).ent;
   drawGraph();
   drawClaims();
   update();
   const fromHash = () => {
-    const h = new URLSearchParams(location.hash.slice(1)).get("e");
+    const params = new URLSearchParams(location.hash.slice(1));
+    const pathParam = params.get("path");
+    if (pathParam && pathParam.includes("~")) {
+      const [rawA, rawB] = pathParam.split("~");
+      const ia = rawA.indexOf(":"), ib = rawB.indexOf(":");
+      const a = { kind: rawA.slice(0, ia), key: rawA.slice(ia + 1) };
+      const b = { kind: rawB.slice(0, ib), key: rawB.slice(ib + 1) };
+      if (KG.KINDS[a.kind] && a.key && KG.KINDS[b.kind] && b.key) {
+        PATH.from = a; PATH.to = b;
+        PATH.inputs.start.value = KG.name(a.kind, a.key);
+        PATH.inputs.to.value = KG.name(b.kind, b.key);
+        connect();
+        document.querySelector(".kg-section").scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+    }
+    const h = params.get("e");
     if (!h) return;
     const i = h.indexOf(":"), kind = h.slice(0, i), key = h.slice(i + 1);
     if (KG.KINDS[kind] && key) { PATH.from = { kind, key }; PATH.inputs.start.value = KG.name(kind, key); showInGraph(kind, key); }

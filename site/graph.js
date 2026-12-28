@@ -13,7 +13,9 @@ const KG = {
     const add = (m, k, v, grade) => { const x = m.get(k) || m.set(k, new Map()).get(k); x.set(v, grade || x.get(v) || null); };
     const idx = { vulnBy: new Map(), techBy: new Map(), softBy: new Map(), mitTechs: new Map(), weakVulns: new Map(), catVulns: new Map(),
       vendorVulns: new Map(), groupCampaigns: new Map(), stated: new Map(), possible: new Map(), groupAttacks: new Map(),
-      sectorGroups: new Map(), countryGroups: new Map(), groupSectors: new Map(), groupCountries: new Map(), degree: new Map() };
+      sectorGroups: new Map(), countryGroups: new Map(), groupSectors: new Map(), groupCountries: new Map(),
+      aiRoleAttacks: new Map(), aiRoleGroups: new Map(), groupAiRoles: new Map(), aiRoleSectors: new Map(), sectorAiRoles: new Map(),
+      degree: new Map() };
     const bump = (m, a, b) => { const x = m.get(a) || m.set(a, new Map()).get(a); x.set(b, (x.get(b) || 0) + 1); };
     for (const [g, x] of Object.entries(e.groups)) {
       for (const [v, grade] of Object.entries(x.cves || {})) add(idx.vulnBy, v, g, grade);
@@ -38,6 +40,11 @@ const KG = {
         if (r.sector) { bump(idx.sectorGroups, r.sector, g); bump(idx.groupSectors, g, r.sector); }
         if (r.country) { bump(idx.countryGroups, r.country, g); bump(idx.groupCountries, g, r.country); }
       }
+      for (const ar of r.ai_roles || []) {
+        (idx.aiRoleAttacks.get(ar) || idx.aiRoleAttacks.set(ar, []).get(ar)).push(r);
+        for (const g of r.groups || []) { bump(idx.aiRoleGroups, ar, g); bump(idx.groupAiRoles, g, ar); }
+        if (r.sector) { bump(idx.aiRoleSectors, ar, r.sector); bump(idx.sectorAiRoles, r.sector, ar); }
+      }
     }
     Object.assign(KG, { ent: e, rows, idx });
     return KG;
@@ -56,6 +63,7 @@ const KG = {
       case "category": return e.categories[k] || k.split("/").pop();
       case "sector": return (d[k] || {}).name || k.split("/").pop();
       case "country": return country(k);
+      case "ai_role": return (d[k] || {}).name || k.split("/").pop();
       default: return k;
     }
   },
@@ -72,17 +80,18 @@ const KG = {
     vendor: { label: "Vendor", plural: "vendors" },
     sector: { label: "Victim sector", plural: "victim sectors" },
     country: { label: "Victim country", plural: "victim countries" },
+    ai_role: { label: "AI role", plural: "AI roles" },
   },
 
   // one visual vocabulary for every graph picture: a colour family and a glyph per kind (ADR 0037).
   // Three hues only (they stay apart for colour-blind readers in any pairing); the glyph and the label carry the kind.
   FAMILY: { group: "threat", mcampaign: "threat", vuln: "exposure", weakness: "exposure", category: "exposure", vendor: "exposure",
-    mitigation: "defence", technique: "behaviour", software: "behaviour", sector: "context", country: "context" },
+    mitigation: "defence", technique: "behaviour", software: "behaviour", ai_role: "behaviour", sector: "context", country: "context" },
   FAMILIES: { threat: "Attackers", exposure: "Weak points", defence: "Defences", behaviour: "How they operate", context: "Victims" },
   glyph(kind, k) {
     if (kind === "country") return k;
     if (kind === "technique") return "T";
-    return { group: "G", mcampaign: "C", vuln: "CVE", weakness: "CWE", category: "Pr", vendor: "Ve", software: "Sw", mitigation: "M", sector: "Se" }[kind] || "?";
+    return { group: "G", mcampaign: "C", vuln: "CVE", weakness: "CWE", category: "Pr", vendor: "Ve", software: "Sw", mitigation: "M", sector: "Se", ai_role: "AI" }[kind] || "?";
   },
 
   // every entity of a kind, most connected first
@@ -100,6 +109,7 @@ const KG = {
       vendor: () => [...i.vendorVulns.keys()].map((k) => [k, n(i.vendorVulns, k)]),
       sector: () => [...i.sectorGroups.keys()].map((k) => [k, [...i.sectorGroups.get(k).values()].reduce((a, b) => a + b, 0)]),
       country: () => [...i.countryGroups.keys()].map((k) => [k, [...i.countryGroups.get(k).values()].reduce((a, b) => a + b, 0)]),
+      ai_role: () => [...i.aiRoleAttacks.keys()].map((k) => [k, (i.aiRoleAttacks.get(k) || []).length]),
     }[kind];
     return list ? list().sort((a, b) => b[1] - a[1] || KG.name(kind, a[0]).localeCompare(KG.name(kind, b[0]))) : [];
   },
@@ -115,6 +125,7 @@ const KG = {
       mitigation: (k) => [KG.name("mitigation", k)], mcampaign: (k) => [KG.name("mcampaign", k), (e.campaigns[k] || {}).id],
       weakness: (k) => [KG.name("weakness", k)], category: (k) => [KG.name("category", k)], vendor: (k) => [k],
       sector: (k) => [KG.name("sector", k)], country: (k) => [KG.name("country", k), k],
+      ai_role: (k) => [KG.name("ai_role", k), k],
     };
     for (const kind of Object.keys(KG.KINDS)) {
       for (const [k, w] of KG.all(kind)) {
@@ -147,6 +158,15 @@ const KG = {
     if (kind === "technique" && e.techniques[k]) return [["Tactics", (e.techniques[k].tactics || []).join(", ")]];
     if (kind === "software" && e.software[k]) { const s = e.software[k]; return [["Kind", s.kind], ["Used for", (s.categories || []).join(", ")], ["ATT&CK ID", s.id]]; }
     if (kind === "mcampaign" && e.campaigns[k]) { const c = e.campaigns[k]; return [["ATT&CK ID", c.id], ["Seen", [c.first, c.last].filter(Boolean).join(" to ")]]; }
+    if (kind === "ai_role") {
+      const desc = {
+        "ai-role/weapon": "Attackers used AI, an LLM or agents to carry out the attack.",
+        "ai-role/unsanctioned-agent": "AI agents acted beyond operator intent, such as escaping a sandbox.",
+        "ai-role/target": "An AI model, API key or ML platform was the target of the attack.",
+        "ai-role/surface": "An AI agent or LLM wired to tools or data was exploited as the entry point or pivot.",
+      };
+      return [["Meaning (ADR 0044)", desc[k] || null], ["Attacks in the current selection", fmt.format((i.aiRoleAttacks.get(k) || []).length)]];
+    }
     return [];
   },
 
@@ -164,9 +184,14 @@ const KG = {
       push("mcampaign", "Campaigns attributed to it (ATT&CK)", fromMap(i.groupCampaigns.get(k)));
       push("sector", "Sectors it attacked", [...(i.groupSectors.get(k) || new Map())].map(([s, c]) => [s, null, c]));
       push("country", "Countries it attacked", [...(i.groupCountries.get(k) || new Map())].map(([c, n]) => [c, null, n]));
+      push("ai_role", "AI roles involved", [...(i.groupAiRoles.get(k) || new Map())].map(([a, n]) => [a, null, n]));
     } else if (kind === "sector" || kind === "country") {
       const m = (kind === "sector" ? i.sectorGroups : i.countryGroups).get(k) || new Map();
       push("group", "Groups that attacked it", [...m].map(([g, c]) => [g, null, c]));
+      if (kind === "sector") push("ai_role", "AI roles involved", [...(i.sectorAiRoles.get(k) || new Map())].map(([a, c]) => [a, null, c]));
+    } else if (kind === "ai_role") {
+      push("group", "Groups linked to it", [...(i.aiRoleGroups.get(k) || new Map())].map(([g, c]) => [g, null, c]));
+      push("sector", "Sectors affected", [...(i.aiRoleSectors.get(k) || new Map())].map(([s, c]) => [s, null, c]));
     } else if (kind === "vuln") {
       const v = e.vulns[k] || {}, by = i.vulnBy.get(k) || new Map();
       push("group", "Groups that exploit it", [...by].filter(([x]) => x.startsWith("group/")).map(([x, g]) => [x, g, attacksOf(x) + 1]));
@@ -199,7 +224,8 @@ const KG = {
     "Groups that attacked it": "← attacked", "Groups that exploit it": "← exploits", "Campaigns that exploited it": "← exploited",
     "Product category": "category", "Vendor": "vendor", "Weakness": "weakness", "Groups that use it": "← uses",
     "Mitigations that cover it": "← mitigates", "Techniques it covers": "mitigates", "Attributed to": "attributed to",
-    "CVEs it exploited": "exploited", "Vulnerabilities": "← in" },
+    "CVEs it exploited": "exploited", "Vulnerabilities": "← in",
+    "AI roles involved": "AI role", "Groups linked to it": "← AI role", "Sectors affected": "affected" },
   verb(title) { return KG.VERB[title] || title.toLowerCase(); },
 
   // every neighbour of an entity, flat: [{kind, key, rel, grade, weight}]
@@ -300,7 +326,8 @@ function gradeMark(g) { return g ? el("span", { class: "grade " + g, text: g }) 
 // a path through the graph, shown under a question: ["Attack", "attacked by", "Group", "exploits", "CVE"]
 // the class in a path step → [family, glyph], as in the graph's legend; dates and events carry no family
 const PATH_TYPE = { Group: ["threat", "G"], Campaign: ["threat", "C"], CVE: ["exposure", "CVE"], Product: ["exposure", "Pr"], "Product category": ["exposure", "Pr"],
-  Technique: ["behaviour", "T"], Mitigation: ["defence", "M"], Organisation: ["context", "Or"], Attack: ["event", "A"], "Regulator notice": ["event", "N"] };
+  Technique: ["behaviour", "T"], Mitigation: ["defence", "M"], Organisation: ["context", "Or"], Sector: ["context", "Se"], "AI role": ["behaviour", "AI"],
+  Attack: ["event", "A"], "Regulator notice": ["event", "N"] };
 function pathLine(steps) {
   return el("p", { class: "path", "aria-label": "Path through the graph" }, el("span", { class: "path-k", text: "Graph path" }),
     ...steps.map((s, i) => {

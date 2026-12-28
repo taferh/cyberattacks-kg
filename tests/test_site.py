@@ -92,3 +92,85 @@ def test_explorer_popover_and_graph_filter_sync():
     assert '.closest(".mm-node")' in js and '.closest(".node")' not in js
     assert "syncGraph();" in js
     assert 'dims: ["ai_role", "ai"]' in js
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+@pytest.mark.parametrize("script", sorted(SITE.glob("*.js")), ids=lambda p: p.name)
+def test_every_js_file_parses(script):
+    """Every JavaScript file under site/ parses cleanly with Node.js."""
+    r = subprocess.run(["node", "--check", str(script)], capture_output=True, text=True)
+    assert r.returncode == 0, f"{script.name}: {r.stderr[:500]}"
+
+
+def test_no_unsafe_innerhtml_in_site_scripts():
+    """All data strings are inserted via textContent / DOM nodes, never innerHTML."""
+    for script in sorted(SITE.glob("*.js")):
+        js = script.read_text(encoding="utf-8")
+        assert ".innerHTML" not in js, f"{script.name} uses innerHTML"
+
+
+def test_dashboard_aria_tabs_and_panels():
+    """The dashboard organises its views into accessible ARIA tabs with matching panels."""
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    assert 'role="tablist"' in html
+    tabs = re.findall(r'role="tab"[^>]*id="(tab-[\w-]+)"[^>]*aria-controls="(panel-[\w-]+)"', html)
+    panels = set(re.findall(r'role="tabpanel"[^>]*id="(panel-[\w-]+)"', html))
+    expected = {"panel-graph", "panel-threats", "panel-ai", "panel-attacks", "panel-ask"}
+    assert len(tabs) == 5, tabs
+    assert {ctrl for _, ctrl in tabs} == panels == expected
+    assert 'id="c-highlights"' in html
+
+
+def test_common_has_shared_claim_loaders_and_space_wakeup():
+    """Static claim shard helpers and Hugging Face Space wake-up controls live in common.js."""
+    common = (SITE / "common.js").read_text(encoding="utf-8")
+    app = (SITE / "app.js").read_text(encoding="utf-8")
+    explore = (SITE / "explore.js").read_text(encoding="utf-8")
+    for symbol in ("function claimShard(", "async function loadStaticAttackClaims(", "async function loadStaticEntityClaims(", "const SpaceWake =", "huggingface.co/api/spaces/"):
+        assert symbol in common, f"missing {symbol} in common.js"
+    assert "function claimShard(" not in app, "claimShard should not be duplicated in app.js"
+    assert "renderAttackClaims(" in app and "renderAttackClaims(" in explore
+    assert "loadStaticEntityClaims(" in explore
+    assert "SpaceWake." in app and "SpaceWake." in explore
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_js_claim_shard_matches_python():
+    """The FNV-1a 32-bit claimShard helper in common.js matches cyberkg.views.claim_shard."""
+    from cyberkg.views import CLAIM_SHARDS, claim_shard
+
+    common = (SITE / "common.js").read_text(encoding="utf-8")
+    fn = re.search(r"function claimShard\([^)]*\)\s*\{[^}]+\}", common).group(0)
+    samples = ["attack/a-1", "attack/2026-07-huggingface-swarm", "attack/lockbit-hospital-de", "attack/0000"]
+    node_code = fn + "\n" + "\n".join(f"console.log(claimShard({s!r}, {CLAIM_SHARDS}));" for s in samples)
+    r = subprocess.run(["node", "-e", node_code], capture_output=True, text=True, check=True)
+    got = r.stdout.strip().splitlines()
+    assert got == [claim_shard(s) for s in samples]
+
+
+def test_graphview_clickable_edge_provenance():
+    """Edges in graphview.js are clickable and wired to edge provenance in explore.js."""
+    gv = (SITE / "graphview.js").read_text(encoding="utf-8")
+    explore = (SITE / "explore.js").read_text(encoding="utf-8")
+    for marker in ("onSelectEdge", "selectEdge(", "_edgeEvents(", "gv-edge-hit"):
+        assert marker in gv, f"missing {marker} in graphview.js"
+    assert "onSelectEdge:" in explore and "async function edgePanel(" in explore
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_space_wakeup_derives_hf_api_url():
+    """SpaceWake.info() derives the Hugging Face Spaces runtime API URL from CFG.sparql / CFG.askPage."""
+    common = (SITE / "common.js").read_text(encoding="utf-8")
+    harness = (
+        "globalThis.window = { CYBERKG: { sparql: 'https://htafer-cyberattack-graph.hf.space/sparql', askPage: 'https://htafer-cyberattack-graph.hf.space/#ask' } };\n"
+        "globalThis.document = { getElementById: () => null };\n"
+        "globalThis.location = { origin: 'https://taferh.github.io' };\n"
+        + common
+        + "\nconsole.log(JSON.stringify(SpaceWake.info()));\n"
+    )
+    r = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=True)
+    import json
+    info = json.loads(r.stdout.strip())
+    assert info["api"] == "https://huggingface.co/api/spaces/htafer/cyberattack-graph"
+    assert info["origin"] == "https://htafer-cyberattack-graph.hf.space"
+    assert info["repo"] == "htafer/cyberattack-graph"
