@@ -135,6 +135,8 @@ class Run:
                 self.config[cfg_key] = int(os.environ[env_key])
         if os.environ.get("CYBERKG_SKIP_NEWS", "").lower() in ("1", "true", "yes"):
             self.config["skip_news"] = True
+        if os.environ.get("CYBERKG_REUSE_NEWS", "").lower() in ("0", "false", "no"):
+            self.config["reuse_news"] = False
         if llm is None and self.config.get("replay_answers"):
             llm = Replay(self.config["replay_answers"])
         self.llm = llm or extract.LLM()

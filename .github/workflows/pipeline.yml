@@ -34,6 +34,11 @@ on:
         required: false
         default: false
         type: boolean
+      force_extract:
+        description: "Re-extract news even if rdf/news-<tag>.nt already exists (e.g. after a prompt upgrade)"
+        required: false
+        default: false
+        type: boolean
       restart_space:
         description: "Restart the Hugging Face Space after pushing the public dataset"
         required: false
@@ -105,6 +110,7 @@ jobs:
           INPUT_RUN_FROM: ${{ inputs.run_from }}
           INPUT_RUN_TO: ${{ inputs.run_to }}
           INPUT_SKIP_NEWS: ${{ inputs.skip_news }}
+          INPUT_FORCE_EXTRACT: ${{ inputs.force_extract }}
           INPUT_RESTART_SPACE: ${{ inputs.restart_space }}
         run: |
           set -euo pipefail
@@ -115,6 +121,9 @@ jobs:
 
           if [[ "${INPUT_SKIP_NEWS}" == "true" ]]; then
             export CYBERKG_SKIP_NEWS=1
+          fi
+          if [[ "${INPUT_FORCE_EXTRACT}" == "true" ]]; then
+            export CYBERKG_REUSE_NEWS=0
           fi
 
           if [[ -n "${GEMINI_API_KEY:-}" && -z "${CYBERKG_LLM_BASE_URL:-}" ]]; then

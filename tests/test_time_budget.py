@@ -151,3 +151,19 @@ def test_empty_news_file_without_pending_is_not_reused(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "merge", lambda: {})
     run.run(serve=False)
     assert discovered == [True] and "reuse" not in run.report["steps"]
+
+
+def test_force_extract_env_disables_reuse_news(tmp_path, monkeypatch):
+    monkeypatch.setenv("CYBERKG_REUSE_NEWS", "0")
+    run = pipeline.Run(tmp_path, datetime(2026, 12, 27), datetime(2026, 12, 28), llm=object(), log=lambda m: None)
+    (tmp_path / f"rdf/news-{run.tag}.nt").write_text("<c> <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( <s> <p> <o> )>> .\n")
+    discovered = []
+    monkeypatch.setattr(run, "structured", lambda *a: None)
+    monkeypatch.setattr(run, "discover", lambda: discovered.append(True) or [])
+    monkeypatch.setattr(run, "stories", lambda c: c)
+    monkeypatch.setattr(run, "triage", lambda c: c)
+    monkeypatch.setattr(run, "fetch", lambda c: [])
+    monkeypatch.setattr(run, "extract", lambda a, name=None: run.step("extract", {}, time.time()))
+    monkeypatch.setattr(run, "merge", lambda: {})
+    run.run(serve=False)
+    assert discovered == [True] and "reuse" not in run.report["steps"]
