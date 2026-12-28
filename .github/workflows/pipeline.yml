@@ -10,7 +10,7 @@
 #   CYBERKG_PRIVATE_DATASET  e.g. htafer/cyberattack-graph-private
 #   CYBERKG_DATASET          e.g. htafer/cyberattack-graph
 #   CYBERKG_SPACE            optional, e.g. htafer/cyberattack-graph (restarted on publish)
-#   CYBERKG_EXTRACT_MODEL    optional, defaults to gemini-2.5-flash when GEMINI_API_KEY is set
+#   CYBERKG_EXTRACT_MODEL    optional, defaults to gemini-3.5-flash-lite when GEMINI_API_KEY is set
 #   CYBERKG_LLM_BASE_URL     optional, overrides the OpenAI-compatible base URL
 #   CYBERKG_REASONING_EFFORT optional, defaults to "low" (set empty to disable)
 #   CYBERKG_EXTRACT_WORKERS  optional, defaults to 8 for Gemini
@@ -72,7 +72,7 @@ jobs:
           set -euo pipefail
           if [[ -n "${GEMINI_API_KEY:-}" && -z "${CYBERKG_LLM_BASE_URL:-}" ]]; then
             export CYBERKG_LLM_BASE_URL="https://generativelanguage.googleapis.com/v1beta/openai/"
-            export CYBERKG_EXTRACT_MODEL="${CYBERKG_EXTRACT_MODEL:-gemini-2.5-flash}"
+            export CYBERKG_EXTRACT_MODEL="${CYBERKG_EXTRACT_MODEL:-gemini-3.5-flash-lite}"
             export CYBERKG_LLM_API_KEY="${CYBERKG_LLM_API_KEY:-$GEMINI_API_KEY}"
           fi
           python - <<'PY'
@@ -119,7 +119,7 @@ jobs:
 
           if [[ -n "${GEMINI_API_KEY:-}" && -z "${CYBERKG_LLM_BASE_URL:-}" ]]; then
             export CYBERKG_LLM_BASE_URL="https://generativelanguage.googleapis.com/v1beta/openai/"
-            export CYBERKG_EXTRACT_MODEL="${CYBERKG_EXTRACT_MODEL:-gemini-2.5-flash}"
+            export CYBERKG_EXTRACT_MODEL="${CYBERKG_EXTRACT_MODEL:-gemini-3.5-flash-lite}"
             export CYBERKG_LLM_API_KEY="${CYBERKG_LLM_API_KEY:-$GEMINI_API_KEY}"
             export CYBERKG_EXTRACT_WORKERS="${CYBERKG_EXTRACT_WORKERS:-8}"
             export CYBERKG_TRIAGE_WORKERS="${CYBERKG_TRIAGE_WORKERS:-4}"

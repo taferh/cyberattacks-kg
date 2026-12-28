@@ -14,7 +14,7 @@ Everything runs on Hugging Face (ADR 0028) and also runs locally with podman or 
 `.github/workflows/pipeline.yml` runs daily at 02:17 UTC (or manually via workflow dispatch, defaulting to the last
 1 day) on a free `ubuntu-latest` runner with Docker QLever (`timeout-minutes: 330`). When `GEMINI_API_KEY` is set
 in repository secrets, it automatically uses Google's OpenAI-compatible Gemini endpoint
-(`https://generativelanguage.googleapis.com/v1beta/openai/`) with `gemini-2.5-flash`.
+(`https://generativelanguage.googleapis.com/v1beta/openai/`) with `gemini-3.5-flash-lite`.
 
 - Repository secrets: `HF_TOKEN`, `CYBERKG_PUBLIC_SALT`, and `GEMINI_API_KEY`.
 - Repository variables: `CYBERKG_PRIVATE_DATASET`, `CYBERKG_DATASET`, and optionally `CYBERKG_SPACE`,
