@@ -77,6 +77,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--articles", help="gz JSONL article store: answer from articles (setup 1)")
     s.add_argument("--graph-mode", choices=["ark", "hybrid", "tog2"], default="ark")
     s.add_argument("--max-steps", type=int, default=12)
+    s.add_argument("--max-calls-per-step", type=int, default=3, help="max parallel tool calls executed per step (0 = unlimited)")
     s.add_argument("--trace", action="store_true")
 
     m = sub.add_parser("compare", help="run the three setups on the test questions, or summarise scored results")
@@ -88,6 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--setups", default="1,2,3")
     m.add_argument("--graph-mode", choices=["ark", "hybrid", "tog2"], default="ark")
     m.add_argument("--max-steps", type=int, default=12)
+    m.add_argument("--max-calls-per-step", type=int, default=3, help="max parallel tool calls executed per step (0 = unlimited)")
     m.add_argument("--only", help="comma-separated question IDs")
     m.add_argument("--workers", type=int, default=4)
     m.add_argument("--summary", metavar="DIR", help="write results.md from a filled score sheet")
@@ -156,9 +158,10 @@ def main(argv: list[str] | None = None) -> int:
         chat = agent.Chat()
         if a.cmd == "ask":
             if index and not a.endpoint:
-                ag = agent.ArticleAgent(chat, index, max_steps=a.max_steps)
+                ag = agent.ArticleAgent(chat, index, max_steps=a.max_steps, max_calls_per_step=a.max_calls_per_step)
             else:
-                ag = agent.GraphAgent(chat, execute, mode=a.graph_mode, index=index, max_steps=a.max_steps)
+                ag = agent.GraphAgent(chat, execute, mode=a.graph_mode, index=index,
+                                      max_steps=a.max_steps, max_calls_per_step=a.max_calls_per_step)
             r = ag.ask(a.question)
             print(json.dumps({k: v for k, v in r.__dict__.items() if a.trace or k != "trace"}, indent=1, ensure_ascii=False))
             return 0 if not r.error else 1
@@ -179,24 +182,30 @@ def main(argv: list[str] | None = None) -> int:
         setups = {}
         for tok in wanted:
             if tok in ("1", "1a") and index:
-                setups["1-ai-alone"] = compare.agent_setup(agent.ArticleAgent(chat, index, max_steps=a.max_steps))
+                setups["1-ai-alone"] = compare.agent_setup(
+                    agent.ArticleAgent(chat, index, max_steps=a.max_steps, max_calls_per_step=a.max_calls_per_step))
             elif tok == "1b" and full_index:
                 setups["1b-ai-alone-full"] = compare.agent_setup(
-                    agent.ArticleAgent(chat, full_index, system=agent.FULL_CORPUS_ARTICLE_SYSTEM, max_steps=a.max_steps))
+                    agent.ArticleAgent(chat, full_index, system=agent.FULL_CORPUS_ARTICLE_SYSTEM,
+                                       max_steps=a.max_steps, max_calls_per_step=a.max_calls_per_step))
             elif tok == "2" and execute:
                 setups["2-database-alone"] = lambda q: compare.setup2(execute, q)
             elif tok == "3" and execute:
                 setups["3-graph-plus-ai"] = compare.agent_setup(
-                    agent.GraphAgent(chat, execute, mode=a.graph_mode, index=index, max_steps=a.max_steps))
+                    agent.GraphAgent(chat, execute, mode=a.graph_mode, index=index,
+                                     max_steps=a.max_steps, max_calls_per_step=a.max_calls_per_step))
             elif tok == "3a" and execute:
                 setups["3a-graph-ark"] = compare.agent_setup(
-                    agent.GraphAgent(chat, execute, mode="ark", max_steps=a.max_steps))
+                    agent.GraphAgent(chat, execute, mode="ark",
+                                     max_steps=a.max_steps, max_calls_per_step=a.max_calls_per_step))
             elif tok == "3b" and execute:
                 setups["3b-graph-hybrid"] = compare.agent_setup(
-                    agent.GraphAgent(chat, execute, mode="hybrid", max_steps=a.max_steps))
+                    agent.GraphAgent(chat, execute, mode="hybrid",
+                                     max_steps=a.max_steps, max_calls_per_step=a.max_calls_per_step))
             elif tok == "3c" and execute and index:
                 setups["3c-graph-tog2"] = compare.agent_setup(
-                    agent.GraphAgent(chat, execute, mode="tog2", index=index, max_steps=a.max_steps))
+                    agent.GraphAgent(chat, execute, mode="tog2", index=index,
+                                     max_steps=a.max_steps, max_calls_per_step=a.max_calls_per_step))
         if not setups:
             raise SystemExit(f"no runnable setups for {wanted!r} (check --endpoint, --articles, --rdf-dir)")
         pub_dates = sorted(art.published[:10] for art in arts if art.published)
@@ -206,6 +215,7 @@ def main(argv: list[str] | None = None) -> int:
             "base_url": chat.base_url,
             "graph_mode": a.graph_mode,
             "max_steps": a.max_steps,
+            "max_calls_per_step": a.max_calls_per_step,
             "reasoning_effort": chat.reasoning_effort,
             "setups": list(setups),
             "question_ids": [q["id"] for q in qs],

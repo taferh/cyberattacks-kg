@@ -34,7 +34,12 @@ on:
       max_steps:
         description: "Max tool-call steps per question"
         required: false
-        default: "20"
+        default: "12"
+        type: string
+      max_calls_per_step:
+        description: "Max parallel tool calls executed per step (0 = unlimited)"
+        required: false
+        default: "3"
         type: string
       strip_aliases:
         description: "ADR 0018 ablation: strip cy:alias and cy:rebrandOf before merge and load"
@@ -149,6 +154,7 @@ jobs:
           INPUT_GRAPH_MODE: ${{ inputs.graph_mode }}
           INPUT_SETUPS: ${{ inputs.setups }}
           INPUT_MAX_STEPS: ${{ inputs.max_steps }}
+          INPUT_MAX_CALLS_PER_STEP: ${{ inputs.max_calls_per_step }}
           INPUT_STRIP_ALIASES: ${{ inputs.strip_aliases }}
           INPUT_ONLY: ${{ inputs.only }}
           INPUT_RUN_AUDIT: ${{ inputs.run_audit }}
@@ -228,6 +234,7 @@ jobs:
               --setups "$INPUT_SETUPS"
               --graph-mode "$INPUT_GRAPH_MODE"
               --max-steps "$INPUT_MAX_STEPS"
+              --max-calls-per-step "$INPUT_MAX_CALLS_PER_STEP"
               --workers "$INPUT_WORKERS")
             if [[ "$INPUT_SETUPS" == *"1"* || "$INPUT_SETUPS" == *"3c"* || "$INPUT_GRAPH_MODE" == "tog2" ]]; then
               cmd+=(--articles "$WORK/raw/articles")

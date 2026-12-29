@@ -202,10 +202,12 @@ def test_usage_tracked_per_question_and_per_setup(execute, tmp_path):
             self.n += 1
             if self.n % 2 == 1:
                 return {**call("search", text="LockBit"),
-                        "_usage": {"calls": 1, "prompt_tokens": 100, "completion_tokens": 10}}
+                        "_usage": {"calls": 1, "prompt_tokens": 100, "cached_tokens": 40,
+                                   "completion_tokens": 10, "reasoning_tokens": 4}}
             return {"role": "assistant",
                     "content": json.dumps({"answer": "ok", "citations": [], "grade": "none"}),
-                    "_usage": {"calls": 1, "prompt_tokens": 150, "completion_tokens": 20}}
+                    "_usage": {"calls": 1, "prompt_tokens": 150, "cached_tokens": 80,
+                               "completion_tokens": 20, "reasoning_tokens": 6}}
 
     qs = json.load(open("eval/questions.json"))["questions"][:2]
     chat = MeteringChat()
@@ -215,11 +217,49 @@ def test_usage_tracked_per_question_and_per_setup(execute, tmp_path):
     }
     rows = compare.run(qs, tmp_path, setups=setups, execute=execute, workers=1, meta={"model": "test"})
     by_setup_rows = [r for r in rows if r["setup"] == "3a-graph-ark"]
-    assert all(r["usage"] == {"calls": 2, "prompt_tokens": 250, "completion_tokens": 30} for r in by_setup_rows)
+    expected_q = {"calls": 2, "prompt_tokens": 250, "cached_tokens": 120,
+                  "completion_tokens": 30, "reasoning_tokens": 10}
+    assert all(r["usage"] == expected_q for r in by_setup_rows)
     meta = json.loads((tmp_path / "meta.json").read_text())
-    assert meta["usage_by_setup"]["3a-graph-ark"] == {"calls": 4, "prompt_tokens": 500, "completion_tokens": 60}
-    assert meta["usage_by_setup"]["2-database-alone"] == {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
-    assert meta["usage"] == {"calls": 4, "prompt_tokens": 500, "completion_tokens": 60}
+    expected_tot = {"calls": 4, "prompt_tokens": 500, "cached_tokens": 240,
+                    "completion_tokens": 60, "reasoning_tokens": 20}
+    assert meta["usage_by_setup"]["3a-graph-ark"] == expected_tot
+    assert meta["usage_by_setup"]["2-database-alone"] == {
+        "calls": 0, "prompt_tokens": 0, "cached_tokens": 0, "completion_tokens": 0, "reasoning_tokens": 0}
+    assert meta["usage"] == expected_tot
+
+
+def test_max_calls_per_step_caps_parallel_fanout(execute):
+    executed = []
+    seen_tool_msgs = []
+
+    class FanoutChat:
+        def __call__(self, messages, tool_specs):
+            step = len([m for m in messages if m["role"] == "assistant"])
+            if step == 0:
+                return {"role": "assistant", "content": None, "tool_calls": [
+                    {"id": f"tc{i}", "type": "function",
+                     "function": {"name": "search", "arguments": json.dumps({"text": f"term{i}"})}}
+                    for i in range(5)
+                ]}
+            seen_tool_msgs.extend([m for m in messages if m["role"] == "tool"])
+            return {"role": "assistant", "content": json.dumps({"answer": "done", "citations": [], "grade": "none"})}
+
+    ag = agent.GraphAgent(FanoutChat(), execute, mode="ark", max_steps=4, max_calls_per_step=3)
+    orig = ag.call_tool
+
+    def spy(name, args):
+        executed.append(args["text"])
+        return orig(name, args)
+
+    ag.call_tool = spy
+    res = ag.ask("Fan out?")
+    assert res.error is None and res.steps == 2
+    assert executed == ["term0", "term1", "term2"]
+    assert [m["tool_call_id"] for m in seen_tool_msgs] == ["tc0", "tc1", "tc2", "tc3", "tc4"]
+    assert "skipped" in json.loads(seen_tool_msgs[3]["content"])
+    assert "skipped" in json.loads(seen_tool_msgs[4]["content"])
+    assert sum(1 for t in res.trace if t.get("skipped")) == 2
 
 
 def test_tog2_graph_agent_uses_graph_and_articles(execute):

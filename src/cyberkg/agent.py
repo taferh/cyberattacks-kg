@@ -43,7 +43,8 @@ class Chat:
     reasoning_effort: str | None = field(default_factory=lambda: os.environ.get("CYBERKG_AGENT_REASONING_EFFORT", "").strip() or None)
     timeout: float = 240
     retries: int = 6
-    usage: dict = field(default_factory=lambda: {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
+    usage: dict = field(default_factory=lambda: {
+        "calls": 0, "prompt_tokens": 0, "cached_tokens": 0, "completion_tokens": 0, "reasoning_tokens": 0})
     _send_temperature: bool = field(default=True, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -69,12 +70,19 @@ class Chat:
                 u = res.get("usage") or {}
                 pt = int(u.get("prompt_tokens", 0) or 0)
                 ct = int(u.get("completion_tokens", 0) or 0)
+                pdet = u.get("prompt_tokens_details") or {}
+                cdet = u.get("completion_tokens_details") or {}
+                cached = int(pdet.get("cached_tokens", 0) or 0)
+                reas = int(cdet.get("reasoning_tokens", 0) or 0)
                 with self._lock:
                     self.usage["calls"] += 1
                     self.usage["prompt_tokens"] += pt
+                    self.usage["cached_tokens"] += cached
                     self.usage["completion_tokens"] += ct
+                    self.usage["reasoning_tokens"] += reas
                 return {**res["choices"][0]["message"],
-                        "_usage": {"calls": 1, "prompt_tokens": pt, "completion_tokens": ct}}
+                        "_usage": {"calls": 1, "prompt_tokens": pt, "cached_tokens": cached,
+                                   "completion_tokens": ct, "reasoning_tokens": reas}}
             except urllib.error.HTTPError as e:
                 try:
                     err_body = e.read().decode("utf-8", "replace").strip()[:400]
@@ -153,12 +161,16 @@ def fit(out: Any, limit: int) -> str:
 class Agent:
     system: str = ""
     max_steps: int = 12
-    max_chars: int = 16000
+    max_chars: int = 10000
+    max_calls_per_step: int = 3
 
-    def __init__(self, chat: Callable[[list[dict], list[dict]], dict], max_steps: int | None = None):
+    def __init__(self, chat: Callable[[list[dict], list[dict]], dict],
+                 max_steps: int | None = None, max_calls_per_step: int | None = None):
         self.chat = chat
         if max_steps is not None:
             self.max_steps = max_steps
+        if max_calls_per_step is not None:
+            self.max_calls_per_step = max_calls_per_step
 
     def tool_specs(self) -> list[dict]:
         raise NotImplementedError
@@ -171,22 +183,31 @@ class Agent:
         messages = [{"role": "system", "content": self.system + "\n\n" + ANSWER_FORMAT},
                     {"role": "user", "content": question}]
         trace: list[dict] = []
-        q_usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
+        q_usage = {"calls": 0, "prompt_tokens": 0, "cached_tokens": 0, "completion_tokens": 0, "reasoning_tokens": 0}
         for step in range(self.max_steps):
             msg = self.chat(messages, self.tool_specs())
             u = msg.get("_usage")
             if isinstance(u, dict):
                 q_usage["calls"] += int(u.get("calls", 1) or 0)
                 q_usage["prompt_tokens"] += int(u.get("prompt_tokens", 0) or 0)
+                q_usage["cached_tokens"] += int(u.get("cached_tokens", 0) or 0)
                 q_usage["completion_tokens"] += int(u.get("completion_tokens", 0) or 0)
+                q_usage["reasoning_tokens"] += int(u.get("reasoning_tokens", 0) or 0)
             else:
                 q_usage["calls"] += 1
             calls = msg.get("tool_calls") or []
             messages.append({k: v for k, v in msg.items() if k in ("role", "content", "tool_calls", "extra_content")} | {"role": "assistant"})
             if not calls:
                 return self._final(question, msg.get("content") or "", step + 1, trace, t0, usage=q_usage)
-            for c in calls:
+            for idx, c in enumerate(calls):
                 fn = c.get("function", {})
+                if self.max_calls_per_step > 0 and idx >= self.max_calls_per_step:
+                    args = fn.get("arguments")
+                    out = {"skipped": f"limit of {self.max_calls_per_step} tool calls per step reached; issue any remaining calls on the next step"}
+                    text = fit(out, self.max_chars)
+                    trace.append({"step": step, "tool": fn.get("name"), "args": args, "result_chars": len(text), "skipped": True})
+                    messages.append({"role": "tool", "tool_call_id": c.get("id", ""), "name": fn.get("name", ""), "content": text})
+                    continue
                 try:
                     args = json.loads(fn.get("arguments") or "{}")
                     out = self.call_tool(fn.get("name", ""), args)
@@ -270,8 +291,9 @@ class GraphAgent(Agent):
     system = GRAPH_SYSTEM
 
     def __init__(self, chat, execute: tools.Execute, mode: str = "ark",
-                 index: ArticleIndex | None = None, max_steps: int | None = None):
-        super().__init__(chat, max_steps=max_steps)
+                 index: ArticleIndex | None = None, max_steps: int | None = None,
+                 max_calls_per_step: int | None = None):
+        super().__init__(chat, max_steps=max_steps, max_calls_per_step=max_calls_per_step)
         if mode not in ("ark", "hybrid", "tog2"):
             raise ValueError(f"unknown graph mode {mode!r}; choose 'ark', 'hybrid', or 'tog2'")
         if mode == "tog2" and index is None:
@@ -345,7 +367,7 @@ class GraphAgent(Agent):
                         "query": {"type": "string"}, "k": {"type": "integer", "description": "How many passages (max 20)."}},
                         "required": ["query"]}}},
                 {"type": "function", "function": {
-                    "name": "read_article", "description": "Full text of one raw news article (first 16,000 characters).",
+                    "name": "read_article", "description": "Full text of one raw news article (first 10,000 characters).",
                     "parameters": {"type": "object", "properties": {"article": {"type": "string"}}, "required": ["article"]}}},
             ])
         return specs
@@ -374,7 +396,7 @@ class GraphAgent(Agent):
                 return self.index.search(args["query"], min(int(args.get("k") or 8), 20))
             if name == "read_article":
                 a = self.index.articles[args["article"]]
-                return {"article": args["article"], "url": a.url, "title": a.title, "published": a.published, "text": a.text[:16000]}
+                return {"article": args["article"], "url": a.url, "title": a.title, "published": a.published, "text": a.text[:10000]}
         raise ValueError(f"unknown tool {name!r}")
 
 
@@ -451,7 +473,7 @@ The corpus contains both raw news articles AND plain-text structured threat-inte
 Tools:
 - search_articles: keyword search (BM25) over passages of the documents; returns passages with their document ID.
   Search several times with different words (names, aliases, CVE IDs, MITRE IDs, source names, other languages) when the first search is thin.
-- read_article: the full text of one document (first 16,000 characters), when a passage is not enough.
+- read_article: the full text of one document (first 10,000 characters), when a passage is not enough.
 
 Cite the document IDs (e.g. `A42`) you used, and quote the passages that support each statement. Count only what the documents show you, and state clearly when a count across tens of thousands of documents can only be partial."""
 
@@ -459,8 +481,9 @@ Cite the document IDs (e.g. `A42`) you used, and quote the passages that support
 class ArticleAgent(Agent):
     system = ARTICLE_SYSTEM
 
-    def __init__(self, chat, index: ArticleIndex, *, system: str | None = None, max_steps: int | None = None):
-        super().__init__(chat, max_steps=max_steps)
+    def __init__(self, chat, index: ArticleIndex, *, system: str | None = None,
+                 max_steps: int | None = None, max_calls_per_step: int | None = None):
+        super().__init__(chat, max_steps=max_steps, max_calls_per_step=max_calls_per_step)
         self.index = index
         if system is not None:
             self.system = system
@@ -473,7 +496,7 @@ class ArticleAgent(Agent):
                     "query": {"type": "string"}, "k": {"type": "integer", "description": "How many passages (max 20)."}},
                     "required": ["query"]}}},
             {"type": "function", "function": {
-                "name": "read_article", "description": "Full text of one article (first 16,000 characters).",
+                "name": "read_article", "description": "Full text of one article (first 10,000 characters).",
                 "parameters": {"type": "object", "properties": {"article": {"type": "string"}}, "required": ["article"]}}},
         ]
 
@@ -482,7 +505,7 @@ class ArticleAgent(Agent):
             return self.index.search(args["query"], min(int(args.get("k") or 8), 20))
         if name == "read_article":
             a = self.index.articles[args["article"]]
-            return {"article": args["article"], "url": a.url, "title": a.title, "published": a.published, "text": a.text[:16000]}
+            return {"article": args["article"], "url": a.url, "title": a.title, "published": a.published, "text": a.text[:10000]}
         raise ValueError(f"unknown tool {name!r}")
 
 

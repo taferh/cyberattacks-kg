@@ -131,12 +131,13 @@ def run(questions: list[dict], out: Path, *, setups: dict[str, Callable[[dict], 
                          "comment": ""} for r in rows]}
     (out / "scores.json").write_text(json.dumps(sheet, indent=1, ensure_ascii=False), encoding="utf-8")
     if meta is not None:
+        usage_keys = ("calls", "prompt_tokens", "cached_tokens", "completion_tokens", "reasoning_tokens")
         usage_by_setup: dict[str, dict[str, int]] = {}
-        usage_total = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
+        usage_total = {k: 0 for k in usage_keys}
         for r in rows:
             u = r.get("usage") or {}
-            su = usage_by_setup.setdefault(r["setup"], {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
-            for k in ("calls", "prompt_tokens", "completion_tokens"):
+            su = usage_by_setup.setdefault(r["setup"], {k: 0 for k in usage_keys})
+            for k in usage_keys:
                 v = int(u.get(k, 0) or 0)
                 su[k] += v
                 usage_total[k] += v
