@@ -240,12 +240,12 @@ def neighbours(execute: Execute, node: str, type_: str | None = None, query: str
 
 # ---------------------------------------------------------------- count
 
-def _years(f: int | None, t: int | None) -> str:
+def _years(f: int | None, t: int | None, var: str = "?date") -> str:
     out = []
     if f:
-        out.append(f"YEAR(?date) >= {int(f)}")
+        out.append(f"YEAR({var}) >= {int(f)}")
     if t:
-        out.append(f"YEAR(?date) <= {int(t)}")
+        out.append(f"YEAR({var}) <= {int(t)}")
     return f"FILTER ({' && '.join(out)})" if out else ""
 
 
@@ -268,11 +268,11 @@ def _attack_date(var: str = "?a", date_var: str = "?date") -> str:
 
 
 def _proposed_campaigns(limit=20, rule=None) -> str:
-    rule_pat = f'?pc cy:rule "{_esc(str(rule))}" .' if rule else "OPTIONAL { ?pc cy:rule ?rule }"
-    rule_sel = f'"{_esc(str(rule))}"' if rule else "?rule"
+    rule_pat = f'?pc cy:rule "{_esc(str(rule))}" .' if rule else "OPTIONAL { ?pc cy:rule ?_rule }"
+    rule_sel = f'("{_esc(str(rule))}" AS ?rule)' if rule else "(SAMPLE(?_rule) AS ?rule)"
     return f"""
-SELECT ?campaign (SAMPLE(?label) AS ?name) (COUNT(DISTINCT ?a) AS ?attacks) (SAMPLE(?grade) AS ?grade) (SAMPLE({rule_sel}) AS ?rule) WHERE {{
-  ?campaign a cy:Campaign . GRAPH ?pc {{ ?a cy:partOf ?campaign }} ?pc cy:evidenceGrade ?grade . {rule_pat}
+SELECT ?campaign (SAMPLE(?label) AS ?name) (COUNT(DISTINCT ?a) AS ?attacks) (SAMPLE(?_grade) AS ?grade) {rule_sel} WHERE {{
+  ?campaign a cy:Campaign . GRAPH ?pc {{ ?a cy:partOf ?campaign }} ?pc cy:evidenceGrade ?_grade . {rule_pat}
   OPTIONAL {{ ?campaign rdfs:label ?label }}
 }} GROUP BY ?campaign ORDER BY DESC(?attacks) LIMIT {int(limit)}"""
 
@@ -295,14 +295,14 @@ def _group_attacks(group, from_year=None, to_year=None, limit=50, sector=None) -
     g = _check_iri(group, "group")
     sec = f"?attack cy:victim ?v . ?v cy:sector <{ns.vocab('sector', sector)}> ." if sector else ""
     return f"""
-SELECT ?attack (SAMPLE(?label) AS ?name) (SAMPLE(?vname) AS ?victim) (MIN(?date) AS ?date)
-       (SAMPLE(?sector) AS ?sector) (SAMPLE(?country) AS ?country) WHERE {{
-  ?attack cy:attackedBy <{g}> . {_attack_date("?attack", "?date")} {sec}
+SELECT ?attack (SAMPLE(?label) AS ?name) (SAMPLE(?vname) AS ?victim) (MIN(?_date) AS ?date)
+       (SAMPLE(?_sec) AS ?sector) (SAMPLE(?_cc) AS ?country) WHERE {{
+  ?attack cy:attackedBy <{g}> . {_attack_date("?attack", "?_date")} {sec}
   OPTIONAL {{ ?attack rdfs:label ?label }}
   OPTIONAL {{ ?attack cy:victim ?v .
     OPTIONAL {{ {{ ?v rdfs:label ?vname }} UNION {{ ?v cy:nameMentioned ?vname }} }}
-    OPTIONAL {{ ?v cy:sector ?sector }} OPTIONAL {{ ?v cy:country ?country }} }}
-  {_years(from_year, to_year)}
+    OPTIONAL {{ ?v cy:sector ?_sec }} OPTIONAL {{ ?v cy:country ?_cc }} }}
+  {_years(from_year, to_year, "?_date")}
 }} GROUP BY ?attack ORDER BY DESC(?date) LIMIT {int(limit)}"""
 
 
@@ -379,10 +379,10 @@ SELECT ?group (SAMPLE(?label) AS ?name) ?sector ?country (COUNT(DISTINCT ?a) AS 
   OPTIONAL {{ ?group rdfs:label ?label }} {_years(from_year, to_year)}
 }} GROUP BY ?group ?sector ?country ORDER BY DESC(?attacks) LIMIT {int(limit)}""",
     "time_to_exploit": lambda limit=20: f"""
-SELECT ?vuln (SAMPLE(?cve) AS ?id) (SAMPLE(?published) AS ?published) (MIN(?date) AS ?first_attack) (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
+SELECT ?vuln (SAMPLE(?cve) AS ?id) (SAMPLE(?_pub) AS ?published) (MIN(?date) AS ?first_attack) (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
   {_attack_date("?a", "?date")}
   GRAPH ?ec {{ ?a cy:exploits ?vuln }} ?ec cy:evidenceGrade ?eg . FILTER (?eg != grade:inferred)
-  ?vuln cy:publishedDate ?published . OPTIONAL {{ ?vuln cy:cveId ?cve }}
+  ?vuln cy:publishedDate ?_pub . OPTIONAL {{ ?vuln cy:cveId ?cve }}
 }} GROUP BY ?vuln ORDER BY DESC(?attacks) LIMIT {int(limit)}""",
     "group_aliases": lambda group: f"""
 SELECT ?name ?alias WHERE {{ <{_check_iri(group, 'group')}> rdfs:label ?name . OPTIONAL {{ <{_check_iri(group, 'group')}> cy:alias ?alias }} }} ORDER BY ?alias""",

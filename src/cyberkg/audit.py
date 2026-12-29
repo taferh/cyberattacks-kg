@@ -166,10 +166,10 @@ def ground_truth(execute: tools.Execute) -> dict[str, dict[str, Any]]:
                 "ransomware_known": sorted({r.get("cve") for r in rows if str(r.get("rw", "")).lower() == "true"})}
 
     def q_q04():
-        rows = execute(PREFIXES + f"""SELECT ?a (MIN(?date) AS ?date) (SAMPLE(?vname) AS ?victim)
+        rows = execute(PREFIXES + f"""SELECT ?a (MIN(?_date) AS ?date) (SAMPLE(?vname) AS ?victim)
                (SAMPLE(?cc) AS ?country) (SAMPLE(?g) AS ?grade_sample) WHERE {{
-          {_ad("?a", "?date")}
-          FILTER (YEAR(?date) = 2026)
+          {_ad("?a", "?_date")}
+          FILTER (YEAR(?_date) = 2026)
           ?a cy:attackedBy ?grp .
           {{ ?grp rdfs:label ?gn }} UNION {{ ?grp cy:alias ?gn }}
           FILTER (LCASE(STR(?gn)) = "qilin")
@@ -183,8 +183,8 @@ def ground_truth(execute: tools.Execute) -> dict[str, dict[str, Any]]:
                              "country": r.get("country"), "grade": _short(r.get("grade_sample"))} for r in rows]}
 
     def q_q05():
-        rows = execute(PREFIXES + f"""SELECT ?a (MIN(?date) AS ?date) (SAMPLE(?lbl) AS ?label) (SAMPLE(?vn) AS ?vname) WHERE {{
-          {_ad("?a", "?date")}
+        rows = execute(PREFIXES + f"""SELECT ?a (MIN(?_date) AS ?date) (SAMPLE(?lbl) AS ?label) (SAMPLE(?vn) AS ?vname) WHERE {{
+          {_ad("?a", "?_date")}
           OPTIONAL {{ ?a rdfs:label ?lbl }}
           OPTIONAL {{ ?a cy:victim ?v . {{ ?v rdfs:label ?vn }} UNION {{ ?v cy:nameMentioned ?vn }} }}
           FILTER (
@@ -371,11 +371,11 @@ def ground_truth(execute: tools.Execute) -> dict[str, dict[str, Any]]:
         return {"by_rule": by_rule, "campaign_cve_group_top50": top}
 
     def q_q19():
-        rows = execute(PREFIXES + f"""SELECT ?a (MIN(?date) AS ?date) (SAMPLE(?lbl) AS ?label)
+        rows = execute(PREFIXES + f"""SELECT ?a (MIN(?_date) AS ?date) (SAMPLE(?lbl) AS ?label)
                (SAMPLE(?ag) AS ?agent_count) (SAMPLE(?hr) AS ?human_role) (SAMPLE(?role) AS ?ai_role)
                (SAMPLE(?camp) AS ?campaign) (SAMPLE(?clbl) AS ?campaign_name) WHERE {{
-          {_ad("?a", "?date")}
-          FILTER (YEAR(?date) = 2026)
+          {_ad("?a", "?_date")}
+          FILTER (YEAR(?_date) = 2026)
           {{ ?a cy:aiAgentCount ?ag }} UNION {{ ?a cy:aiRole ?role }}
           OPTIONAL {{ ?a cy:aiAgentCount ?ag }}
           OPTIONAL {{ ?a cy:humanRole ?hr }}
@@ -457,10 +457,10 @@ def ground_truth(execute: tools.Execute) -> dict[str, dict[str, Any]]:
                 labels[k] = r["catLabel"]
             (inferred if r["grade"].endswith("/inferred") else stated)[k].add(r["a"])
         cats = sorted(set(stated) | set(inferred),
-                      key=lambda k: (-len(stated.get(k, ())), -len(inferred.get(k, ()) - stated.get(k, ()))))
+                      key=lambda k: (-len(stated.get(k, set())), -len(inferred.get(k, set()) - stated.get(k, set()))))
         return {"categories": [{"category": k, "name": labels.get(k),
-                                "stated_attacks": len(stated.get(k, ())),
-                                "inferred_only_attacks": len(inferred.get(k, ()) - stated.get(k, ()))} for k in cats]}
+                                "stated_attacks": len(stated.get(k, set())),
+                                "inferred_only_attacks": len(inferred.get(k, set()) - stated.get(k, set()))} for k in cats]}
 
     def q_q22():
         grps = execute(PREFIXES + f"""SELECT ?g (SAMPLE(?gl) AS ?name) (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{

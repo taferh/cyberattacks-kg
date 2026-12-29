@@ -193,3 +193,12 @@ def test_search_matches_cve_product_vendor_skos_and_word_boundaries():
     assert tools.search(ex, "Citrix NetScaler")[0]["node"] == p.value
     assert tools.search(ex, "Healthcare")[0]["node"] == sk.value
     assert not any(h["node"] == o.value for h in tools.search(ex, "AI"))
+
+
+def test_no_qlever_select_alias_collisions():
+    import pathlib, re
+    rx = re.compile(r"\((?:MIN|MAX|SAMPLE|COUNT|SUM|AVG|GROUP_CONCAT)\(\s*(?:DISTINCT\s+)?(\?\w+)\s*\)\s+AS\s+(\?\w+)\s*\)", re.I)
+    for p in ("src/cyberkg/tools.py", "src/cyberkg/audit.py"):
+        for i, line in enumerate(pathlib.Path(p).read_text().splitlines(), 1):
+            for m in rx.finditer(line):
+                assert m.group(1) != m.group(2), f"{p}:{i}: {m.group(0)}"
