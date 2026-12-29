@@ -118,7 +118,7 @@ def sample_lines(open_lines, subjects: int = 2000, seed: int = 7) -> list[str]:
     rested: set[str] = set()
     extra: set[str] = set()  # their subjects and objects: only identifying statements are kept
     ident = {f"<{x}>" for x in (ns.RDF_TYPE, ns.RDFS_LABEL, ns.cy("cveId"), ns.cy("mitreId"), ns.cy("vendor"),
-                                 ns.cy("cweId"), ns.cy("domain"))}
+                                 ns.cy("cweId"), ns.cy("domain"), ns.cy("purl"), ns.cy("ecosystem"))}
     for line in open_lines():
         sp = split(line)
         if sp and sp[0] in claims and sp[1] == rests_p:

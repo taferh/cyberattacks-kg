@@ -82,6 +82,10 @@ def test_osv_converter_cve_and_mal_pass_shacl():
     for chk, viols in checks.run(execute):
         assert not viols, f"{chk.name}: {viols}"
 
+    sampled = validate.sample_lines(lambda: iter(lines), subjects=5, seed=1)
+    ok_s, rep_s = validate.validate(sampled)
+    assert ok_s, rep_s
+
 
 def test_misp_and_attack_stix_rebrands_pass_shacl_and_do_not_merge():
     galaxy = {
