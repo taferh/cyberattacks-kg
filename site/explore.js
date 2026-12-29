@@ -445,6 +445,14 @@ function attacksForEntity(kind, key) {
   else if (kind === "campaign") matched = rows.filter((r) => (r.campaigns || []).includes(key));
   else if (kind === "category") matched = rows.filter((r) => [...r.vulns, ...r.vulns_inferred].some((v) => (D.ent.vulns[v] || {}).category === key));
   else if (kind === "vendor") matched = rows.filter((r) => [...r.vulns, ...r.vulns_inferred].some((v) => (D.ent.vulns[v] || {}).vendor === key));
+  else if (kind === "entry") matched = rows.filter((r) => (r.entry || []).includes(key));
+  else if (kind === "type") matched = rows.filter((r) => (r.types || []).includes(key));
+  else if (kind === "region") matched = key === "global" ? rows : rows.filter((r) => REGION[r.country] === key);
+  else if (kind === "mitigation") {
+    const techs = [...(KG.idx.mitTechs.get(key) || new Map()).keys()];
+    const grps = new Set(techs.flatMap((t) => [...(KG.idx.techBy.get(t) || new Map()).keys()]));
+    matched = rows.filter((r) => r.groups.some((g) => grps.has(g)) || r.techniques.some((t) => techs.includes(t)));
+  }
   else if (kind === "mcampaign") {
     const c = (D.ent.campaigns || {})[key] || {}, cves = new Set(Object.keys(c.cves || {})), grps = new Set(c.groups || []);
     matched = rows.filter((r) => (r.vulns.some((v) => cves.has(v)) || r.vulns_inferred.some((v) => cves.has(v))) && (!grps.size || r.groups.some((g) => grps.has(g))));
@@ -601,28 +609,978 @@ function egoGraph(dim, key, sel) {
   return svg;
 }
 
-// ------------------------------------------------------------------ the knowledge graph, as a picture you grow
+// ------------------------------------------------------------------ the knowledge graph: Actionable Flow (default, ADR 0046) + Free Graph (ADR 0037)
 
 let GVIEW = null;
+let AGVIEW = null;
+let GV_ACTION_HOST = null;
+let GV_FREE_HOST = null;
+let CURRENT_PB = null;  // last built playbook payload { columns, edges, summary, brief }
+
 const PATH = { from: null, to: null };
-function showInGraph(kind, key) {
-  GVIEW.focus(kind, key);
-  document.querySelector(".kg-section").scrollIntoView({ behavior: "smooth", block: "start" });
+const KG_UI = {
+  mode: "action",          // "action" (default) | "free"
+  playbook: "exposure",    // "exposure" | "vuln" | "ai" | "connect"
+  sector: "",              // "" => auto default (Healthcare if present, else top sector); "__all__" => all sectors
+  category: "",            // optional product category filter in exposure playbook
+  cve: "",                 // selected vuln key in vuln playbook
+  aiRole: "",              // "" (All AI) | "ai-role/weapon" | "ai-role/unsanctioned-agent" | "ai-role/target" | "ai-role/surface"
+  connectFrom: null,       // { kind, key }
+  connectTo: null,         // { kind, key }
+};
+
+const PLAYBOOKS = [
+  { id: "exposure", label: "Exposure Brief", cq: "CQ1 · CQ3 · CQ6 · CQ7 · CQ11" },
+  { id: "vuln", label: "Vulnerability Blast Radius", cq: "CQ1 · CQ2 · CQ5" },
+  { id: "ai", label: "AI Attack Surface", cq: "CQ14" },
+  { id: "connect", label: "Find Connection", cq: "CQ8 · CQ9" },
+];
+
+const AI_ROLE_FILTERS = [
+  ["", "All AI"],
+  ["ai-role/weapon", "Weapon"],
+  ["ai-role/unsanctioned-agent", "Unsanctioned agent"],
+  ["ai-role/target", "Target"],
+  ["ai-role/surface", "Surface"],
+];
+
+const EXPLOIT_TECH_IDS = new Set(["T1190", "T1133", "T1210", "T1203", "T1068", "T1195", "T1199"]);
+
+function bestGrade(grades, fallback = "claimed") {
+  let best = null;
+  let bestIdx = 99;
+  for (const g of grades) {
+    if (!g) continue;
+    const idx = GRADES.indexOf(g);
+    if (idx >= 0 && idx < bestIdx) { bestIdx = idx; best = g; }
+  }
+  return best || fallback;
 }
-// a search box over the whole graph with a list of matches (arrow keys, Enter)
-function kgPicker(placeholder, onPick) {
+
+function groupTrend90(groupKey, rows) {
+  let maxD = (D && D.meta && D.meta.last_date ? D.meta.last_date.slice(0, 10) : "") || "";
+  if (!maxD) for (const r of rows) if (r.date && r.date > maxD) maxD = r.date;
+  if (!maxD) return { cur: 0, prev: 0, short: "", full: "No date history", cls: "flat" };
+  const endMs = Date.parse(maxD), curStart = endMs - 90 * 864e5, prevStart = endMs - 180 * 864e5;
+  let cur = 0, prev = 0;
+  for (const r of rows) {
+    if (!r.date || !r.groups.includes(groupKey)) continue;
+    const t = Date.parse(r.date);
+    if (t > curStart && t <= endMs) cur++;
+    else if (t > prevStart && t <= curStart) prev++;
+  }
+  if (prev > 0) {
+    const pctDiff = Math.round(((cur - prev) / prev) * 100);
+    if (pctDiff > 0) return { cur, prev, short: `▲ +${pctDiff}%`, full: `▲ +${pctDiff}% vs prior 90d (${cur} vs ${prev})`, cls: "up" };
+    if (pctDiff < 0) return { cur, prev, short: `▼ ${pctDiff}%`, full: `▼ ${pctDiff}% vs prior 90d (${cur} vs ${prev})`, cls: "down" };
+    return { cur, prev, short: "• 0%", full: `• 0% vs prior 90d (${cur} vs ${prev})`, cls: "flat" };
+  }
+  if (cur > 0) return { cur, prev, short: `▲ ${cur} new`, full: `▲ ${cur} in last 90d (0 prior)`, cls: "up" };
+  return { cur, prev, short: "", full: "0 attacks in last 90d", cls: "flat" };
+}
+
+function rankedVulns() {
+  const E = KG.ent || {}, I = KG.idx;
+  if (!E.vulns || !I) return [];
+  return Object.entries(E.vulns).map(([k, v]) => {
+    const by = [...(I.vulnBy.get(k) || new Map()).keys()];
+    const groups = by.filter((x) => x.startsWith("group/"));
+    const camps = by.filter((x) => x.startsWith("campaign/"));
+    const stated = (I.stated.get(k) || []).length;
+    const possible = (I.possible.get(k) || []).length;
+    const score = groups.length * 12 + camps.length * 4 + (v.kev ? 8 : 0) + (v.ransomware ? 4 : 0)
+      + (v.epss || 0) * 6 + stated * 3 + Math.min(12, possible * 0.5) + (v.product ? 1 : 0);
+    return { key: k, v, groups, camps, stated, possible, score };
+  }).sort((a, b) => b.score - a.score || (b.v.cvss || 0) - (a.v.cvss || 0) || a.key.localeCompare(b.key));
+}
+
+function defaultSector(rows) {
+  const counts = countBy(rows, "sector");
+  if (counts.some(([k]) => k === "sector/healthcare")) return "sector/healthcare";
+  if (counts.length) return counts[0][0];
+  const allS = KG.all("sector");
+  if (allS.some(([k]) => k === "sector/healthcare")) return "sector/healthcare";
+  return allS[0] ? allS[0][0] : "__all__";
+}
+
+function edgeEvidenceSummary(edges) {
+  let stated = 0, claimed = 0, inferred = 0, spec = 0;
+  for (const e of edges) {
+    if (e.grade === "claimed") claimed++;
+    else if (e.grade === "inferred") inferred++;
+    else if (e.grade === "speculative") spec++;
+    else stated++;
+  }
+  const parts = [];
+  if (stated) parts.push(`${fmt.format(stated)} stated`);
+  if (claimed) parts.push(`${fmt.format(claimed)} claimed`);
+  if (inferred) parts.push(`${fmt.format(inferred)} inferred`);
+  if (spec) parts.push(`${fmt.format(spec)} suspected`);
+  return parts.join(" · ") || "0 links";
+}
+
+// ------------------------------------------------------------------ 4 Guided DevSecOps Playbook Builders
+
+// Playbook 1: Exposure Brief (CQ1 / CQ3 / CQ6 / CQ7 / CQ11)
+function buildExposureBrief(rows) {
+  const E = KG.ent || {}, I = KG.idx;
+  const activeSector = KG_UI.sector || defaultSector(rows);
+  const sectorRows = activeSector === "__all__" ? rows : rows.filter((r) => r.sector === activeSector);
+  const category = KG_UI.category || "";
+
+  // Count groups hitting this sector/region
+  const groupCounts = countBy(sectorRows, "groups", true);
+  let rankedGroups = groupCounts;
+  let categoryFallback = false;
+  if (category) {
+    const matching = groupCounts.filter(([g]) => {
+      const gCves = Object.keys((E.groups[g] || {}).cves || {});
+      if (gCves.some((v) => (E.vulns[v] || {}).category === category)) return true;
+      return sectorRows.some((r) => r.groups.includes(g) && [...r.vulns, ...r.vulns_inferred].some((v) => (E.vulns[v] || {}).category === category));
+    });
+    if (matching.length) rankedGroups = matching;
+    else categoryFallback = true;
+  }
+  const topGroups = rankedGroups.slice(0, 6);
+  const topGroupSet = new Set(topGroups.map(([g]) => g));
+
+  // Column 1: Your context (Sector + Region)
+  const sectorNode = activeSector === "__all__"
+    ? { id: "context|all-sectors", kind: "context", key: "all", label: "All sectors", sub: `${fmt.format(sectorRows.length)} attacks`, family: "context", glyph: "Se" }
+    : { id: gvId("sector", activeSector), kind: "sector", key: activeSector, label: KG.name("sector", activeSector), sub: `${fmt.format(sectorRows.length)} attacks` };
+
+  const regionCounts = countBy(sectorRows.filter((r) => REGION[r.country]).map((r) => ({ reg: REGION[r.country] })), "reg");
+  const topRegion = regionCounts[0] ? `${REGION_NAMES[regionCounts[0][0]]} (${pct(regionCounts[0][1], sectorRows.length)})` : `${S.from}–${S.to}`;
+  const regionNode = S.region
+    ? { id: `region|${S.region}`, kind: "region", key: S.region, label: REGION_NAMES[S.region], sub: `${S.from}–${S.to} · ${fmt.format(sectorRows.length)} attacks`, family: "context", glyph: "Re" }
+    : { id: "region|global", kind: "region", key: "global", label: "Whole world", sub: `${S.from}–${S.to} · ${topRegion}`, family: "context", glyph: "Re" };
+
+  const col1 = [sectorNode, regionNode];
+  if (category) {
+    col1.push({ id: gvId("category", category), kind: "category", key: category, label: KG.name("category", category), sub: categoryFallback ? "no direct group match" : "filtered product focus" });
+  }
+
+  // Column 2: Active groups (top 6)
+  const col2 = [];
+  const edges = [];
+  for (const [g, hits] of topGroups) {
+    const gRows = sectorRows.filter((r) => r.groups.includes(g));
+    const grade = bestGrade(gRows.map((r) => r.group_grade || r.victim_grade), "claimed");
+    const trend = groupTrend90(g, sectorRows);
+    const gid = gvId("group", g);
+    col2.push({
+      id: gid,
+      kind: "group",
+      key: g,
+      label: KG.name("group", g),
+      sub: `${fmt.format(hits)} attacks${trend.short ? " · " + trend.short : ""}`,
+      data: { hits, trend, sector: activeSector },
+    });
+    edges.push({ from: sectorNode.id, to: gid, rel: "targeted by", grade, weight: hits });
+    edges.push({ from: regionNode.id, to: gid, rel: "active in", grade, weight: hits });
+  }
+
+  // Column 3: Weak points (top 7 CVEs and/or reported entry points linked to Col 2 groups)
+  const cveInfo = new Map();  // vulnKey -> { groups: Map<g, grade>, stated: n, inferred: n, score }
+  for (const [g] of topGroups) {
+    const gObj = E.groups[g] || {};
+    for (const [v, gr] of Object.entries(gObj.cves || {})) {
+      if (category && (E.vulns[v] || {}).category !== category) continue;
+      const rec = cveInfo.get(v) || cveInfo.set(v, { groups: new Map(), stated: 0, inferred: 0 }).get(v);
+      rec.groups.set(g, gr || "attributed");
+    }
+  }
+  for (const r of sectorRows) {
+    const rGroups = r.groups.filter((g) => topGroupSet.has(g));
+    if (!rGroups.length) continue;
+    for (const v of r.vulns || []) {
+      if (category && (E.vulns[v] || {}).category !== category) continue;
+      const rec = cveInfo.get(v) || cveInfo.set(v, { groups: new Map(), stated: 0, inferred: 0 }).get(v);
+      rec.stated++;
+      for (const g of rGroups) rec.groups.set(g, bestGrade([rec.groups.get(g), r.victim_grade || "attributed"], "attributed"));
+    }
+    for (const v of r.vulns_inferred || []) {
+      if (category && (E.vulns[v] || {}).category !== category) continue;
+      const rec = cveInfo.get(v) || cveInfo.set(v, { groups: new Map(), stated: 0, inferred: 0 }).get(v);
+      rec.inferred++;
+      for (const g of rGroups) if (!rec.groups.has(g)) rec.groups.set(g, "inferred");
+    }
+  }
+  const rankedCves = [...cveInfo.entries()].map(([v, rec]) => {
+    const vObj = E.vulns[v] || {};
+    const score = rec.groups.size * 5 + rec.stated * 3 + (vObj.kev ? 3 : 0) + (vObj.epss || 0) * 2 + (rec.inferred ? 1 : 0);
+    return { kind: "vuln", key: v, rec, vObj, score };
+  }).sort((a, b) => b.score - a.score || (b.vObj.cvss || 0) - (a.vObj.cvss || 0));
+
+  // Reported non-unknown entry points across Col 2 groups (CQ11)
+  const entryInfo = new Map();
+  for (const r of sectorRows) {
+    const rGroups = r.groups.filter((g) => topGroupSet.has(g));
+    if (!rGroups.length) continue;
+    for (const ep of r.entry || []) {
+      if (!ep || ep === "entry-point/unknown") continue;
+      const rec = entryInfo.get(ep) || entryInfo.set(ep, { groups: new Map(), count: 0 }).get(ep);
+      rec.count++;
+      for (const g of rGroups) rec.groups.set(g, bestGrade([rec.groups.get(g), r.victim_grade], "attributed"));
+    }
+  }
+  const rankedEntries = [...entryInfo.entries()].map(([ep, rec]) => ({ kind: "entry", key: ep, rec }))
+    .sort((a, b) => b.rec.count - a.rec.count || b.rec.groups.size - a.rec.groups.size);
+
+  const col3 = [];
+  const cveCap = !category && rankedEntries.length ? Math.min(5, rankedCves.length) : Math.min(7, rankedCves.length);
+  const pickedCves = rankedCves.slice(0, cveCap);
+  const pickedEntries = category ? [] : rankedEntries.slice(0, Math.min(2, 7 - pickedCves.length));
+  const extraCves = rankedCves.slice(cveCap, cveCap + Math.max(0, 7 - pickedCves.length - pickedEntries.length));
+  const weakPoints = [...pickedCves, ...extraCves, ...pickedEntries];
+
+  for (const wp of weakPoints) {
+    if (wp.kind === "vuln") {
+      const vObj = wp.vObj, nid = gvId("vuln", wp.key);
+      const bits = [
+        vObj.product ? agClip(vObj.product, 16) : null,
+        vObj.kev ? "KEV" : null,
+        vObj.cvss != null ? `CVSS ${vObj.cvss}` : null,
+      ].filter(Boolean);
+      col3.push({
+        id: nid,
+        kind: "vuln",
+        key: wp.key,
+        label: KG.name("vuln", wp.key),
+        sub: bits.join(" · ") || `${wp.rec.groups.size} active group${wp.rec.groups.size === 1 ? "" : "s"}`,
+        data: { groups: [...wp.rec.groups.keys()], stated: wp.rec.stated, inferred: wp.rec.inferred },
+      });
+      for (const [g, gr] of wp.rec.groups.entries()) {
+        edges.push({ from: gvId("group", g), to: nid, rel: "exploits", grade: gr || "attributed", weight: 1 + wp.rec.stated });
+      }
+      if (category) edges.push({ from: gvId("category", category), to: nid, rel: "product category", grade: "inferred", weight: 1 });
+    } else {
+      const nid = `entry|${wp.key}`;
+      col3.push({
+        id: nid,
+        kind: "entry",
+        key: wp.key,
+        label: lab(wp.key),
+        sub: `${fmt.format(wp.rec.count)} attacks · ${wp.rec.groups.size} groups`,
+        family: "exposure",
+        glyph: "En",
+        data: { groups: [...wp.rec.groups.keys()], count: wp.rec.count },
+      });
+      for (const [g, gr] of wp.rec.groups.entries()) {
+        edges.push({ from: gvId("group", g), to: nid, rel: "enters via", grade: gr || "attributed", weight: wp.rec.count });
+      }
+    }
+  }
+
+  // Column 4: Techniques (top 7, prioritising initial-access first!)
+  const techInfo = new Map();
+  for (const [g] of topGroups) {
+    for (const t of (E.groups[g] || {}).techniques || []) {
+      const rec = techInfo.get(t) || techInfo.set(t, { groups: new Set(), attacks: 0 }).get(t);
+      rec.groups.add(g);
+    }
+  }
+  for (const r of sectorRows) {
+    const rGroups = r.groups.filter((g) => topGroupSet.has(g));
+    if (!rGroups.length) continue;
+    for (const t of r.techniques || []) {
+      const rec = techInfo.get(t) || techInfo.set(t, { groups: new Set(), attacks: 0 }).get(t);
+      rec.attacks++;
+      for (const g of rGroups) rec.groups.add(g);
+    }
+  }
+  const rankedTechs = [...techInfo.entries()].map(([t, rec]) => {
+    const tObj = E.techniques[t] || {};
+    const isInitial = (tObj.tactics || []).includes("initial-access");
+    return { key: t, tObj, isInitial, groups: rec.groups, attacks: rec.attacks };
+  }).sort((a, b) => (b.isInitial - a.isInitial) || (b.groups.size - a.groups.size) || (b.attacks - a.attacks) || a.key.localeCompare(b.key))
+    .slice(0, 7);
+
+  const col4 = [];
+  for (const tc of rankedTechs) {
+    const tid = gvId("technique", tc.key);
+    col4.push({
+      id: tid,
+      kind: "technique",
+      key: tc.key,
+      label: KG.name("technique", tc.key),
+      sub: `${tc.isInitial ? "Initial access · " : ""}${tc.groups.size}/${topGroups.length} groups`,
+      data: { isInitial: tc.isInitial, groups: [...tc.groups], totalGroups: topGroups.length },
+    });
+    for (const g of tc.groups) {
+      edges.push({ from: gvId("group", g), to: tid, rel: "uses", grade: "attributed", weight: 1 });
+    }
+  }
+
+  // Link Weak Points (Col 3) → matching Techniques (Col 4) where causally aligned (graded inferred)
+  for (const wp of weakPoints) {
+    const wpId = wp.kind === "vuln" ? gvId("vuln", wp.key) : `entry|${wp.key}`;
+    const wpGroups = new Set(wp.rec.groups.keys());
+    const matched = rankedTechs.filter((tc) => {
+      if (![...tc.groups].some((g) => wpGroups.has(g))) return false;
+      const code = (tc.tObj.id || "").split(".")[0];
+      if (wp.kind === "vuln") return EXPLOIT_TECH_IDS.has(code);
+      const k = wp.key.toLowerCase();
+      if (k.includes("phish")) return code === "T1566";
+      if (k.includes("cred") || k.includes("account")) return code === "T1078" || code === "T1133";
+      if (k.includes("supplier") || k.includes("supply")) return code === "T1199" || code === "T1195";
+      if (k.includes("vuln") || k.includes("exploit")) return EXPLOIT_TECH_IDS.has(code);
+      return false;
+    });
+    const targets = matched.length ? matched.slice(0, 2) : rankedTechs.filter((tc) => tc.isInitial && [...tc.groups].some((g) => wpGroups.has(g))).slice(0, 1);
+    for (const tc of targets) {
+      edges.push({ from: wpId, to: gvId("technique", tc.key), rel: wp.kind === "vuln" ? "exploited via" : "maps to", grade: "inferred", weight: 1 });
+    }
+  }
+
+  // Column 5: Actions · Mitigations (top 6 ranked by how many active groups in Col 2 they interrupt!)
+  const mitInfo = new Map();
+  for (const tc of rankedTechs) {
+    for (const m of (tc.tObj.mitigations || [])) {
+      const rec = mitInfo.get(m) || mitInfo.set(m, { groups: new Set(), techs: [] }).get(m);
+      rec.techs.push(tc.key);
+      for (const g of tc.groups) rec.groups.add(g);
+    }
+  }
+  const rankedMits = [...mitInfo.entries()].map(([m, rec]) => ({ key: m, groups: rec.groups, techs: rec.techs }))
+    .sort((a, b) => (b.groups.size - a.groups.size) || (b.techs.length - a.techs.length) || ((I.mitTechs.get(b.key) || new Map()).size - (I.mitTechs.get(a.key) || new Map()).size))
+    .slice(0, 6);
+
+  const col5 = [];
+  for (const mt of rankedMits) {
+    const mid = gvId("mitigation", mt.key);
+    col5.push({
+      id: mid,
+      kind: "mitigation",
+      key: mt.key,
+      label: KG.name("mitigation", mt.key),
+      sub: `blocks ${mt.groups.size}/${topGroups.length} groups`,
+      data: { blockedGroups: [...mt.groups], coveredTechs: mt.techs, totalGroups: topGroups.length },
+    });
+    for (const t of mt.techs) {
+      edges.push({ from: gvId("technique", t), to: mid, rel: "mitigated by", grade: "attributed", weight: mt.groups.size });
+    }
+  }
+
+  const columns = [
+    { id: "context", title: "1. Your context", nodes: col1 },
+    { id: "groups", title: "2. Active groups", subtitle: `${col2.length} top`, nodes: col2 },
+    { id: "weakpoints", title: "3. Weak points", subtitle: `${col3.length} linked`, nodes: col3 },
+    { id: "techniques", title: "4. Techniques", subtitle: "initial access first", nodes: col4 },
+    { id: "mitigations", title: "5. Actions · Mitigations", subtitle: "by groups blocked", nodes: col5 },
+  ];
+
+  const topMit = col5[0] || null;
+  const topWp = col3[0] || null;
+  const summary = [
+    {
+      label: "Top action",
+      value: topMit ? `${topMit.label} (${topMit.sub})` : "No mapped ATT&CK mitigations in view",
+      family: "defence",
+      nodeId: topMit ? topMit.id : null,
+    },
+    {
+      label: "Primary weak point",
+      value: topWp ? `${topWp.label}${topWp.sub ? " · " + topWp.sub : ""}` : "No CVE or entry point linked to active groups",
+      family: "exposure",
+      nodeId: topWp ? topWp.id : null,
+    },
+    {
+      label: "Evidence on screen",
+      value: edgeEvidenceSummary(edges),
+      family: "context",
+      nodeId: null,
+    },
+  ];
+
+  return {
+    playbook: "exposure",
+    sector: activeSector,
+    columns,
+    edges,
+    summary,
+    brief: {
+      eyebrow: "Exposure Brief · CQ1 · CQ3 · CQ6 · CQ7 · CQ11",
+      title: activeSector === "__all__" ? "Global exposure to defence" : `${KG.name("sector", activeSector)} exposure to defence`,
+      text: `${fmt.format(sectorRows.length)} attacks in the current filter, showing the ${col2.length} most active groups, their exploited CVEs and entry points, initial-access techniques, and the mitigations that interrupt the most groups.`,
+      highlights: [topMit, topWp, col2[0]].filter(Boolean),
+    },
+  };
+}
+
+// Playbook 2: Vulnerability Blast Radius (CQ1 / CQ2 / CQ5)
+function buildVulnBlastRadius(rows) {
+  const E = KG.ent || {}, I = KG.idx;
+  const ranked = rankedVulns();
+  const cveKey = (KG_UI.cve && E.vulns && E.vulns[KG_UI.cve]) ? KG_UI.cve : (ranked[0] ? ranked[0].key : null);
+  if (!cveKey) {
+    return {
+      playbook: "vuln",
+      columns: [],
+      edges: [],
+      summary: [{ label: "Vulnerabilities", value: "No vulnerability reference data loaded", family: "exposure" }],
+      brief: { eyebrow: "Vulnerability Blast Radius", title: "No CVE selected", text: "No vulnerabilities are available in the loaded reference data.", highlights: [] },
+    };
+  }
+
+  const vObj = E.vulns[cveKey] || {};
+  const vid = gvId("vuln", cveKey);
+  const daysToKev = vObj.published && vObj.kev ? days(vObj.published, vObj.kev) : null;
+  const statedN = rows.filter((r) => r.vulns.includes(cveKey)).length;
+  const possN = rows.filter((r) => r.vulns_inferred.includes(cveKey)).length;
+
+  // Column 1: Vendor, Product & Product Category (+ CWE)
+  const col1 = [];
+  const edges = [];
+  if (vObj.vendor) {
+    const id = gvId("vendor", vObj.vendor);
+    col1.push({ id, kind: "vendor", key: vObj.vendor, label: vObj.vendor, sub: "vendor" });
+    edges.push({ from: id, to: vid, rel: "vendor of", grade: "attributed", weight: 2 });
+  }
+  if (vObj.product) {
+    const id = `product|${vObj.product}`;
+    col1.push({ id, kind: "product", key: vObj.product, label: vObj.product, sub: vObj.vendor || "affected product", family: "exposure", glyph: "Pr" });
+    edges.push({ from: id, to: vid, rel: "affected by", grade: "attributed", weight: 2 });
+  }
+  if (vObj.category) {
+    const id = gvId("category", vObj.category);
+    col1.push({ id, kind: "category", key: vObj.category, label: KG.name("category", vObj.category), sub: "inferred product category" });
+    edges.push({ from: id, to: vid, rel: "product category", grade: "inferred", weight: 2 });
+  }
+  if (vObj.cwe && vObj.cwe[0]) {
+    const w = vObj.cwe[0], id = gvId("weakness", w);
+    col1.push({ id, kind: "weakness", key: w, label: KG.name("weakness", w), sub: "weakness (CWE)" });
+    edges.push({ from: id, to: vid, rel: "weakness", grade: "attributed", weight: 1 });
+  }
+  if (!col1.length) {
+    col1.push({ id: "product|unknown", kind: "product", key: "unknown", label: "Product not specified", sub: "CVE reference", family: "exposure", glyph: "Pr" });
+    edges.push({ from: "product|unknown", to: vid, rel: "affected by", grade: "attributed", weight: 1 });
+  }
+
+  // Column 2: Selected CVE
+  const cveMetrics = [
+    vObj.cvss != null ? `CVSS ${vObj.cvss}` : null,
+    vObj.epss != null ? `EPSS ${(100 * vObj.epss).toFixed(0)}%` : null,
+    vObj.kev ? (daysToKev != null ? `KEV (${daysToKev}d)` : "CISA KEV") : "not in KEV",
+  ].filter(Boolean).join(" · ");
+  const cveNode = {
+    id: vid,
+    kind: "vuln",
+    key: cveKey,
+    label: KG.name("vuln", cveKey),
+    sub: cveMetrics,
+    data: { daysToKev, statedN, possN },
+  };
+  const col2 = [cveNode];
+
+  // Column 3: Groups & Campaigns exploiting this CVE
+  const byMap = I.vulnBy.get(cveKey) || new Map();
+  const groupHits = new Map();
+  for (const r of rows) for (const g of r.groups) groupHits.set(g, (groupHits.get(g) || 0) + 1);
+
+  // Also include any groups from stated/inferred attacks in `rows`
+  const exploitingGroups = new Map();
+  for (const [k, gr] of byMap.entries()) {
+    if (k.startsWith("group/")) exploitingGroups.set(k, gr || "attributed");
+  }
+  for (const r of rows) {
+    if (r.vulns.includes(cveKey)) for (const g of r.groups) exploitingGroups.set(g, bestGrade([exploitingGroups.get(g), r.victim_grade || "attributed"], "attributed"));
+    if (r.vulns_inferred.includes(cveKey)) for (const g of r.groups) if (!exploitingGroups.has(g)) exploitingGroups.set(g, "inferred");
+  }
+  const topGroups = [...exploitingGroups.entries()]
+    .sort((a, b) => (groupHits.get(b[0]) || 0) - (groupHits.get(a[0]) || 0) || a[0].localeCompare(b[0]))
+    .slice(0, 6);
+  const topCampaigns = [...byMap.entries()].filter(([k]) => k.startsWith("campaign/")).slice(0, 3);
+
+  const col3 = [];
+  for (const [g, gr] of topGroups) {
+    const gid = gvId("group", g);
+    const hits = groupHits.get(g) || 0;
+    col3.push({
+      id: gid,
+      kind: "group",
+      key: g,
+      label: KG.name("group", g),
+      sub: `${fmt.format(hits)} attacks · ${gr}`,
+      data: { hits, grade: gr },
+    });
+    edges.push({ from: vid, to: gid, rel: "exploited by", grade: gr, weight: 1 + hits });
+  }
+  for (const [c, gr] of topCampaigns) {
+    const cid = gvId("mcampaign", c), cObj = E.campaigns[c] || {};
+    col3.push({
+      id: cid,
+      kind: "mcampaign",
+      key: c,
+      label: KG.name("mcampaign", c),
+      sub: [cObj.first, cObj.last].filter(Boolean).map((d) => d.slice(0, 7)).join("–") || "ATT&CK campaign",
+    });
+    edges.push({ from: vid, to: cid, rel: "exploited in", grade: gr || "attributed", weight: 2 });
+  }
+
+  // Column 4: Exposed Sectors hit by those groups + Top Mitigations countering those groups
+  const sectorMap = new Map();  // sectorKey -> { count, groups: Map<g, grade> }
+  const topGroupSet = new Set(topGroups.map(([g]) => g));
+  for (const r of rows) {
+    if (!r.sector) continue;
+    const rg = r.groups.filter((g) => topGroupSet.has(g));
+    if (!rg.length) continue;
+    const rec = sectorMap.get(r.sector) || sectorMap.set(r.sector, { count: 0, groups: new Map() }).get(r.sector);
+    rec.count++;
+    for (const g of rg) rec.groups.set(g, bestGrade([rec.groups.get(g), r.victim_grade], "claimed"));
+  }
+  const topSectors = [...sectorMap.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, 5);
+
+  const mitMap = new Map();  // mitKey -> { groups: Set<g>, techs: Set<t> }
+  for (const [g] of topGroups) {
+    for (const t of (E.groups[g] || {}).techniques || []) {
+      for (const m of (E.techniques[t] || {}).mitigations || []) {
+        const rec = mitMap.get(m) || mitMap.set(m, { groups: new Set(), techs: new Set() }).get(m);
+        rec.groups.add(g);
+        rec.techs.add(t);
+      }
+    }
+  }
+  const topMits = [...mitMap.entries()]
+    .sort((a, b) => (b[1].groups.size - a[1].groups.size) || (b[1].techs.size - a[1].techs.size))
+    .slice(0, 4);
+
+  const col4 = [];
+  for (const [s, rec] of topSectors) {
+    const sid = gvId("sector", s);
+    col4.push({
+      id: sid,
+      kind: "sector",
+      key: s,
+      label: KG.name("sector", s),
+      sub: `${fmt.format(rec.count)} attacks · ${rec.groups.size} groups`,
+    });
+    for (const [g, gr] of rec.groups.entries()) {
+      edges.push({ from: gvId("group", g), to: sid, rel: "targets", grade: gr, weight: rec.count });
+    }
+  }
+  for (const [m, rec] of topMits) {
+    const mid = gvId("mitigation", m);
+    col4.push({
+      id: mid,
+      kind: "mitigation",
+      key: m,
+      label: KG.name("mitigation", m),
+      sub: `blocks ${rec.groups.size}/${topGroups.length} groups`,
+      data: { blockedGroups: [...rec.groups], coveredTechs: [...rec.techs], totalGroups: topGroups.length },
+    });
+    for (const g of rec.groups) {
+      edges.push({ from: gvId("group", g), to: mid, rel: "countered by", grade: "attributed", weight: rec.techs.size });
+    }
+  }
+
+  const columns = [
+    { id: "product", title: "1. Product & category", nodes: col1 },
+    { id: "cve", title: "2. Selected CVE", nodes: col2 },
+    { id: "actors", title: "3. Groups & campaigns", subtitle: `${col3.length} linked`, nodes: col3 },
+    { id: "impact", title: "4. Sectors & mitigations", subtitle: `${topSectors.length} sectors · ${topMits.length} mitigations`, nodes: col4 },
+  ];
+
+  const topMitNode = col4.find((n) => n.kind === "mitigation") || null;
+  const urgencyBits = [
+    KG.name("vuln", cveKey),
+    vObj.cvss != null ? `CVSS ${vObj.cvss}` : null,
+    vObj.epss != null ? `EPSS ${(100 * vObj.epss).toFixed(1)}%` : null,
+    vObj.kev ? `KEV ${vObj.kev}${daysToKev != null ? ` (${daysToKev}d patch window)` : ""}` : "not yet in KEV",
+  ].filter(Boolean).join(" · ");
+
+  return {
+    playbook: "vuln",
+    cve: cveKey,
+    columns,
+    edges,
+    summary: [
+      { label: "Patch urgency", value: urgencyBits, family: "exposure", nodeId: vid },
+      { label: "Blast radius", value: `${topGroups.length} groups · ${topCampaigns.length} campaigns · ${topSectors.length} exposed sectors`, family: "threat", nodeId: col3[0] ? col3[0].id : null },
+      { label: topMitNode ? "Top mitigation" : "Linked attacks", value: topMitNode ? `${topMitNode.label} (${topMitNode.sub})` : `${fmt.format(statedN)} stated · ${fmt.format(possN)} possible attacks`, family: "defence", nodeId: topMitNode ? topMitNode.id : null },
+    ],
+    brief: {
+      eyebrow: "Vulnerability Blast Radius · CQ1 · CQ2 · CQ5",
+      title: `${KG.name("vuln", cveKey)}${vObj.product ? " — " + vObj.product : ""}`,
+      text: `${fmt.format(statedN)} stated and ${fmt.format(possN)} inferred attacks in view. Click the CVE card for patch urgency, or any edge to read source quotes.`,
+      highlights: [cveNode, topMitNode, col3[0]].filter(Boolean),
+    },
+  };
+}
+
+// Playbook 3: AI Attack Surface (CQ14)
+function buildAiAttackSurface(rows) {
+  const E = KG.ent || {};
+  const allAi = rows.filter((r) => (r.ai_roles || []).length || r.ai_agents || (r.swarm || []).length);
+  const aiRows = KG_UI.aiRole ? allAi.filter((r) => (r.ai_roles || []).includes(KG_UI.aiRole)) : allAi;
+
+  if (!aiRows.length) {
+    return {
+      playbook: "ai",
+      allAiCount: allAi.length,
+      roleCounts: new Map(),
+      columns: [],
+      edges: [],
+      summary: [{ label: "AI attacks", value: "No AI-involved attacks match the current filter", family: "behaviour" }],
+      brief: { eyebrow: "AI Attack Surface · CQ14", title: "No AI incidents in selection", text: "Widen the year, region, evidence or AI-role filter to inspect AI-involved attacks.", highlights: [] },
+    };
+  }
+
+  // Count per AI role across allAi (for filter pills) and across aiRows (for Col 1)
+  const roleCounts = new Map();
+  for (const r of allAi) for (const ar of r.ai_roles || []) roleCounts.set(ar, (roleCounts.get(ar) || 0) + 1);
+
+  const rolesOfRow = (r) => {
+    const rs = (r.ai_roles || []).filter((ar) => !KG_UI.aiRole || ar === KG_UI.aiRole);
+    return rs.length ? rs : ["ai-role/unspecified"];
+  };
+
+  // Column 1: AI Roles present
+  const col1Counts = new Map();
+  for (const r of aiRows) for (const ar of rolesOfRow(r)) col1Counts.set(ar, (col1Counts.get(ar) || 0) + 1);
+  const col1 = [...col1Counts.entries()].sort((a, b) => b[1] - a[1]).map(([ar, cnt]) => ({
+    id: ar === "ai-role/unspecified" ? "ai_role|unspecified" : gvId("ai_role", ar),
+    kind: "ai_role",
+    key: ar,
+    label: ar === "ai-role/unspecified" ? "AI agents (role unspecified)" : KG.name("ai_role", ar),
+    sub: `${fmt.format(cnt)} AI attack${cnt === 1 ? "" : "s"}`,
+    family: "behaviour",
+    glyph: "AI",
+  }));
+
+  // Column 2: Techniques (MITRE ATLAS AML.T… & ATT&CK), Entry Points, or Attack Types
+  const mechMap = new Map();  // id -> { id, kind, key, label, isAtlas, priority, count, rows: [] }
+  const addMech = (kind, key, label, priority, r) => {
+    const id = kind === "technique" ? gvId("technique", key) : `${kind}|${key}`;
+    const rec = mechMap.get(id) || mechMap.set(id, { id, kind, key, label, priority, count: 0, rows: [] }).get(id);
+    rec.count++;
+    rec.rows.push(r);
+  };
+  for (const r of aiRows) {
+    let hadTech = false;
+    for (const t of r.techniques || []) {
+      const lbl = techName(t);
+      const isAtlas = /^AML\./i.test(lbl) || t.includes("atlas");
+      addMech("technique", t, lbl, isAtlas ? 4 : 3, r);
+      hadTech = true;
+    }
+    for (const ep of r.entry || []) {
+      if (ep && ep !== "entry-point/unknown") addMech("entry", ep, lab(ep), 2, r);
+    }
+    if (!hadTech) {
+      for (const ty of r.types || []) {
+        if (ty && ty !== "attack-type/unknown") addMech("type", ty, lab(ty), 1, r);
+      }
+    }
+  }
+  const topMechs = [...mechMap.values()]
+    .sort((a, b) => (b.priority - a.priority) || (b.count - a.count) || a.label.localeCompare(b.label))
+    .slice(0, 7);
+  const mechIds = new Set(topMechs.map((m) => m.id));
+  const col2 = topMechs.map((m) => ({
+    id: m.id,
+    kind: m.kind,
+    key: m.key,
+    label: m.label,
+    sub: `${m.priority === 4 ? "ATLAS · " : m.kind === "technique" ? "ATT&CK · " : m.kind === "entry" ? "Entry · " : "Type · "}${fmt.format(m.count)} attacks`,
+    family: m.kind === "entry" ? "exposure" : "behaviour",
+    glyph: m.priority === 4 ? "AML" : m.kind === "technique" ? "T" : m.kind === "entry" ? "En" : "Ty",
+  }));
+
+  // Column 3: Affected Sectors
+  const secCounts = countBy(aiRows, "sector").slice(0, 7);
+  const secSet = new Set(secCounts.map(([s]) => s));
+  const col3 = secCounts.map(([s, cnt]) => ({
+    id: gvId("sector", s),
+    kind: "sector",
+    key: s,
+    label: KG.name("sector", s),
+    sub: `${fmt.format(cnt)} AI attack${cnt === 1 ? "" : "s"}`,
+  }));
+
+  // Column 4: Top 7 Notable Real AI Incidents
+  const rankIncident = (r) => {
+    const g = GRADES.indexOf(r.ai_grade || r.victim_grade || "speculative");
+    return (g < 0 ? 9 : g) * 10 + (r.named ? 0 : 4);
+  };
+  const topIncidents = [...aiRows].sort((a, b) => rankIncident(a) - rankIncident(b) || (b.date || "").localeCompare(a.date || "")).slice(0, 7);
+  const col4 = topIncidents.map((r) => ({
+    id: `attack|${r.id}`,
+    kind: "attack",
+    key: r.id,
+    label: victimText(r),
+    sub: [r.date || "date unknown", r.ai_grade || r.victim_grade].filter(Boolean).join(" · "),
+    family: "event",
+    glyph: "A",
+    data: { attackRow: r },
+  }));
+
+  // Build edges between Col 1 → Col 2 → Col 3 → Col 4
+  const edges = [];
+  const edgeAcc = new Map();
+  const addEdge = (from, to, rel, grade) => {
+    const id = `${from}~${to}~${rel}`;
+    const rec = edgeAcc.get(id) || edgeAcc.set(id, { from, to, rel, grades: [], weight: 0 }).get(id);
+    rec.grades.push(grade);
+    rec.weight++;
+  };
+
+  const rowMechs = (r) => {
+    const out = [];
+    for (const t of r.techniques || []) { const id = gvId("technique", t); if (mechIds.has(id)) out.push({ id, rel: "uses" }); }
+    for (const ep of r.entry || []) { const id = `entry|${ep}`; if (mechIds.has(id)) out.push({ id, rel: "enters via" }); }
+    for (const ty of r.types || []) { const id = `type|${ty}`; if (mechIds.has(id)) out.push({ id, rel: "causes" }); }
+    return out;
+  };
+
+  for (const r of aiRows) {
+    const gr = r.ai_grade || r.victim_grade || "attributed";
+    const rRoles = rolesOfRow(r).map((ar) => (ar === "ai-role/unspecified" ? "ai_role|unspecified" : gvId("ai_role", ar)));
+    const rMechs = rowMechs(r);
+    const sid = r.sector && secSet.has(r.sector) ? gvId("sector", r.sector) : null;
+    for (const rid of rRoles) {
+      for (const m of rMechs) addEdge(rid, m.id, m.rel, gr);
+      if (!rMechs.length && sid) addEdge(rid, sid, "affects", gr);
+    }
+    if (sid) {
+      for (const m of rMechs) addEdge(m.id, sid, "impacts", gr);
+    }
+  }
+  for (const r of topIncidents) {
+    const aid = `attack|${r.id}`;
+    const gr = r.ai_grade || r.victim_grade || "attributed";
+    if (r.sector && secSet.has(r.sector)) {
+      addEdge(gvId("sector", r.sector), aid, "incident", gr);
+    } else {
+      const rMechs = rowMechs(r);
+      if (rMechs.length) addEdge(rMechs[0].id, aid, "incident", gr);
+      else {
+        const ar = rolesOfRow(r)[0];
+        addEdge(ar === "ai-role/unspecified" ? "ai_role|unspecified" : gvId("ai_role", ar), aid, "incident", gr);
+      }
+    }
+  }
+  for (const rec of edgeAcc.values()) {
+    edges.push({ from: rec.from, to: rec.to, rel: rec.rel, grade: bestGrade(rec.grades, "attributed"), weight: rec.weight });
+  }
+
+  const columns = [
+    { id: "roles", title: "1. AI roles", subtitle: `${col1.length} active`, nodes: col1 },
+    { id: "mechanisms", title: "2. Techniques & entry", subtitle: "ATLAS & ATT&CK", nodes: col2 },
+    { id: "sectors", title: "3. Affected sectors", subtitle: `${col3.length} top`, nodes: col3 },
+    { id: "incidents", title: "4. Notable AI incidents", subtitle: "click for provenance", nodes: col4 },
+  ];
+
+  return {
+    playbook: "ai",
+    allAiCount: allAi.length,
+    roleCounts,
+    columns,
+    edges,
+    summary: [
+      { label: "AI attacks in view", value: `${fmt.format(aiRows.length)} across ${col1.length} AI role${col1.length === 1 ? "" : "s"}`, family: "behaviour", nodeId: col1[0] ? col1[0].id : null },
+      { label: "Top mechanism", value: col2[0] ? `${col2[0].label} (${col2[0].sub})` : "No technique recorded", family: "exposure", nodeId: col2[0] ? col2[0].id : null },
+      { label: "Most affected sector", value: col3[0] ? `${col3[0].label} (${col3[0].sub})` : "Sector unknown", family: "context", nodeId: col3[0] ? col3[0].id : null },
+    ],
+    brief: {
+      eyebrow: "AI Attack Surface · CQ14",
+      title: KG_UI.aiRole ? `AI role: ${KG.name("ai_role", KG_UI.aiRole)}` : "All AI-involved attacks",
+      text: `${fmt.format(aiRows.length)} attacks where AI, an LLM or agents played a documented role (ADR 0044). Click any incident card on the right to read its static claim provenance immediately.`,
+      highlights: [col4[0], col2[0], col1[0]].filter(Boolean),
+    },
+  };
+}
+
+// Compute 3 dynamic one-click connection presets from live data so Find Connection is never empty
+function computeConnectionPresets(rows) {
+  const E = KG.ent || {}, I = KG.idx;
+  const presets = [];
+
+  // Preset 1: Top Sector ↔ Top Mitigation
+  const topSec = defaultSector(rows);
+  if (topSec && topSec !== "__all__") {
+    const secGroups = countBy(rows.filter((r) => r.sector === topSec), "groups", true).slice(0, 6).map(([g]) => g);
+    const mitCounts = new Map();
+    for (const g of secGroups) {
+      for (const t of (E.groups[g] || {}).techniques || []) {
+        for (const m of (E.techniques[t] || {}).mitigations || []) mitCounts.set(m, (mitCounts.get(m) || 0) + 1);
+      }
+    }
+    const topMit = [...mitCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || KG.all("mitigation")[0]?.[0];
+    if (topMit) {
+      const a = { kind: "sector", key: topSec }, b = { kind: "mitigation", key: topMit };
+      if (KG.paths(a, b, 1, 5).length) {
+        presets.push({ label: `${KG.name("sector", topSec)} ↔ ${agClip(KG.name("mitigation", topMit).replace(/^M\d+ /, ""), 24)}`, from: a, to: b });
+      }
+    }
+  }
+
+  // Preset 2: Top Group ↔ Top Product Category
+  const topGroups = countBy(rows, "groups", true).map(([g]) => g);
+  let p2 = null;
+  for (const g of topGroups) {
+    const cats = Object.keys((E.groups[g] || {}).cves || {}).map((v) => (E.vulns[v] || {}).category).filter(Boolean);
+    if (cats.length) {
+      const topCat = countBy(cats.map((c) => ({ c })), "c")[0][0];
+      const a = { kind: "group", key: g }, b = { kind: "category", key: topCat };
+      if (KG.paths(a, b, 1, 5).length) {
+        p2 = { label: `${KG.name("group", g)} ↔ ${KG.name("category", topCat)}`, from: a, to: b };
+        break;
+      }
+    }
+  }
+  if (p2) presets.push(p2);
+
+  // Preset 3: AI Weapon ↔ Top AI Sector (fallback: Top CVE ↔ Top Sector)
+  const aiRoles = KG.all("ai_role");
+  const weaponRole = aiRoles.find(([k]) => k === "ai-role/weapon")?.[0] || aiRoles[0]?.[0];
+  let p3 = null;
+  if (weaponRole && I && I.aiRoleSectors.get(weaponRole)) {
+    const topAiSec = [...I.aiRoleSectors.get(weaponRole).entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (topAiSec) {
+      const a = { kind: "ai_role", key: weaponRole }, b = { kind: "sector", key: topAiSec };
+      if (KG.paths(a, b, 1, 5).length) {
+        p3 = { label: `AI ${KG.name("ai_role", weaponRole)} ↔ ${KG.name("sector", topAiSec)}`, from: a, to: b };
+      }
+    }
+  }
+  if (!p3) {
+    const topV = rankedVulns()[0]?.key;
+    if (topV && topSec && topSec !== "__all__") {
+      const a = { kind: "vuln", key: topV }, b = { kind: "sector", key: topSec };
+      if (KG.paths(a, b, 1, 5).length) p3 = { label: `${KG.name("vuln", topV)} ↔ ${KG.name("sector", topSec)}`, from: a, to: b };
+    }
+  }
+  if (p3) presets.push(p3);
+
+  return presets;
+}
+
+// Playbook 4: Find Connection (CQ8 / CQ9)
+function buildFindConnection(rows) {
+  const presets = computeConnectionPresets(rows);
+  if ((!KG_UI.connectFrom || !KG_UI.connectTo) && presets.length) {
+    KG_UI.connectFrom = presets[0].from;
+    KG_UI.connectTo = presets[0].to;
+  }
+  const from = KG_UI.connectFrom, to = KG_UI.connectTo;
+  if (!from || !to) {
+    return {
+      playbook: "connect",
+      presets,
+      columns: [],
+      edges: [],
+      summary: [{ label: "Find connection", value: "Choose a start and target entity above", family: "context" }],
+      brief: { eyebrow: "Find Connection · CQ8 · CQ9", title: "Trace shortest paths", text: "Pick two entities above or choose a preset to see the shortest specific paths linking them.", highlights: [] },
+    };
+  }
+
+  const paths = KG.paths(from, to, 3, 5);
+  const fromName = KG.name(from.kind, from.key);
+  const toName = KG.name(to.kind, to.key);
+  if (!paths.length) {
+    return {
+      playbook: "connect",
+      presets,
+      paths: [],
+      columns: [],
+      edges: [],
+      emptyMessage: `No path of five hops or fewer connects ${fromName} and ${toName} in the current filter.`,
+      summary: [{ label: "Paths found", value: `0 paths between ${fromName} and ${toName}`, family: "context" }],
+      brief: { eyebrow: "Find Connection · CQ8 · CQ9", title: `${fromName} → ${toName}`, text: "No path of five hops or fewer joins these two entities in the current filter.", highlights: [] },
+    };
+  }
+
+  const maxLen = Math.max(...paths.map((p) => p.length));
+  const colBuckets = Array.from({ length: maxLen }, () => new Map());
+  const edges = [];
+  const bridges = new Set();
+
+  for (const path of paths) {
+    const lastIdx = path.length - 1;
+    path.forEach((step, idx) => {
+      const colIdx = idx === 0 ? 0 : idx === lastIdx ? maxLen - 1 : idx;
+      const nid = gvId(step.kind, step.key);
+      if (!colBuckets[colIdx].has(nid)) {
+        colBuckets[colIdx].set(nid, {
+          id: nid,
+          kind: step.kind,
+          key: step.key,
+          label: KG.name(step.kind, step.key),
+          sub: KG.KINDS[step.kind].label,
+        });
+      }
+      if (idx > 0 && idx < lastIdx) bridges.add(KG.name(step.kind, step.key));
+      if (idx > 0) {
+        const prev = path[idx - 1];
+        const prevId = gvId(prev.kind, prev.key);
+        let rel = step.rel || "linked to";
+        if (rel.startsWith("← ")) rel = rel.slice(2);
+        edges.push({ from: prevId, to: nid, rel, grade: step.grade || "attributed", weight: 2 });
+      }
+    });
+  }
+
+  const columns = colBuckets.map((m, i) => ({
+    id: `hop-${i}`,
+    title: i === 0 ? "1. Start" : i === maxLen - 1 ? `${i + 1}. Target` : `${i + 1}. Hop ${i}`,
+    nodes: [...m.values()],
+  })).filter((c) => c.nodes.length);
+
+  const minHops = Math.min(...paths.map((p) => p.length - 1));
+  return {
+    playbook: "connect",
+    presets,
+    paths,
+    columns,
+    edges,
+    summary: [
+      { label: "Paths found", value: `${paths.length} path${paths.length === 1 ? "" : "s"} (shortest: ${minHops} hop${minHops === 1 ? "" : "s"})`, family: "defence" },
+      { label: "Bridging entities", value: bridges.size ? [...bridges].slice(0, 3).join(", ") : "Directly connected", family: "threat" },
+      { label: "Evidence on screen", value: edgeEvidenceSummary(edges), family: "context" },
+    ],
+    brief: {
+      eyebrow: "Find Connection · CQ8 · CQ9",
+      title: `${fromName} → ${toName}`,
+      text: `${paths.length} ranked path${paths.length === 1 ? "" : "s"} found (specific links preferred over hubs). Click any line to inspect its static claim provenance.`,
+      highlights: [columns[0].nodes[0], columns[columns.length - 1].nodes[0]].filter(Boolean),
+    },
+  };
+}
+
+// ------------------------------------------------------------------ Picker, Toolbar, Action Strip & Panels
+
+function kgPicker(placeholder, onPick, { onlyKind = null, suggestions = null } = {}) {
   const input = el("input", { type: "search", placeholder, autocomplete: "off", role: "combobox", "aria-expanded": "false", "aria-label": placeholder });
   const list = el("ul", { class: "kg-pick", role: "listbox", hidden: "" });
   let items = [], at = -1;
   const close = () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); at = -1; };
   const pick = (x) => { input.value = KG.name(x.kind, x.key); close(); onPick(x); };
-  const draw = () => list.replaceChildren(...items.map((x, i) => el("li", { role: "option", class: (i === at ? "on " : "") + `fam-${KG.FAMILY[x.kind]}`,
-    "aria-selected": i === at ? "true" : "false", onmousedown: (e) => { e.preventDefault(); pick(x); } },
-    el("span", { class: "glyph", text: KG.glyph(x.kind, x.key) }), el("span", { text: KG.name(x.kind, x.key) }), el("span", { class: "k", text: KG.KINDS[x.kind].label }))));
-  input.addEventListener("input", () => {
-    items = KG.search(input.value, 12); at = items.length ? 0 : -1; draw();
-    list.hidden = !items.length; input.setAttribute("aria-expanded", String(!!items.length));
-  });
+  const draw = () => list.replaceChildren(...items.map((x, i) => el("li", {
+    role: "option",
+    class: (i === at ? "on " : "") + `fam-${KG.FAMILY[x.kind]}`,
+    "aria-selected": i === at ? "true" : "false",
+    onmousedown: (e) => { e.preventDefault(); pick(x); },
+  },
+    el("span", { class: "glyph", text: KG.glyph(x.kind, x.key) }),
+    el("span", { text: KG.name(x.kind, x.key) }),
+    el("span", { class: "k", text: x.meta || KG.KINDS[x.kind].label }))));
+
+  const queryItems = (raw) => {
+    const q = (raw || "").trim();
+    if (q.length < 2) return suggestions ? suggestions() : [];
+    const found = KG.search(q, onlyKind ? 40 : 12);
+    return onlyKind ? found.filter((x) => x.kind === onlyKind).slice(0, 12) : found.slice(0, 12);
+  };
+  const openList = () => {
+    items = queryItems(input.value);
+    at = items.length ? 0 : -1;
+    draw();
+    list.hidden = !items.length;
+    input.setAttribute("aria-expanded", String(!!items.length));
+  };
+  input.addEventListener("input", openList);
+  input.addEventListener("focus", () => { if (suggestions && input.value.trim().length < 2) openList(); });
   input.addEventListener("keydown", (e) => {
     if (list.hidden) return;
     if (e.key === "ArrowDown") { at = Math.min(items.length - 1, at + 1); draw(); e.preventDefault(); }
@@ -634,36 +1592,511 @@ function kgPicker(placeholder, onPick) {
   return { box: el("div", { class: "kg-picker" }, input, list), input };
 }
 
-function drawGraph() {
-  GVIEW = new GraphView($("gv"), {
-    onSelect: (kind, key, n) => graphPanel(kind, key, n),
-    onSelectEdge: (link, nodeA, nodeB) => edgePanel(link, nodeA, nodeB),
-    height: 620,
-  });
-  const start = kgPicker("Start from: a group, CVE, sector, technique, AI role, product…", (x) => { PATH.from = x; GVIEW.focus(x.kind, x.key); });
-  const to = kgPicker("…and connect it to (optional)", (x) => { PATH.to = x; connect(); });
-  const btn = (text, title, f) => el("button", { type: "button", class: "toggle", text, title, "aria-label": title, onclick: f });
-  $("gv-tools").replaceChildren(start.box, to.box,
-    el("span", { class: "gv-buttons" },
-      btn("Back", "Undo the last step", () => { GVIEW.undo(); drawList(); }),
-      btn("Fit", "Fit the picture to the frame", () => GVIEW.fit()),
-      btn("+", "Zoom in", () => GVIEW.zoom(1.25)), btn("−", "Zoom out", () => GVIEW.zoom(0.8)),
-      btn("Release", "Let pinned nodes move again", () => GVIEW.release())));
-  PATH.inputs = { start: start.input, to: to.input };
+function updateGraphHash() {
+  try {
+    if (KG_UI.mode === "free") return;
+    const p = new URLSearchParams();
+    p.set("playbook", KG_UI.playbook);
+    if (KG_UI.playbook === "exposure") {
+      if (KG_UI.sector && KG_UI.sector !== "__all__") p.set("sector", KG_UI.sector);
+      if (KG_UI.category) p.set("category", KG_UI.category);
+    } else if (KG_UI.playbook === "vuln" && KG_UI.cve) {
+      p.set("cve", KG_UI.cve);
+    } else if (KG_UI.playbook === "ai" && KG_UI.aiRole) {
+      p.set("role", KG_UI.aiRole);
+    }
+    history.replaceState(null, "", location.search + "#" + p.toString());
+  } catch { /* sandboxed viewers */ }
+}
+
+function renderGraphTools() {
+  const rows = topSelection();
+  const modeToggle = el("span", { class: "seg gv-mode-toggle", role: "radiogroup", "aria-label": "Graph view mode" },
+    el("button", {
+      type: "button",
+      role: "radio",
+      "aria-checked": String(KG_UI.mode === "action"),
+      class: KG_UI.mode === "action" ? "on" : null,
+      text: "Actionable Flow",
+      onclick: () => setGraphMode("action"),
+    }),
+    el("button", {
+      type: "button",
+      role: "radio",
+      "aria-checked": String(KG_UI.mode === "free"),
+      class: KG_UI.mode === "free" ? "on" : null,
+      text: "Free Graph (d3-force)",
+      onclick: () => setGraphMode("free"),
+    }));
+
+  if (KG_UI.mode === "free") {
+    const start = kgPicker("Start from: a group, CVE, sector, technique, AI role, product…", (x) => { PATH.from = x; GVIEW.focus(x.kind, x.key); });
+    const to = kgPicker("…and connect it to (optional)", (x) => { PATH.to = x; connect(); });
+    if (PATH.from) start.input.value = KG.name(PATH.from.kind, PATH.from.key);
+    if (PATH.to) to.input.value = KG.name(PATH.to.kind, PATH.to.key);
+    PATH.inputs = { start: start.input, to: to.input };
+    const btn = (text, title, f) => el("button", { type: "button", class: "toggle", text, title, "aria-label": title, onclick: f });
+    $("gv-tools").replaceChildren(
+      el("div", { class: "gv-tools-row" }, modeToggle, el("span", { class: "note", text: "Free-form ego graph: double-click to expand, drag to pin." })),
+      el("div", { class: "gv-tools-row gv-free-controls" }, start.box, to.box,
+        el("span", { class: "gv-buttons" },
+          btn("Back", "Undo the last step", () => { GVIEW.undo(); drawList(); }),
+          btn("Fit", "Fit the picture to the frame", () => GVIEW.fit()),
+          btn("+", "Zoom in", () => GVIEW.zoom(1.25)),
+          btn("−", "Zoom out", () => GVIEW.zoom(0.8)),
+          btn("Release", "Let pinned nodes move again", () => GVIEW.release()))));
+    return;
+  }
+
+  // Actionable Flow mode: mode toggle + 4-Playbook bar + playbook-specific controls
+  const pbBar = el("div", { class: "gv-playbooks", role: "tablist", "aria-label": "DevSecOps investigation playbooks" },
+    PLAYBOOKS.map((pb) => el("button", {
+      type: "button",
+      role: "tab",
+      "aria-selected": String(KG_UI.playbook === pb.id),
+      class: "gv-pb-btn" + (KG_UI.playbook === pb.id ? " on" : ""),
+      "data-playbook": pb.id,
+      title: pb.cq,
+      text: pb.label,
+      onclick: () => {
+        KG_UI.playbook = pb.id;
+        updateGraphHash();
+        renderActionFlow();
+      },
+    })));
+
+  const controls = el("div", { class: "gv-tools-row gv-pb-controls" });
+  if (KG_UI.playbook === "exposure") {
+    const activeSector = KG_UI.sector || defaultSector(rows);
+    const secEntries = countBy(rows, "sector");
+    const secSel = el("select", { id: "ag-sector", "aria-label": "Victim sector" },
+      el("option", { value: "__all__", text: `All sectors (${fmt.format(rows.length)})`, selected: activeSector === "__all__" ? "" : null }),
+      ...secEntries.map(([k, n]) => el("option", { value: k, text: `${KG.name("sector", k)} (${fmt.format(n)})`, selected: k === activeSector ? "" : null })));
+    secSel.addEventListener("change", () => { KG_UI.sector = secSel.value; updateGraphHash(); renderActionFlow(); });
+
+    const cats = KG.all("category");
+    const catSel = el("select", { id: "ag-category", "aria-label": "Product category (optional)" },
+      el("option", { value: "", text: "All product categories", selected: !KG_UI.category ? "" : null }),
+      ...cats.map(([k, n]) => el("option", { value: k, text: `${KG.name("category", k)} (${fmt.format(n)} CVEs)`, selected: k === KG_UI.category ? "" : null })));
+    catSel.addEventListener("change", () => { KG_UI.category = catSel.value; updateGraphHash(); renderActionFlow(); });
+
+    controls.append(
+      el("label", { class: "ag-ctrl" }, el("span", { text: "Sector" }), secSel),
+      el("label", { class: "ag-ctrl" }, el("span", { text: "Product category" }), catSel));
+  } else if (KG_UI.playbook === "vuln") {
+    const topV = rankedVulns().slice(0, 12);
+    const activeCve = (KG_UI.cve && KG.ent.vulns[KG_UI.cve]) ? KG_UI.cve : (topV[0] ? topV[0].key : "");
+    const picker = kgPicker("Search CVE, vendor or product…", (x) => {
+      KG_UI.cve = x.key;
+      updateGraphHash();
+      renderActionFlow();
+    }, {
+      onlyKind: "vuln",
+      suggestions: () => topV.map((d) => ({
+        kind: "vuln",
+        key: d.key,
+        meta: [d.v.product ? agClip(d.v.product, 18) : null, d.groups.length ? `${d.groups.length} grp` : null, d.v.kev ? "KEV" : null].filter(Boolean).join(" · "),
+      })),
+    });
+    if (activeCve) picker.input.value = KG.name("vuln", activeCve);
+    const quick = el("div", { class: "gv-presets" }, topV.slice(0, 4).map((d) => el("button", {
+      type: "button",
+      class: "gv-preset-btn" + (d.key === activeCve ? " on" : ""),
+      text: KG.name("vuln", d.key),
+      title: [d.v.vendor, d.v.product].filter(Boolean).join(" "),
+      onclick: () => { KG_UI.cve = d.key; updateGraphHash(); renderActionFlow(); },
+    })));
+    controls.append(el("label", { class: "ag-ctrl ag-ctrl-wide" }, el("span", { text: "CVE" }), picker.box), quick);
+  } else if (KG_UI.playbook === "ai") {
+    const allAi = rows.filter((r) => (r.ai_roles || []).length || r.ai_agents || (r.swarm || []).length);
+    const pills = el("div", { class: "gv-ai-pills", role: "group", "aria-label": "Filter by AI role" },
+      AI_ROLE_FILTERS.map(([roleKey, label]) => {
+        const cnt = roleKey ? allAi.filter((r) => (r.ai_roles || []).includes(roleKey)).length : allAi.length;
+        return el("button", {
+          type: "button",
+          class: "gv-preset-btn" + (KG_UI.aiRole === roleKey ? " on" : ""),
+          "aria-pressed": String(KG_UI.aiRole === roleKey),
+          onclick: () => { KG_UI.aiRole = roleKey; updateGraphHash(); renderActionFlow(); },
+        }, label, " ", el("span", { class: "ag-pill-n", text: fmt.format(cnt) }));
+      }));
+    controls.append(pills);
+  } else if (KG_UI.playbook === "connect") {
+    const presets = (CURRENT_PB && CURRENT_PB.presets) || computeConnectionPresets(rows);
+    const fromP = kgPicker("From entity (group, sector, CVE, AI role…)", (x) => { KG_UI.connectFrom = x; renderActionFlow(); });
+    const toP = kgPicker("To entity (mitigation, category, sector…)", (x) => { KG_UI.connectTo = x; renderActionFlow(); });
+    if (KG_UI.connectFrom) fromP.input.value = KG.name(KG_UI.connectFrom.kind, KG_UI.connectFrom.key);
+    if (KG_UI.connectTo) toP.input.value = KG.name(KG_UI.connectTo.kind, KG_UI.connectTo.key);
+    const presetRow = el("div", { class: "gv-presets" },
+      el("span", { class: "note", text: "Presets:" }),
+      ...presets.map((pr) => el("button", {
+        type: "button",
+        class: "gv-preset-btn" + (KG_UI.connectFrom && KG_UI.connectTo && KG_UI.connectFrom.key === pr.from.key && KG_UI.connectTo.key === pr.to.key ? " on" : ""),
+        text: pr.label,
+        onclick: () => { KG_UI.connectFrom = pr.from; KG_UI.connectTo = pr.to; renderActionFlow(); },
+      })));
+    controls.append(fromP.box, el("span", { class: "ag-arrow-sep", "aria-hidden": "true", text: "→" }), toP.box, presetRow);
+  }
+
+  $("gv-tools").replaceChildren(el("div", { class: "gv-tools-row gv-tools-top" }, modeToggle, pbBar), controls);
+}
+
+function renderActionStrip(summary) {
+  const host = $("gv-action-strip");
+  if (!host) return;
+  if (KG_UI.mode !== "action" || !summary || !summary.length) {
+    host.hidden = true;
+    host.replaceChildren();
+    return;
+  }
+  host.hidden = false;
+  host.replaceChildren(...summary.map((item) => {
+    const clickableChip = Boolean(item.nodeId && AGVIEW && AGVIEW.nodes.has(item.nodeId));
+    const tag = clickableChip ? "button" : "div";
+    const attrs = {
+      class: `ag-chip fam-${item.family || "context"}` + (clickableChip ? " is-click" : ""),
+    };
+    if (clickableChip) {
+      attrs.type = "button";
+      attrs.onclick = () => AGVIEW.selectNode(item.nodeId);
+    }
+    return el(tag, attrs,
+      el("span", { class: "ag-chip-k", text: item.label }),
+      el("span", { class: "ag-chip-v", text: item.value }));
+  }));
+}
+
+function renderPlaybookBrief(pb) {
+  const panel = $("gv-panel");
+  if (!pb || !pb.brief) return;
+  const b = pb.brief;
+  const quickBtns = (b.highlights || []).map((nd) => el("button", {
+    type: "button",
+    class: `tag fam-${agFamily(nd)}`,
+    onclick: () => AGVIEW && AGVIEW.selectNode(nd.id),
+  }, el("span", { class: "glyph", text: agGlyph(nd) }), nd.label));
+
+  panel.replaceChildren(
+    el("p", { class: "sub", text: b.eyebrow }),
+    el("h3", { text: b.title }),
+    el("p", { text: b.text }),
+    quickBtns.length ? el("div", { class: "ag-brief-quick" },
+      el("h4", { text: "Jump to key items" }),
+      el("p", { class: "tags" }, quickBtns)) : null,
+    el("p", { class: "note", text: "Hover any card to trace its multi-hop paths across all columns. Click a card for an Action Brief, or click any line for its static claim provenance." }));
+}
+
+function inspectInFreeGraph(kind, key) {
+  if (!KG.KINDS[kind]) return;
+  PATH.from = { kind, key };
+  PATH.to = null;
+  setGraphMode("free", { focus: { kind, key } });
+}
+
+async function actionNodePanel(node, ctx) {
+  drawList();
+  const panel = $("gv-panel");
+  if (!node) {
+    renderPlaybookBrief(CURRENT_PB);
+    return;
+  }
+
+  const rows = topSelection();
+  const E = KG.ent || {};
+  const fam = agFamily(node);
+  const parts = [
+    el("p", { class: `sub fam-${fam}` }, el("span", { class: "glyph", text: agGlyph(node) }), agKindLabel(node)),
+    el("h3", { text: node.label }),
+  ];
+
+  // Tailored Action Brief callout & metrics by node kind
+  if (node.kind === "mitigation") {
+    const blocked = (node.data && node.data.blockedGroups) || (ctx ? ctx.upstream.filter((u) => u.kind === "group").map((u) => u.key) : []);
+    const techs = (node.data && node.data.coveredTechs) || (ctx ? ctx.upstream.filter((u) => u.kind === "technique").map((u) => u.key) : []);
+    const total = (node.data && node.data.totalGroups) || blocked.length;
+    parts.push(el("div", { class: "ag-brief-callout fam-defence" },
+      el("strong", { text: `Action: deploy ${node.label}` }),
+      el("p", { text: blocked.length ? `Interrupts ${blocked.length} of ${total} active groups in this view via ${techs.length || 1} ATT&CK technique${techs.length === 1 ? "" : "s"}.` : "Mapped by MITRE ATT&CK to techniques in this graph." })));
+    if (blocked.length) {
+      parts.push(el("h4", { text: `Active groups countered (${blocked.length})` }),
+        el("p", { class: "tags" }, blocked.map((g) => el("button", {
+          type: "button", class: "tag fam-threat",
+          onclick: () => AGVIEW.nodes.has(gvId("group", g)) ? AGVIEW.selectNode(gvId("group", g)) : inspectInFreeGraph("group", g),
+        }, el("span", { class: "glyph", text: "G" }), KG.name("group", g)))));
+    }
+    if (techs.length) {
+      parts.push(el("h4", { text: `Techniques covered (${techs.length})` }),
+        el("p", { class: "tags" }, techs.slice(0, 12).map((t) => el("button", {
+          type: "button", class: "tag fam-behaviour",
+          onclick: () => AGVIEW.nodes.has(gvId("technique", t)) ? AGVIEW.selectNode(gvId("technique", t)) : inspectInFreeGraph("technique", t),
+        }, el("span", { class: "glyph", text: "T" }), KG.name("technique", t)))));
+    }
+  } else if (node.kind === "vuln") {
+    const v = E.vulns[node.key] || {};
+    const d2k = v.published && v.kev ? days(v.published, v.kev) : null;
+    const metric = (k, val) => el("div", { class: "ag-metric" }, el("span", { class: "ag-metric-k", text: k }), el("strong", { text: val || "–" }));
+    parts.push(
+      el("div", { class: "ag-brief-callout fam-exposure" },
+        el("strong", { text: v.kev ? "Patch priority: CISA KEV known exploited" : v.epss >= 0.5 ? "Patch watch: high 30-day EPSS" : "Vulnerability exposure brief" }),
+        el("p", { text: [v.vendor, v.product].filter(Boolean).join(" · ") || v.name || "Published CVE" })),
+      el("div", { class: "ag-metric-grid" },
+        metric("CVSS", v.cvss != null ? `${v.cvss} ${(v.severity || "").toLowerCase()}`.trim() : "–"),
+        metric("EPSS (30d)", v.epss != null ? `${(100 * v.epss).toFixed(1)}%` : "–"),
+        metric("CISA KEV", v.kev || "Not listed"),
+        metric("Days to KEV", d2k != null ? `${d2k} days` : "–")));
+    const grpNodes = ctx ? ctx.nodes.filter((x) => x.kind === "group") : [];
+    const secNodes = ctx ? ctx.nodes.filter((x) => x.kind === "sector") : [];
+    if (grpNodes.length) {
+      parts.push(el("h4", { text: `Exploiting groups in view (${grpNodes.length})` }),
+        el("p", { class: "tags" }, grpNodes.map((g) => el("button", {
+          type: "button", class: "tag fam-threat", onclick: () => AGVIEW.selectNode(g.id),
+        }, el("span", { class: "glyph", text: "G" }), g.label))));
+    }
+    if (secNodes.length) {
+      parts.push(el("h4", { text: `Affected sectors (${secNodes.length})` }),
+        el("p", { class: "tags" }, secNodes.map((s) => el("button", {
+          type: "button", class: "tag fam-context", onclick: () => AGVIEW.selectNode(s.id),
+        }, el("span", { class: "glyph", text: "Se" }), s.label))));
+    }
+  } else if (node.kind === "group") {
+    const gObj = E.groups[node.key] || {};
+    const trend = groupTrend90(node.key, rows);
+    const cves = Object.keys(gObj.cves || {});
+    const mitCounts = new Map();
+    for (const t of gObj.techniques || []) for (const m of (E.techniques[t] || {}).mitigations || []) mitCounts.set(m, (mitCounts.get(m) || 0) + 1);
+    const topMits = [...mitCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+    parts.push(el("div", { class: "ag-brief-callout fam-threat" },
+      el("strong", { text: `90-day trend: ${trend.full}` }),
+      el("p", { text: `${fmt.format(attacksForEntity("group", node.key).length)} attacks in view · ${cves.length} known CVEs · ${(gObj.techniques || []).length} ATT&CK techniques.` })));
+    if (cves.length) {
+      parts.push(el("h4", { text: `Known exploited CVEs (${cves.length})` }),
+        el("p", { class: "tags" }, cves.slice(0, 8).map((v) => el("button", {
+          type: "button", class: "tag fam-exposure",
+          onclick: () => { KG_UI.playbook = "vuln"; KG_UI.cve = v; updateGraphHash(); renderActionFlow(); },
+        }, el("span", { class: "glyph", text: "CVE" }), KG.name("vuln", v)))));
+    }
+    if (topMits.length) {
+      parts.push(el("h4", { text: "Top countering mitigations" }),
+        el("p", { class: "tags" }, topMits.map(([m]) => el("button", {
+          type: "button", class: "tag fam-defence",
+          onclick: () => AGVIEW.nodes.has(gvId("mitigation", m)) ? AGVIEW.selectNode(gvId("mitigation", m)) : inspectInFreeGraph("mitigation", m),
+        }, el("span", { class: "glyph", text: "M" }), KG.name("mitigation", m)))));
+    }
+  } else if (node.kind === "attack" && node.data && node.data.attackRow) {
+    const r = node.data.attackRow;
+    const caveat = r.victim_grade === "claimed" || r.victim_grade === "speculative"
+      ? el("p", { class: "caveat", text: r.victim_grade === "claimed" ? "Not confirmed: claimed by attackers, usually on a leak site." : "Not confirmed: sources only suspect this." }) : null;
+    const claimsHost = el("div", { class: "claims-host" });
+    parts.push(
+      el("p", { class: "sub", text: [r.date, r.types.map(lab).join(", "), r.groups.map(lab).join(", ")].filter(Boolean).join(" · ") }),
+      caveat,
+      el("p", { class: "actions" },
+        el("button", { type: "button", class: "toggle", text: "Open full provenance drawer", onclick: () => openAttackDetail(r) }),
+        el("a", { class: "toggle", href: "index.html#attack=" + encodeURIComponent(r.id), text: "Open on dashboard" })),
+      claimsHost);
+    panel.replaceChildren(...parts.filter(Boolean));
+    await renderAttackClaims(claimsHost, r, { dict: D.dict, meta: D.meta });
+    return;
+  } else if (ctx) {
+    parts.push(el("div", { class: `ag-brief-callout fam-${fam}` },
+      el("strong", { text: node.sub || agKindLabel(node) }),
+      el("p", { text: `Connected to ${ctx.upstream.length} upstream and ${ctx.downstream.length} downstream nodes across this causal graph.` })));
+  }
+
+  // Reference facts for known KG entities
+  if (KG.KINDS[node.kind]) {
+    const pairs = KG.facts(node.kind, node.key).filter(([, v]) => v != null && v !== "");
+    if (pairs.length) parts.push(el("dl", { class: "facts" }, pairs.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })])));
+  }
+
+  // Action buttons (including "Inspect in Free Graph")
+  const actionBtns = [];
+  if (node.kind === "vuln" && KG_UI.playbook !== "vuln") {
+    actionBtns.push(el("button", { type: "button", class: "toggle", text: "Open Blast Radius", onclick: () => { KG_UI.playbook = "vuln"; KG_UI.cve = node.key; updateGraphHash(); renderActionFlow(); } }));
+  }
+  if (KG.KINDS[node.kind]) {
+    actionBtns.push(el("button", { type: "button", class: "toggle", text: "Inspect in Free Graph", onclick: () => inspectInFreeGraph(node.kind, node.key) }));
+  }
+  if (DIMS[node.kind] && node.kind !== "attack") {
+    actionBtns.push(el("button", { type: "button", class: "toggle", text: "Its attacks in a table", onclick: () => { narrow(node.kind, node.key); document.querySelector("#builder").scrollIntoView({ behavior: "smooth" }); } }));
+  }
+  if (actionBtns.length) parts.push(el("p", { class: "actions" }, ...actionBtns));
+
+  // Notable named attacks with clickable static claim provenance
+  const notable = notableAttacksBlock(attacksForEntity(node.kind, node.key), { limit: 6, title: "Notable attacks" });
+  if (notable) parts.push(notable);
+
+  panel.replaceChildren(...parts.filter(Boolean));
+}
+
+function renderActionFlow({ selectNodeId = null } = {}) {
+  const rows = topSelection();
+  let pb;
+  if (KG_UI.playbook === "vuln") pb = buildVulnBlastRadius(rows);
+  else if (KG_UI.playbook === "ai") pb = buildAiAttackSurface(rows);
+  else if (KG_UI.playbook === "connect") pb = buildFindConnection(rows);
+  else pb = buildExposureBrief(rows);
+
+  CURRENT_PB = pb;
+  renderGraphTools();
+  AGVIEW.setGraph({ columns: pb.columns, edges: pb.edges, emptyMessage: pb.emptyMessage });
+  renderActionStrip(pb.summary);
+
+  if (selectNodeId && AGVIEW.nodes.has(selectNodeId)) {
+    AGVIEW.selectNode(selectNodeId);
+  } else {
+    renderPlaybookBrief(pb);
+    drawList();
+  }
+  renderGraphLegend();
+}
+
+function renderGraphLegend() {
   const fam = (f, glyphs) => el("span", { class: `lg fam-${f}` }, ...glyphs.split(" ").map((g) => el("span", { class: "glyph", text: g })), KG.FAMILIES[f]);
+  const hint = KG_UI.mode === "action"
+    ? "Hover any card to trace multi-hop causal paths · click a card for an Action Brief · click any line for static claim provenance"
+    : "Click a node or any link for provenance · double-click a node to open its links · drag to move and pin · ctrl + wheel to zoom";
   $("gv-legend").replaceChildren(
     fam("threat", "G C"), fam("exposure", "CVE Pr"), fam("behaviour", "T Sw AI"), fam("defence", "M"), fam("context", "Se US"),
     el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8 }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "stated or attributed"),
     el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8, class: "lg-claimed" }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "claimed"),
     el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8, class: "lg-speculative" }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "only suspected"),
     el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8, class: "lg-inferred" }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "inferred by a rule"),
-    el("span", { class: "note", text: "Click a node or any link for provenance · double-click a node to open its links · drag to move and pin · ctrl + wheel to zoom" }));
-  const sectors = KG.all("sector"), first = sectors.find(([k]) => k === "sector/healthcare") || sectors[0];
-  if (first) { PATH.from = { kind: "sector", key: first[0] }; start.input.value = KG.name("sector", first[0]); GVIEW.focus("sector", first[0]); }
+    el("span", { class: "note", text: hint }));
+}
+
+function setGraphMode(mode, { focus = null } = {}) {
+  KG_UI.mode = mode === "free" ? "free" : "action";
+  if (GV_ACTION_HOST) GV_ACTION_HOST.hidden = KG_UI.mode !== "action";
+  if (GV_FREE_HOST) GV_FREE_HOST.hidden = KG_UI.mode !== "free";
+
+  if (KG_UI.mode === "action") {
+    renderActionFlow();
+    return;
+  }
+
+  // Free Graph (d3-force) mode
+  renderActionStrip(null);
+  renderGraphTools();
+  renderGraphLegend();
+  if (GVIEW) {
+    const w = Math.round(GV_FREE_HOST.clientWidth) || 1000;
+    if (w && w !== GVIEW.W) { GVIEW.W = w; GVIEW.svg.setAttribute("viewBox", `0 0 ${GVIEW.W} ${GVIEW.H}`); }
+    if (focus) {
+      PATH.from = focus;
+      PATH.to = null;
+      if (PATH.inputs) { PATH.inputs.start.value = KG.name(focus.kind, focus.key); PATH.inputs.to.value = ""; }
+      GVIEW.focus(focus.kind, focus.key);
+    } else if (!GVIEW.nodes.size) {
+      const target = PATH.from || (() => {
+        const s = defaultSector(topSelection());
+        return s && s !== "__all__" ? { kind: "sector", key: s } : null;
+      })();
+      if (target) {
+        PATH.from = target;
+        if (PATH.inputs) PATH.inputs.start.value = KG.name(target.kind, target.key);
+        GVIEW.focus(target.kind, target.key);
+      } else {
+        graphPanel(null, null, null);
+      }
+    } else {
+      const sel = GVIEW.nodes.get(GVIEW.selected);
+      graphPanel(sel ? sel.kind : null, sel ? sel.key : null, sel || null);
+      GVIEW.fit();
+    }
+    drawList();
+  }
+}
+
+function routeToEntity(kind, key, { preferFree = false } = {}) {
+  if (!KG.KINDS[kind] || !key) return;
+  if (preferFree) {
+    setGraphMode("free", { focus: { kind, key } });
+    return;
+  }
+  if (kind === "vuln") {
+    KG_UI.mode = "action";
+    KG_UI.playbook = "vuln";
+    KG_UI.cve = key;
+    if (GV_ACTION_HOST) GV_ACTION_HOST.hidden = false;
+    if (GV_FREE_HOST) GV_FREE_HOST.hidden = true;
+    renderActionFlow({ selectNodeId: gvId("vuln", key) });
+    return;
+  }
+  if (kind === "ai_role") {
+    KG_UI.mode = "action";
+    KG_UI.playbook = "ai";
+    KG_UI.aiRole = key;
+    if (GV_ACTION_HOST) GV_ACTION_HOST.hidden = false;
+    if (GV_FREE_HOST) GV_FREE_HOST.hidden = true;
+    renderActionFlow({ selectNodeId: gvId("ai_role", key) });
+    return;
+  }
+  if (kind === "sector") {
+    KG_UI.mode = "action";
+    KG_UI.playbook = "exposure";
+    KG_UI.sector = key;
+    if (GV_ACTION_HOST) GV_ACTION_HOST.hidden = false;
+    if (GV_FREE_HOST) GV_FREE_HOST.hidden = true;
+    renderActionFlow({ selectNodeId: gvId("sector", key) });
+    return;
+  }
+  if (kind === "category") {
+    KG_UI.mode = "action";
+    KG_UI.playbook = "exposure";
+    KG_UI.category = key;
+    if (GV_ACTION_HOST) GV_ACTION_HOST.hidden = false;
+    if (GV_FREE_HOST) GV_FREE_HOST.hidden = true;
+    renderActionFlow({ selectNodeId: gvId("category", key) });
+    return;
+  }
+  if (kind === "group") {
+    const gSecs = [...(KG.idx.groupSectors.get(key) || new Map()).entries()].sort((a, b) => b[1] - a[1]);
+    if (gSecs.length) {
+      KG_UI.mode = "action";
+      KG_UI.playbook = "exposure";
+      KG_UI.sector = gSecs[0][0];
+      KG_UI.category = "";
+      if (GV_ACTION_HOST) GV_ACTION_HOST.hidden = false;
+      if (GV_FREE_HOST) GV_FREE_HOST.hidden = true;
+      renderActionFlow({ selectNodeId: gvId("group", key) });
+      if (AGVIEW && AGVIEW.nodes.has(gvId("group", key))) return;
+    }
+  }
+  setGraphMode("free", { focus: { kind, key } });
+}
+
+function showInGraph(kind, key) {
+  routeToEntity(kind, key);
+  document.querySelector(".kg-section").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function drawGraph() {
+  GV_ACTION_HOST = el("div", { class: "gv-action-host" });
+  GV_FREE_HOST = el("div", { class: "gv-free-host", hidden: "" });
+  $("gv").replaceChildren(GV_ACTION_HOST, GV_FREE_HOST);
+
+  AGVIEW = new ActionGraph(GV_ACTION_HOST, {
+    onSelectNode: (node, ctx) => actionNodePanel(node, ctx),
+    onSelectEdge: (edge, nodeA, nodeB) => edgePanel(edge, nodeA, nodeB),
+  });
+
+  GVIEW = new GraphView(GV_FREE_HOST, {
+    onSelect: (kind, key, n) => graphPanel(kind, key, n),
+    onSelectEdge: (link, nodeA, nodeB) => edgePanel(link, nodeA, nodeB),
+    height: 620,
+  });
+
+  KG_UI.mode = "action";
+  KG_UI.playbook = "exposure";
+  renderActionFlow();
 }
 
 function syncGraph() {
   KG.build(D.ent, topSelection());
+  if (KG_UI.mode === "action") {
+    if (AGVIEW) renderActionFlow();
+    return;
+  }
   if (!GVIEW) return;
   if (GVIEW.mode === "paths" && PATH.from && PATH.to) { connect(); return; }
   if (PATH.from) { GVIEW.focus(PATH.from.kind, PATH.from.key); return; }
@@ -697,18 +2130,23 @@ function connect() {
   drawList();
 }
 
-// Supporting provenance for a clicked edge in the knowledge graph: loads static entity claims
+// Supporting provenance for a clicked edge in either Actionable Flow or Free Graph: loads static entity claims
 // (views/claims/entities.json) and/or matching attacks (views/claims/<hh>.json), with graceful fallback.
 async function edgePanel(link, nodeA, nodeB) {
   drawList();
   const panel = $("gv-panel");
   if (!link || !nodeA || !nodeB) return;
 
+  const selectEndpoint = (nd) => {
+    if (KG_UI.mode === "action" && AGVIEW && AGVIEW.nodes.has(nd.id)) AGVIEW.selectNode(nd.id);
+    else if (GVIEW && GVIEW.nodes.has(nd.id)) GVIEW.select(nd.id);
+  };
+
   const pill = (nd) => el("button", {
     type: "button",
-    class: `tag fam-${KG.FAMILY[nd.kind]}`,
-    onclick: () => GVIEW.select(nd.id),
-  }, el("span", { class: "glyph", text: KG.glyph(nd.kind, nd.key) }), nd.label);
+    class: `tag fam-${agFamily(nd)}`,
+    onclick: () => selectEndpoint(nd),
+  }, el("span", { class: "glyph", text: agGlyph(nd) }), nd.label);
 
   const grade = link.grade || "stated";
   const provHost = el("div", { class: "edge-prov-host" }, el("p", { class: "note", text: "Loading supporting claims…" }));
@@ -721,6 +2159,13 @@ async function edgePanel(link, nodeA, nodeB) {
       el("span", { class: "grade " + (link.grade || "attributed"), text: grade })),
     provHost);
 
+  // If either endpoint is a specific Attack node, render its static attack claims directly
+  const attackNode = nodeA.kind === "attack" ? nodeA : nodeB.kind === "attack" ? nodeB : null;
+  if (attackNode && attackNode.data && attackNode.data.attackRow) {
+    await renderAttackClaims(provHost, attackNode.data.attackRow, { dict: D.dict, meta: D.meta });
+    return;
+  }
+
   const staticClaims = await loadStaticEntityClaims(nodeA.key, nodeB.key, link.rel);
   const parts = [];
 
@@ -729,24 +2174,36 @@ async function edgePanel(link, nodeA, nodeB) {
       ...staticClaims.slice(0, 20).map((c) => el("div", { class: "claim" }, renderClaimEntry(c))));
   }
 
-  // Check if the edge is backed by attacks in the current selection (e.g. group ↔ sector/country/ai_role/vuln)
+  // Check if the edge is backed by attacks in the current selection
   const both = (k1, k2) => (nodeA.kind === k1 && nodeB.kind === k2) ? [nodeA.key, nodeB.key]
     : (nodeA.kind === k2 && nodeB.kind === k1) ? [nodeB.key, nodeA.key] : null;
   let backed = [];
   const gs = both("group", "sector"), gc = both("group", "country"), ga = both("group", "ai_role"), sa = both("sector", "ai_role"), gv = both("group", "vuln");
+  const ge = both("group", "entry"), gr = both("group", "region"), at = both("ai_role", "technique"), ae = both("ai_role", "entry"), ay = both("ai_role", "type");
+  const ts = both("technique", "sector"), es = both("entry", "sector"), ys = both("type", "sector");
   if (gs) backed = attacksForEntity("group", gs[0]).filter((r) => r.sector === gs[1]);
   else if (gc) backed = attacksForEntity("group", gc[0]).filter((r) => r.country === gc[1]);
   else if (ga) backed = attacksForEntity("group", ga[0]).filter((r) => (r.ai_roles || []).includes(ga[1]));
   else if (sa) backed = attacksForEntity("sector", sa[0]).filter((r) => (r.ai_roles || []).includes(sa[1]));
   else if (gv) backed = attacksForEntity("group", gv[0]).filter((r) => r.vulns.includes(gv[1]) || r.vulns_inferred.includes(gv[1]));
+  else if (ge) backed = attacksForEntity("group", ge[0]).filter((r) => (r.entry || []).includes(ge[1]));
+  else if (gr) backed = attacksForEntity("group", gr[0]).filter((r) => gr[1] === "global" || REGION[r.country] === gr[1]);
+  else if (at) backed = attacksForEntity("ai_role", at[0]).filter((r) => (r.techniques || []).includes(at[1]));
+  else if (ae) backed = attacksForEntity("ai_role", ae[0]).filter((r) => (r.entry || []).includes(ae[1]));
+  else if (ay) backed = attacksForEntity("ai_role", ay[0]).filter((r) => (r.types || []).includes(ay[1]));
+  else if (ts) backed = attacksForEntity("sector", ts[1]).filter((r) => (r.techniques || []).includes(ts[0]));
+  else if (es) backed = attacksForEntity("sector", es[1]).filter((r) => (r.entry || []).includes(es[0]));
+  else if (ys) backed = attacksForEntity("sector", ys[1]).filter((r) => (r.types || []).includes(ys[0]));
 
   if (backed.length) {
     parts.push(notableAttacksBlock(backed, { limit: 6, title: "Attacks supporting this link" }));
   }
 
-  // Graceful fallback when no static claim record matched (inferred rule, reference catalogue link, or shards not yet exported)
+  // Graceful fallback when no static claim record matched
   if (!parts.length) {
-    const inferredRule = (nodeA.kind === "category" || nodeB.kind === "category") ? "product-category" : null;
+    const inferredRule = (nodeA.kind === "category" || nodeB.kind === "category")
+      ? "product-category"
+      : (link.grade === "inferred" ? "causal-alignment (group-technique)" : null);
     const fallbackSource = (nodeA.kind === "mitigation" || nodeB.kind === "mitigation" || nodeA.kind === "technique" || nodeB.kind === "technique" || nodeA.kind === "software" || nodeB.kind === "software" || nodeA.kind === "mcampaign" || nodeB.kind === "mcampaign")
       ? "MITRE ATT&CK / ransomware.live reference data"
       : (nodeA.kind === "vuln" || nodeB.kind === "vuln")
@@ -770,7 +2227,7 @@ function graphPanel(kind, key, n) {
   drawList();
   const panel = $("gv-panel");
   if (!kind) {
-    if (GVIEW.mode === "paths") return;
+    if (GVIEW && GVIEW.mode === "paths") return;
     return panel.replaceChildren(el("p", { class: "sub", text: "Nothing selected" }),
       el("p", { text: "Click a node to inspect it, or click any edge to read its supporting claims. Double-click a node, or use “Show its links”, to open its neighbours." }),
       el("h4", { text: "Or start from" }), el("div", { class: "kg-kinds" }, Object.entries(KG.KINDS).map(([k, d]) => {
@@ -789,8 +2246,8 @@ function graphPanel(kind, key, n) {
     pairs.length ? el("dl", { class: "facts" }, pairs.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })])) : null,
     el("p", { class: "actions" },
       n && !n.expanded ? act("Show its links", () => GVIEW.expand(id)) : null,
-      act("Start from here", () => { PATH.from = { kind, key }; PATH.inputs.start.value = KG.name(kind, key); GVIEW.focus(kind, key); }),
-      PATH.from && gvId(PATH.from.kind, PATH.from.key) !== id ? act(`Connect to ${gvShort(KG.name(PATH.from.kind, PATH.from.key), 18)}`, () => { PATH.to = { kind, key }; PATH.inputs.to.value = KG.name(kind, key); connect(); }) : null,
+      act("Start from here", () => { PATH.from = { kind, key }; if (PATH.inputs) PATH.inputs.start.value = KG.name(kind, key); GVIEW.focus(kind, key); }),
+      PATH.from && gvId(PATH.from.kind, PATH.from.key) !== id ? act(`Connect to ${gvShort(KG.name(PATH.from.kind, PATH.from.key), 18)}`, () => { PATH.to = { kind, key }; if (PATH.inputs) PATH.inputs.to.value = KG.name(kind, key); connect(); }) : null,
       act("Hide", () => GVIEW.hide(id)),
       DIMS[kind] ? act("Its attacks in a table", () => { narrow(kind, key); document.querySelector("#builder").scrollIntoView({ behavior: "smooth" }); }) : null),
     notable,
@@ -800,8 +2257,9 @@ function graphPanel(kind, key, n) {
 
 // the picture as a list of links, for keyboards, screen readers and copying
 function drawList() {
-  const rows = GVIEW.outline().filter(([a, l, b]) => a && b && !l.more);
-  const nm = (n) => n.kind === "more" ? n.label : `${n.label} (${KG.KINDS[n.kind].label.toLowerCase()})`;
+  const src = KG_UI.mode === "action" ? (AGVIEW ? AGVIEW.outline() : []) : (GVIEW ? GVIEW.outline() : []);
+  const rows = src.filter(([a, l, b]) => a && b && !l.more);
+  const nm = (n) => n.kind === "more" ? n.label : `${n.label} (${agKindLabel(n).toLowerCase()})`;
   $("gv-list").querySelector("div").replaceChildren(rows.length ? tableView({ head: ["From", "Link", "To", "Evidence"],
     rows: rows.map(([a, l, b]) => { const back = (l.rel || "").startsWith("← ");
       return back ? [nm(b), l.rel.slice(2), nm(a), l.grade || "stated"] : [nm(a), l.rel, nm(b), l.grade || "stated"]; }) }) : el("p", { class: "empty", text: "Nothing on screen." }));
@@ -967,7 +2425,37 @@ async function main() {
   drawClaims();
   update();
   const fromHash = () => {
-    const params = new URLSearchParams(location.hash.slice(1));
+    const raw = location.hash.slice(1);
+    if (!raw) return;
+    const params = new URLSearchParams(raw);
+    const preferFree = params.get("mode") === "free";
+
+    const pb = params.get("playbook");
+    if (pb && PLAYBOOKS.some((x) => x.id === pb)) {
+      KG_UI.mode = "action";
+      KG_UI.playbook = pb;
+      if (params.get("sector")) KG_UI.sector = params.get("sector");
+      if (params.get("category")) KG_UI.category = params.get("category");
+      if (params.get("cve")) KG_UI.cve = params.get("cve");
+      if (params.has("role")) KG_UI.aiRole = params.get("role") || "";
+      const parseEnt = (s) => {
+        if (!s || !s.includes(":")) return null;
+        const idx = s.indexOf(":");
+        const kind = s.slice(0, idx), key = s.slice(idx + 1);
+        return KG.KINDS[kind] && key ? { kind, key } : null;
+      };
+      const fEnt = parseEnt(params.get("from")), tEnt = parseEnt(params.get("to"));
+      if (fEnt) KG_UI.connectFrom = fEnt;
+      if (tEnt) KG_UI.connectTo = tEnt;
+      if (GV_ACTION_HOST) GV_ACTION_HOST.hidden = false;
+      if (GV_FREE_HOST) GV_FREE_HOST.hidden = true;
+      const autoSelect = pb === "vuln" && KG_UI.cve ? gvId("vuln", KG_UI.cve)
+        : pb === "ai" && KG_UI.aiRole ? gvId("ai_role", KG_UI.aiRole)
+        : null;
+      renderActionFlow({ selectNodeId: autoSelect });
+      return;
+    }
+
     const pathParam = params.get("path");
     if (pathParam && pathParam.includes("~")) {
       const [rawA, rawB] = pathParam.split("~");
@@ -975,18 +2463,32 @@ async function main() {
       const a = { kind: rawA.slice(0, ia), key: rawA.slice(ia + 1) };
       const b = { kind: rawB.slice(0, ib), key: rawB.slice(ib + 1) };
       if (KG.KINDS[a.kind] && a.key && KG.KINDS[b.kind] && b.key) {
-        PATH.from = a; PATH.to = b;
-        PATH.inputs.start.value = KG.name(a.kind, a.key);
-        PATH.inputs.to.value = KG.name(b.kind, b.key);
-        connect();
+        if (preferFree) {
+          PATH.from = a; PATH.to = b;
+          setGraphMode("free");
+          if (PATH.inputs) { PATH.inputs.start.value = KG.name(a.kind, a.key); PATH.inputs.to.value = KG.name(b.kind, b.key); }
+          connect();
+        } else {
+          KG_UI.mode = "action";
+          KG_UI.playbook = "connect";
+          KG_UI.connectFrom = a;
+          KG_UI.connectTo = b;
+          if (GV_ACTION_HOST) GV_ACTION_HOST.hidden = false;
+          if (GV_FREE_HOST) GV_FREE_HOST.hidden = true;
+          renderActionFlow();
+        }
         document.querySelector(".kg-section").scrollIntoView({ behavior: "smooth", block: "start" });
         return;
       }
     }
+
     const h = params.get("e");
     if (!h) return;
     const i = h.indexOf(":"), kind = h.slice(0, i), key = h.slice(i + 1);
-    if (KG.KINDS[kind] && key) { PATH.from = { kind, key }; PATH.inputs.start.value = KG.name(kind, key); showInGraph(kind, key); }
+    if (KG.KINDS[kind] && key) {
+      routeToEntity(kind, key, { preferFree });
+      document.querySelector(".kg-section").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   };
   fromHash();
   addEventListener("hashchange", fromHash);

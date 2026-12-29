@@ -47,3 +47,4 @@
 | [0043](0043-go-kgc-second-extractor-non-commercial.md) | GO-KGC as a second news extractor; the project is non-commercial |
 | [0044](0044-ai-role-and-ai-incident-sources.md) | Expand AI involvement with an explicit AI role, and connect structured AI-incident sources |
 | [0045](0045-loze-upper-level-alignment.md) | Align cyberattacks-kg to the Loze upper-level ontology without rewriting claims |
+| [0046](0046-actionable-exposure-to-defence-graph.md) | Actionable layered Exposure-to-Defence graph and guided playbooks as the default explorer view |

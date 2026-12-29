@@ -13,6 +13,7 @@
 <script src="vendor/d3-quadtree.min.js" defer></script>
 <script src="vendor/d3-force.min.js" defer></script>
 <script src="graphview.js" defer></script>
+<script src="actiongraph.js" defer></script>
 <script src="explore.js" defer></script>
 </head>
 <body class="viz-root">
@@ -49,9 +50,10 @@
 
 <main id="main">
   <section class="kg-section">
-    <h2>The knowledge graph <span class="q">start anywhere, open links on demand</span></h2>
+    <h2>The knowledge graph <span class="q">exposure to defence, with claim provenance on every link</span></h2>
     <div class="card wide">
       <div class="gv-tools" id="gv-tools"></div>
+      <div class="gv-action-strip" id="gv-action-strip" aria-live="polite"></div>
       <div class="gv-wrap">
         <div class="gv-canvas" id="gv"></div>
         <aside class="gv-panel" id="gv-panel" aria-live="polite"></aside>

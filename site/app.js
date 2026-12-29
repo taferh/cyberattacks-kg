@@ -588,8 +588,8 @@ function buildHighlightStories(R, Rall) {
         title: `${KG.name("group", gKey)} → ${KG.name("vuln", bestVuln)} → ${KG.name("category", catKey)}`,
         summary: `${fmt.format(statedN)} stated and ${fmt.format(possN)} possible attacks connect ${KG.name("group", gKey)} to ${KG.name("vuln", bestVuln)} (${vObj.product || "affected product"}) in ${KG.name("category", catKey)}.`,
         nodes,
-        ctaLabel: "Trace in full graph",
-        ctaHref: kgPathUrl({ kind: "group", key: gKey }, { kind: "category", key: catKey }),
+        ctaLabel: "Open Vulnerability Blast Radius",
+        ctaHref: "explore.html#playbook=vuln&cve=" + encodeURIComponent(bestVuln),
         tabLabel: "Open Patch First",
         onTab: () => activateTab("threats"),
       });
@@ -617,8 +617,8 @@ function buildHighlightStories(R, Rall) {
         title: `${KG.name("sector", topSector)} → ${KG.name("group", chosenGroup)}${mitKey ? " → " + KG.name("mitigation", mitKey).replace(/^M\d+ /, "") : ""}`,
         summary: `Most targeted sector in view (${KG.name("sector", topSector)}) linked through ${KG.name("group", chosenGroup)} to its ATT&CK initial-access technique and mapped mitigation.`,
         nodes,
-        ctaLabel: "Trace in full graph",
-        ctaHref: mitKey ? kgPathUrl({ kind: "sector", key: topSector }, { kind: "mitigation", key: mitKey }) : "explore.html#e=" + encodeURIComponent("sector:" + topSector),
+        ctaLabel: "Open Exposure Brief",
+        ctaHref: "explore.html#playbook=exposure&sector=" + encodeURIComponent(topSector),
         tabLabel: "Open Threats & Defences",
         onTab: () => activateTab("ai"),
       });
@@ -643,8 +643,8 @@ function buildHighlightStories(R, Rall) {
       summary: `${fmt.format(aiAttacks.length)} AI-involved attacks in view — click the highlighted attack node to inspect its static claim provenance.`,
       nodes,
       sampleAttack: sample,
-      ctaLabel: "Trace in full graph",
-      ctaHref: roleKey ? "explore.html#e=" + encodeURIComponent("ai_role:" + roleKey) : "explore.html",
+      ctaLabel: "Open AI Attack Surface",
+      ctaHref: "explore.html#playbook=ai",
       tabLabel: "Open AI & Impact",
       onTab: () => activateTab("attacks"),
     });

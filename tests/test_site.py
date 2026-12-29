@@ -24,7 +24,7 @@ def test_local_assets_exist(page):
 def test_scripts_parse_and_share_one_scope(tmp_path):
     """The pages load common.js and graph.js first, then their own script, as classic scripts sharing one global
     scope: a name declared twice would break the page, so they are checked together."""
-    common = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "graph.js", "graphview.js"))
+    common = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "graph.js", "graphview.js", "actiongraph.js"))
     for own in ("app.js", "explore.js"):
         both = tmp_path / f"common+graph+{own}"
         both.write_text(common + "\n" + (SITE / own).read_text(encoding="utf-8"), encoding="utf-8")
@@ -212,4 +212,307 @@ def test_dashboard_line_chart_and_daily_footer():
     assert 'el("svg:path", { class: "line"' in js
     assert "refreshed daily" in html
     assert "refreshed weekly" not in html
+
+
+def test_explore_loads_actiongraph_and_keeps_ids():
+    """explore.html loads actiongraph.js before explore.js and preserves all existing DOM IDs plus #gv-action-strip."""
+    html = (SITE / "explore.html").read_text(encoding="utf-8")
+    assert html.index('src="graphview.js"') < html.index('src="actiongraph.js"') < html.index('src="explore.js"')
+    for eid in ("gv-tools", "gv-action-strip", "gv", "gv-panel", "gv-legend", "gv-list", "model", "builder", "view", "query", "claims", "detail"):
+        assert f'id="{eid}"' in html, f"missing id={eid} in explore.html"
+
+
+def test_dashboard_highlight_stories_link_to_playbooks():
+    """Dashboard Tab 1 highlight stories deep-link directly into the guided DevSecOps playbooks."""
+    js = (SITE / "app.js").read_text(encoding="utf-8")
+    assert 'explore.html#playbook=vuln&cve=' in js
+    assert 'explore.html#playbook=exposure&sector=' in js
+    assert '"explore.html#playbook=ai"' in js
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_actiongraph_end_to_end_playbooks_dom_smoke(tmp_path):
+    """End-to-end Node.js DOM smoke test exercising ActionGraph across all 4 playbooks, multi-hop highlighting,
+    mitigation ranking, clickable edge provenance, and switching to Free Graph."""
+    harness = r"""
+"use strict";
+
+// Minimal DOM & SVG shim for headless Node.js smoke testing
+class ClassList {
+  constructor(el) { this._el = el; this._set = new Set(); }
+  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
+  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
+  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
+  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
+  toggle(c, force) {
+    const on = force === undefined ? !this._set.has(c) : Boolean(force);
+    if (on) this._set.add(c); else this._set.delete(c);
+    this._syncToAttr();
+    return on;
+  }
+  contains(c) { return this._set.has(c); }
+}
+
+class FakeNode {
+  constructor(tag, ns = null) {
+    this.tagName = tag;
+    this.ns = ns;
+    this._attrs = {};
+    this.children = [];
+    this.parentNode = null;
+    this.listeners = {};
+    this.style = {};
+    this.dataset = {};
+    this.classList = new ClassList(this);
+    this._text = "";
+    this.hidden = false;
+    this.value = "";
+    this.clientWidth = 1000;
+  }
+  get textContent() {
+    if (this.children.length) return this.children.map((c) => c.textContent).join("");
+    return this._text;
+  }
+  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
+  get className() { return this._attrs.class || ""; }
+  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
+  setAttribute(k, v) {
+    this._attrs[k] = String(v);
+    if (k === "class") this.classList._syncFromAttr(String(v));
+    if (k === "hidden") this.hidden = true;
+    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
+  }
+  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (n == null) continue;
+      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
+      child.parentNode = this;
+      this.children.push(child);
+    }
+  }
+  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
+  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+  dispatch(ev, evtObj = {}) {
+    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
+    for (const fn of this.listeners[ev] || []) fn(e);
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    const out = [];
+    const match = (n) => {
+      if (sel.startsWith(".")) return n.classList.contains(sel.slice(1));
+      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
+      return n.tagName.toLowerCase() === sel.toLowerCase();
+    };
+    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
+    walk(this);
+    return out;
+  }
+  closest(sel) {
+    let cur = this;
+    const parts = sel.split(",").map((s) => s.trim());
+    while (cur) {
+      for (const p of parts) if (p.startsWith(".") && cur.classList.contains(p.slice(1))) return cur;
+      cur = cur.parentNode;
+    }
+    return null;
+  }
+  focus() {}
+  scrollIntoView() {}
+}
+
+globalThis.Node = FakeNode;
+const ELEMENTS = new Map();
+for (const id of ["gv-tools", "gv-action-strip", "gv", "gv-panel", "gv-legend", "gv-list", "tip", "detail", "detail-body", "detail-close", "pop", "meta", "builder", "view", "query", "model", "claims"]) {
+  const n = new FakeNode("div");
+  n.setAttribute("id", id);
+  if (id === "gv-list") { const d = new FakeNode("div"); n.append(d); }
+  ELEMENTS.set(id, n);
+}
+globalThis.document = {
+  createElement: (t) => new FakeNode(t),
+  createElementNS: (ns, t) => new FakeNode(t, ns),
+  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
+  getElementById: (id) => ELEMENTS.get(id) || null,
+  querySelector: (sel) => sel === ".kg-section" ? new FakeNode("section") : ELEMENTS.get(sel.replace(/^#/, "")) || null,
+  addEventListener: () => {},
+  body: new FakeNode("body"),
+};
+globalThis.window = globalThis;
+globalThis.location = { search: "", hash: "", pathname: "/explore.html", href: "https://example.test/explore.html", origin: "https://example.test" };
+globalThis.history = { replaceState: () => {} };
+globalThis.matchMedia = () => ({ matches: true });
+globalThis.innerWidth = 1280;
+globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
+
+// Minimal d3-force stub for Free Graph mode switch check
+const fakeForce = () => {
+  const f = () => {};
+  for (const m of ["id", "distance", "strength", "distanceMax", "iterations", "links", "x", "y"]) f[m] = () => f;
+  return f;
+};
+globalThis.d3 = {
+  forceSimulation: () => {
+    let alpha = 0;
+    const forces = new Map();
+    const sim = {
+      force: (name, fn) => {
+        if (fn !== undefined) { forces.set(name, fn); return sim; }
+        return forces.get(name) || fakeForce();
+      },
+      alphaDecay: () => sim,
+      on: () => sim,
+      stop: () => sim,
+      restart: () => sim,
+      nodes: () => sim,
+      alpha: (v) => (v === undefined ? alpha : (alpha = v, sim)),
+      alphaMin: () => 0.01,
+      tick: () => { alpha = 0; },
+    };
+    return sim;
+  },
+  forceLink: fakeForce,
+  forceManyBody: fakeForce,
+  forceCollide: fakeForce,
+  forceX: fakeForce,
+  forceY: fakeForce,
+};
+"""
+    scripts = []
+    for name in ("common.js", "graph.js", "graphview.js", "actiongraph.js"):
+        scripts.append((SITE / name).read_text(encoding="utf-8"))
+    explore_src = (SITE / "explore.js").read_text(encoding="utf-8")
+    assert explore_src.rstrip().endswith("main();")
+    scripts.append(explore_src.rstrip()[:-len("main();")])
+
+    test_driver = r"""
+(async () => {
+  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
+
+  // Seed synthetic graph data covering all 4 playbooks
+  D = {
+    lo: 2020,
+    hi: 2026,
+    meta: { attacks: 5, first_date: "2024-01-10", last_date: "2026-12-20", generated: "2026-12-29T00:00:00Z", id_base: "https://example.org/id/", vocab_base: "https://example.org/vocab/" },
+    dict: {
+      "sector/healthcare": { name: "Healthcare" },
+      "sector/finance": { name: "Finance" },
+      "group/alpha": { name: "AlphaLock" },
+      "group/beta": { name: "BetaSpider" },
+      "group/gamma": { name: "GammaCrew" },
+      "entry-point/stolen-credentials": { name: "Stolen credentials" },
+      "attack-type/encryption": { name: "Encryption" },
+      "ai-role/weapon": { name: "Weapon" },
+      "ai-role/surface": { name: "Surface" },
+      "technique/aml-t0051": { name: "Prompt Injection", extra: "AML.T0051" },
+    },
+    ent: {
+      groups: {
+        "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-2024-1111": "attributed" }, techniques: ["technique/t1190", "technique/t1078"], software: [] },
+        "group/beta": { name: "BetaSpider", cves: { "vuln/cve-2024-1111": "claimed", "vuln/cve-2024-2222": "attributed" }, techniques: ["technique/t1078"], software: [] },
+        "group/gamma": { name: "GammaCrew", cves: {}, techniques: ["technique/t1059"], software: [] },
+      },
+      vulns: {
+        "vuln/cve-2024-1111": { cve: "CVE-2024-1111", name: "Edge VPN RCE", vendor: "AcmeNet", product: "EdgeVPN", category: "product-category/vpn", cvss: 9.8, severity: "CRITICAL", epss: 0.94, epss_pct: 0.99, published: "2024-02-01", kev: "2024-02-10", ransomware: true, automatable: true, cwe: ["weakness/cwe-78"] },
+        "vuln/cve-2024-2222": { cve: "CVE-2024-2222", name: "Mail Auth Bypass", vendor: "MailCorp", product: "MailGate", category: "product-category/email", cvss: 8.1, severity: "HIGH", epss: 0.55, epss_pct: 0.92, published: "2024-03-01", kev: null, ransomware: false, cwe: [] },
+      },
+      techniques: {
+        "technique/t1190": { id: "T1190", name: "Exploit Public-Facing Application", tactics: ["initial-access"], mitigations: ["mitigation/m1048", "mitigation/m1032"] },
+        "technique/t1078": { id: "T1078", name: "Valid Accounts", tactics: ["initial-access"], mitigations: ["mitigation/m1032"] },
+        "technique/t1059": { id: "T1059", name: "Command and Scripting Interpreter", tactics: ["execution"], mitigations: ["mitigation/m1048"] },
+        "technique/aml-t0051": { id: "AML.T0051", name: "Prompt Injection", tactics: ["initial-access"], mitigations: [] },
+      },
+      mitigations: {
+        "mitigation/m1032": { id: "M1032", name: "Multi-Factor Authentication" },
+        "mitigation/m1048": { id: "M1048", name: "Application Isolation and Sandboxing" },
+      },
+      campaigns: {
+        "campaign/c0001": { id: "C0001", name: "EdgeVPN Wave", first: "2024-02", last: "2024-05", groups: ["group/alpha"], cves: { "vuln/cve-2024-1111": "attributed" } },
+      },
+      weaknesses: { "weakness/cwe-78": "OS Command Injection" },
+      categories: { "product-category/vpn": "VPN and remote access", "product-category/email": "Email server" },
+      software: {},
+    },
+    rows: [
+      { id: "attack/1", date: "2026-11-10", victim: "St Mary Hospital", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "GB", groups: ["group/alpha"], vulns: ["vuln/cve-2024-1111"], vulns_inferred: [], techniques: ["technique/t1190"], entry: ["entry-point/stolen-credentials"], types: ["attack-type/encryption"], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+      { id: "attack/2", date: "2026-11-22", victim: "North Clinic", named: true, victim_grade: "claimed", sector: "sector/healthcare", country: "DE", groups: ["group/beta"], vulns: [], vulns_inferred: ["vuln/cve-2024-1111"], techniques: ["technique/t1078"], entry: ["entry-point/stolen-credentials"], types: ["attack-type/encryption"], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+      { id: "attack/3", date: "2026-12-01", victim: "FinBank AI Desk", named: true, victim_grade: "attributed", ai_grade: "attributed", sector: "sector/finance", country: "US", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: ["technique/aml-t0051"], entry: [], types: ["attack-type/encryption"], campaigns: [], ai_roles: ["ai-role/surface"], swarm: [], source_kinds: [] },
+      { id: "attack/4", date: "2026-12-05", victim: "MedAI Labs", named: true, victim_grade: "confirmed", ai_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/gamma"], vulns: [], vulns_inferred: [], techniques: ["technique/t1059"], entry: [], types: ["attack-type/encryption"], campaigns: [], ai_roles: ["ai-role/weapon"], swarm: [], source_kinds: [] },
+    ],
+    victims: new Map(),
+  };
+  S.from = 2020; S.to = 2026; S.grade = "claimed"; S.region = "";
+  KG.build(D.ent, topSelection());
+
+  // 1. Default Exposure Brief playbook
+  drawGraph();
+  assert(KG_UI.mode === "action" && KG_UI.playbook === "exposure", "starts in Actionable Flow -> Exposure Brief");
+  assert(AGVIEW.columns.length === 5, "Exposure Brief has 5 columns, got " + AGVIEW.columns.length);
+  const mitCol = AGVIEW.columns[4].nodes;
+  assert(mitCol[0].key === "mitigation/m1032", "M1032 ranked #1 mitigation (blocks more groups)");
+  assert(mitCol[0].sub === "blocks 2/3 groups", "M1032 sub-label says blocks 2/3 groups, got " + mitCol[0].sub);
+  assert($("gv-action-strip").children.length === 3, "Action summary strip shows 3 takeaway chips");
+
+  // 2. Node-click multi-hop path highlighting & Action Brief
+  const mitNode = AGVIEW.nodes.get("mitigation|mitigation/m1032");
+  mitNode.g.dispatch("click");
+  assert(mitNode.g.classList.contains("sel"), "Clicked mitigation is selected");
+  assert(AGVIEW.nodes.get("group|group/alpha").g.classList.contains("on"), "Upstream AlphaLock highlighted");
+  assert(AGVIEW.nodes.get("group|group/beta").g.classList.contains("on"), "Upstream BetaSpider highlighted");
+  assert(AGVIEW.nodes.get("group|group/gamma").g.classList.contains("dim"), "Unrelated GammaCrew dimmed");
+  const panelText = $("gv-panel").textContent;
+  assert(panelText.includes("Action: deploy M1032"), "Action Brief shows concrete mitigation takeaway");
+  assert(panelText.includes("Inspect in Free Graph"), "Action Brief offers Inspect in Free Graph button");
+
+  // 3. Edge-click provenance callback
+  const firstEdge = [...AGVIEW.edges.values()].find((e) => e.rel === "exploits");
+  assert(firstEdge && firstEdge.hit.getAttribute("stroke-width") === "14", "Edge has 14px clickable hit path");
+  firstEdge.g.dispatch("click");
+  await new Promise((r) => setTimeout(r, 10));
+  assert(firstEdge.g.classList.contains("sel"), "Clicked edge is marked selected");
+  assert($("gv-panel").textContent.includes("Link provenance"), "Edge click opens link provenance panel");
+
+  // 4. Playbook 2: Vulnerability Blast Radius
+  KG_UI.playbook = "vuln";
+  renderActionFlow();
+  assert(AGVIEW.columns.length === 4, "Vuln Blast Radius has 4 columns");
+  assert(AGVIEW.columns[1].nodes[0].key === "vuln/cve-2024-1111", "Pre-seeded with highest-impact CVE");
+  assert(AGVIEW.columns[1].nodes[0].sub.includes("KEV (9d)"), "CVE card shows days-to-KEV patch window");
+
+  // 5. Playbook 3: AI Attack Surface
+  KG_UI.playbook = "ai";
+  renderActionFlow();
+  assert(AGVIEW.columns.length === 4, "AI Attack Surface has 4 columns");
+  assert(AGVIEW.columns[1].nodes.some((n) => n.label.includes("AML.T0051")), "ATLAS technique surfaced in Col 2");
+  const incNode = AGVIEW.columns[3].nodes[0];
+  assert(incNode.kind === "attack", "Col 4 holds clickable real AI incident nodes");
+  incNode.g.dispatch("click");
+  await new Promise((r) => setTimeout(r, 10));
+  assert($("gv-panel").textContent.includes("Open full provenance drawer"), "Clicking AI incident renders provenance panel");
+
+  // 6. Playbook 4: Find Connection (with auto-seeded presets)
+  KG_UI.playbook = "connect";
+  KG_UI.connectFrom = null; KG_UI.connectTo = null;
+  renderActionFlow();
+  assert(CURRENT_PB.presets.length >= 2, "Dynamic connection presets computed from live data");
+  assert(AGVIEW.columns.length >= 2 && AGVIEW.edges.size >= 1, "Find Connection renders left-to-right path columns immediately");
+
+  // 7. Mode toggle to Free Graph (d3-force)
+  setGraphMode("free", { focus: { kind: "group", key: "group/alpha" } });
+  assert(KG_UI.mode === "free", "Switched to Free Graph mode");
+  assert(GV_ACTION_HOST.hidden === true && GV_FREE_HOST.hidden === false, "Canvas hosts swapped cleanly");
+  assert($("gv-action-strip").hidden === true, "Action strip hidden in Free Graph mode");
+  assert(GVIEW.nodes.has("group|group/alpha"), "Free Graph focused on requested node");
+
+  console.log("ALL_PLAYBOOKS_OK");
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+    bundle = tmp_path / "actiongraph_smoke.js"
+    bundle.write_text(harness + "\n" + "\n".join(scripts) + "\n" + test_driver, encoding="utf-8")
+    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
+    assert r.returncode == 0, f"Smoke test failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
+    assert "ALL_PLAYBOOKS_OK" in r.stdout
+
 
