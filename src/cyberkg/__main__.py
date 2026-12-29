@@ -84,7 +84,16 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--out")
     m.add_argument("--setups", default="1,2,3")
     m.add_argument("--only", help="comma-separated question IDs")
+    m.add_argument("--workers", type=int, default=4)
     m.add_argument("--summary", metavar="DIR", help="write results.md from a filled score sheet")
+
+    au = sub.add_parser("audit", help="export ground truth for q01-q26 and reproducible extraction/merge audit samples")
+    au.add_argument("--work", required=True)
+    au.add_argument("--endpoint", required=True)
+    au.add_argument("--out", required=True)
+    au.add_argument("--sample", type=int, default=30)
+    au.add_argument("--seed", type=int, default=42)
+    au.add_argument("--private-out", help="optional folder for full-text private audit output (never public)")
 
     g = sub.add_parser("gokgc", help="extract claims from stored articles with GO-KGC (ADR 0043), via a vLLM server")
     g.add_argument("articles", nargs="+", help="gz JSONL article stores (raw/articles/*.jsonl.gz)")
@@ -117,7 +126,15 @@ def main(argv: list[str] | None = None) -> int:
         print(views.write(views.build(lambda q: checks.sparql_endpoint(a.endpoint, q)), Path(a.out)))
         return 0
 
+    if a.cmd == "audit":
+        from . import audit
+        rep = audit.run_audit(Path(a.work), a.endpoint, Path(a.out), sample=a.sample, seed=a.seed,
+                              private_out=Path(a.private_out) if a.private_out else None)
+        print(json.dumps(rep, indent=1, ensure_ascii=False))
+        return 0
+
     if a.cmd in ("ask", "compare"):
+        from datetime import datetime, timezone
         from . import agent, compare
         if getattr(a, "summary", None):
             qs = json.loads(Path(a.questions).read_text(encoding="utf-8"))["questions"]
@@ -125,9 +142,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         execute = (lambda q: checks.sparql_endpoint(a.endpoint, q)) if a.endpoint else None
         index = None
+        arts = []
         if a.articles:
-            from .fetch import read_articles
-            index = agent.ArticleIndex(read_articles(a.articles))
+            from .fetch import read_article_store
+            arts = read_article_store(a.articles)
+            index = agent.ArticleIndex(arts)
         chat = agent.Chat()
         if a.cmd == "ask":
             ag = agent.ArticleAgent(chat, index) if index else agent.GraphAgent(chat, execute)
@@ -145,8 +164,24 @@ def main(argv: list[str] | None = None) -> int:
             setups["2-database-alone"] = lambda q: compare.setup2(execute, q)
         if "3" in wanted and execute:
             setups["3-graph-plus-ai"] = compare.agent_setup(agent.GraphAgent(chat, execute))
-        rows = compare.run(qs, Path(a.out), setups=setups, execute=execute,
-                           article_ids=set(index.articles) if index else set())
+        pub_dates = sorted(art.published[:10] for art in arts if art.published)
+        meta = {
+            "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "model": chat.model,
+            "base_url": chat.base_url,
+            "setups": sorted(setups),
+            "question_ids": [q["id"] for q in qs],
+            "articles_count": len(arts),
+            "article_date_range": [pub_dates[0], pub_dates[-1]] if pub_dates else None,
+            "usage": dict(chat.usage),
+        }
+        out_dir = Path(a.out)
+        rows = compare.run(qs, out_dir, setups=setups, execute=execute,
+                           article_ids=set(index.articles) if index else set(),
+                           article_urls={art.url for art in arts},
+                           workers=a.workers, meta=meta)
+        meta["usage"] = dict(chat.usage)
+        (out_dir / "meta.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
         print(f"{a.out}: {len(rows)} answers, {sum(bool(r['error']) for r in rows)} errors, model calls {chat.usage}")
         return 0
 

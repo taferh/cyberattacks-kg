@@ -118,3 +118,53 @@ def test_questions_file_is_well_formed():
         for fixed in q["setup2"] or []:
             assert fixed["count"] in tools.COUNTS
         assert q["setup2"] or q.get("setup2_reason")
+
+
+def test_agent_preserves_extra_content_and_tool_name(execute):
+    captured = []
+
+    class RecordingChat:
+        def __call__(self, messages, tool_specs):
+            captured.append(json.loads(json.dumps(messages)))
+            if len(captured) == 1:
+                return {"role": "assistant", "content": None, "extra_content": {"thought_signature": "sig-123"},
+                        "tool_calls": [{"id": "tc1", "type": "function", "function": {"name": "count", "arguments": json.dumps({"name": "attacks_per_year", "from_year": 2020})}}]}
+            return {"role": "assistant", "content": json.dumps({"answer": "ok", "citations": ["count:attacks_per_year"], "grade": "confirmed"})}
+
+    res = agent.GraphAgent(RecordingChat(), execute).ask("How many?")
+    assert res.error is None
+    assert captured[1][2]["extra_content"] == {"thought_signature": "sig-123"}
+    assert captured[1][3]["role"] == "tool" and captured[1][3]["name"] == "count"
+
+
+def test_graph_agent_rejects_non_iri_group(execute):
+    chat = ScriptedChat([
+        lambda r: call("count", name="group_attacks", params={"group": "not-an-iri"}),
+        lambda r: {"role": "assistant", "content": json.dumps({"answer": json.dumps(r[-1]), "citations": [], "grade": "none"})},
+    ])
+    res = agent.GraphAgent(chat, execute).ask("test")
+    assert "invalid group IRI" in res.answer
+
+
+def test_read_article_store_deduplicates_dir(tmp_path):
+    from cyberkg.extract import Article
+    from cyberkg.fetch import read_article_store, write_articles
+
+    d = tmp_path / "articles"
+    d.mkdir()
+    a1_short = Article(url="https://example.org/1", title="One", text="short text " * 40, published="2026-01-01")
+    a1_long = Article(url="https://example.org/1", title="One", text="longer text " * 60, published="2026-01-01")
+    a2 = Article(url="https://example.org/2", title="Two", text="second article " * 40, published="2026-01-02")
+    write_articles([a1_short], str(d / "01.jsonl.gz"))
+    write_articles([a1_long, a2], str(d / "02.jsonl.gz"))
+    got = read_article_store(d)
+    assert len(got) == 2
+    by_url = {a.url: a for a in got}
+    assert len(by_url["https://example.org/1"].text) == len(a1_long.text)
+
+
+def test_check_citations_urls_and_malformed_iris(execute):
+    r1 = agent.Result("q", "a", ["https://example.org/real", "https://example.org/fake"], "claimed", 1, [], 0.1)
+    assert compare.check_citations(execute, set(), "1-ai-alone", r1, article_urls={"https://example.org/real"}) == {"citations": 2, "existing": 1}
+    r3 = agent.Result("q", "a", ["count:attacks_per_year", "count:not_real", "https://bad <iri>"], "confirmed", 1, [], 0.1)
+    assert compare.check_citations(execute, set(), "3-graph-plus-ai", r3) == {"citations": 3, "existing": 1}

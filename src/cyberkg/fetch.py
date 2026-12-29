@@ -15,6 +15,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from pathlib import Path
 from urllib.parse import urlparse
 
 from .extract import Article
@@ -103,3 +104,16 @@ def read_articles(path: str) -> Iterator[Article]:
         for line in f:
             if line.strip():
                 yield Article(**json.loads(line))
+
+
+def read_article_store(path: str | Path) -> list[Article]:
+    """Read one `.jsonl.gz` file or every `.jsonl.gz` inside a directory, deduplicated by URL."""
+    p = Path(path)
+    files = sorted(p.glob("*.jsonl.gz")) if p.is_dir() else [p]
+    by_url: dict[str, Article] = {}
+    for f in files:
+        for art in read_articles(str(f)):
+            prev = by_url.get(art.url)
+            if prev is None or (len(art.text or "") > len(prev.text or "")):
+                by_url[art.url] = art
+    return list(by_url.values())

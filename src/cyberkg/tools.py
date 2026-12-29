@@ -25,10 +25,18 @@ from .checks import PREFIXES
 
 Execute = Callable[[str], list[dict[str, str]]]
 
-NAME_PROPS = ("rdfs:label", "cy:alias", "cy:nameMentioned")
-CLASSES = {"Attack", "Campaign", "AttackerGroup", "Technique", "Vulnerability", "Product", "Organisation", "Source"}
+NAME_PROPS = ("rdfs:label", "cy:alias", "cy:nameMentioned", "cy:cveId", "cy:mitreId", "cy:cweId", "cy:vendor", "skos:prefLabel")
+CLASSES = {"Attack", "Campaign", "AttackerGroup", "Technique", "Vulnerability", "Product", "Organisation", "Source",
+           "Software", "Mitigation", "Weakness"}
 
 _WORD = re.compile(r"[\w.-]+", re.U)
+_STOPWORDS = {"the", "and", "for", "of", "in", "by", "to", "on", "with", "from"}
+
+
+def _check_iri(iri: str, label: str = "node") -> str:
+    if not isinstance(iri, str) or not iri.startswith(("http://", "https://")) or re.search(r'[\s<>"]', iri):
+        raise ValueError(f"invalid {label} IRI {iri!r}")
+    return iri
 
 
 def words(text: str) -> list[str]:
@@ -40,7 +48,11 @@ def _esc(s: str) -> str:
 
 
 def _regex_any(ws: list[str]) -> str:
-    return "|".join(re.escape(w).replace("\\", "\\\\") for w in ws)
+    parts = []
+    for w in ws:
+        esc = re.escape(w).replace("\\", "\\\\")
+        parts.append(rf"\\b{esc}\\b" if len(w) <= 3 else esc)
+    return "|".join(parts)
 
 
 def bm25(query: list[str], docs: dict[str, str], k1: float = 1.2, b: float = 0.75) -> list[tuple[str, float]]:
@@ -80,15 +92,39 @@ def search_query(text: str, type_: str | None = None, limit: int = 500) -> str:
 }} LIMIT {limit}"""
 
 
+def _search_and_query(ws: list[str], type_: str | None = None, limit: int = 250) -> str:
+    parts = []
+    for i, w in enumerate(ws):
+        names = " UNION ".join(f"{{ ?node {p} ?nm{i} }}" for p in NAME_PROPS)
+        parts.append(f'{names} FILTER (REGEX(STR(?nm{i}), "{_regex_any([w])}", "i"))')
+    typ = f"?node a cy:{type_} ." if type_ else ""
+    names_out = " UNION ".join(f"{{ ?node {p} ?name }}" for p in NAME_PROPS)
+    return PREFIXES + f"""SELECT DISTINCT ?node ?name ?type WHERE {{
+  {' '.join(parts)}
+  {names_out}
+  {typ}
+  OPTIONAL {{ ?node a ?type . FILTER (STRSTARTS(STR(?type), "{ns.CY}")) }}
+}} LIMIT {limit}"""
+
+
 def search(execute: Execute, text: str, type_: str | None = None, top: int = 10) -> list[dict]:
-    rows = execute(search_query(text, type_))
+    ws = words(text)
+    if not ws:
+        raise ValueError("search needs at least one word")
+    rows: list[dict[str, str]] = []
+    if 2 <= len(ws) <= 4:
+        kept = list(dict.fromkeys(w for w in ws if w not in _STOPWORDS)) or list(dict.fromkeys(ws))
+        if len(kept) >= 2:
+            rows = list(execute(_search_and_query(kept, type_)))
+    if len({r["node"] for r in rows}) < top:
+        rows.extend(execute(search_query(text, type_)))
     names: dict[str, list[str]] = defaultdict(list)
     types: dict[str, set[str]] = defaultdict(set)
     for r in rows:
         names[r["node"]].append(r["name"])
         if r.get("type"):
             types[r["node"]].add(r["type"].removeprefix(ns.CY))
-    ranked = bm25(words(text), {n: " ".join(dict.fromkeys(v)) for n, v in names.items()})
+    ranked = bm25(ws, {n: " ".join(dict.fromkeys(v)) for n, v in names.items()})
     return [{"node": n, "names": list(dict.fromkeys(names[n])), "types": sorted(types[n]), "score": round(s, 3)}
             for n, s in ranked[:top]]
 
@@ -96,7 +132,8 @@ def search(execute: Execute, text: str, type_: str | None = None, top: int = 10)
 # ---------------------------------------------------------------- neighbours
 
 def neighbours_query(node: str, type_: str | None = None, query: str | None = None,
-                     limit: int = 5000) -> str:
+                     limit: int = 5000, inferred: bool | None = None) -> str:
+    _check_iri(node, "node")
     if type_ and type_ not in CLASSES:
         raise ValueError(f"unknown class {type_!r}")
     typ = f"?n a cy:{type_} ." if type_ else ""
@@ -105,11 +142,17 @@ def neighbours_query(node: str, type_: str | None = None, query: str | None = No
         ws = words(query)
         names = " UNION ".join(f"{{ ?n {p} ?nm }}" for p in NAME_PROPS)
         flt = f'FILTER EXISTS {{ {names} FILTER (REGEX(STR(?nm), "{_regex_any(ws)}", "i")) }}'
+    inf_flt = ""
+    if inferred is False:
+        inf_flt = "FILTER (?grade != grade:inferred)"
+    elif inferred is True:
+        inf_flt = "FILTER (?grade = grade:inferred)"
     return PREFIXES + f"""SELECT ?dir ?p ?n ?claim ?grade ?speaker ?quote ?source WHERE {{
   {{ GRAPH ?claim {{ <{node}> ?p ?n }} BIND ("out" AS ?dir) }}
   UNION
   {{ GRAPH ?claim {{ ?n ?p <{node}> }} BIND ("in" AS ?dir) }}
   ?claim cy:evidenceGrade ?grade ; cy:source ?source .
+  {inf_flt}
   OPTIONAL {{ ?claim cy:speaker ?speaker }}
   OPTIONAL {{ ?claim cy:quote ?quote }}
   {typ}
@@ -147,7 +190,9 @@ def neighbours(execute: Execute, node: str, type_: str | None = None, query: str
     """
     summary = [{"direction": r["dir"], "predicate": r["p"].removeprefix(ns.CY).removeprefix(ns.RDFS),
                 "type": r["t"].removeprefix(ns.CY), "count": int(r["count"])} for r in execute(summary_query(node))]
-    rows = execute(neighbours_query(node, type_, query, limit=limit))
+    rows = list(execute(neighbours_query(node, type_, query, limit=limit, inferred=False)))
+    if len(rows) < limit:
+        rows.extend(execute(neighbours_query(node, type_, query, limit=limit - len(rows), inferred=True)))
     facts: dict[tuple, list[dict]] = defaultdict(list)
     for r in rows:
         grade = r["grade"].rsplit("/", 1)[-1]
@@ -212,38 +257,88 @@ def _grade_filter(min_grade: str | None) -> str:
     return f"""FILTER EXISTS {{ GRAPH ?vc {{ ?a cy:victim ?v }} ?vc cy:evidenceGrade ?vg FILTER (?vg IN ({ok})) }}"""
 
 
+def _attack_date(var: str = "?a", date_var: str = "?date") -> str:
+    return f"""{{ SELECT {var} (MIN(?_d) AS {date_var}) WHERE {{
+    {var} a cy:Attack .
+    {{ {var} cy:attackDate ?_d }}
+    UNION {{ {var} cy:listedDate ?_d . FILTER NOT EXISTS {{ {var} cy:attackDate ?_a1 }} }}
+    UNION {{ {var} cy:disclosureDate ?_d . FILTER NOT EXISTS {{ {var} cy:attackDate ?_a2 }} FILTER NOT EXISTS {{ {var} cy:listedDate ?_l2 }} }}
+    UNION {{ {var} cy:discoveryDate ?_d . FILTER NOT EXISTS {{ {var} cy:attackDate ?_a3 }} FILTER NOT EXISTS {{ {var} cy:listedDate ?_l3 }} FILTER NOT EXISTS {{ {var} cy:disclosureDate ?_d3 }} }}
+  }} GROUP BY {var} }}"""
+
+
+def _proposed_campaigns(limit=20, rule=None) -> str:
+    rule_pat = f'?pc cy:rule "{_esc(str(rule))}" .' if rule else "OPTIONAL { ?pc cy:rule ?rule }"
+    rule_sel = f'"{_esc(str(rule))}"' if rule else "?rule"
+    return f"""
+SELECT ?campaign (SAMPLE(?label) AS ?name) (COUNT(DISTINCT ?a) AS ?attacks) (SAMPLE(?grade) AS ?grade) (SAMPLE({rule_sel}) AS ?rule) WHERE {{
+  ?campaign a cy:Campaign . GRAPH ?pc {{ ?a cy:partOf ?campaign }} ?pc cy:evidenceGrade ?grade . {rule_pat}
+  OPTIONAL {{ ?campaign rdfs:label ?label }}
+}} GROUP BY ?campaign ORDER BY DESC(?attacks) LIMIT {int(limit)}"""
+
+
+def _confirmation_by_group(from_year=None, to_year=None, limit=20, group=None) -> str:
+    grp_pat = f"VALUES ?group {{ <{_check_iri(group, 'group')}> }}" if group else ""
+    return f"""
+SELECT ?group (SAMPLE(?label) AS ?name) (COUNT(DISTINCT ?a) AS ?attacks)
+       (COUNT(DISTINCT ?conf) AS ?victim_confirmed)
+       (COUNT(DISTINCT ?ok) AS ?victim_confirmed_or_attributed) WHERE {{
+  {grp_pat}
+  ?a cy:attackedBy ?group . {_attack_date("?a", "?date")} OPTIONAL {{ ?group rdfs:label ?label }}
+  OPTIONAL {{ GRAPH ?vc {{ ?a cy:victim ?v }} ?vc cy:evidenceGrade ?vg FILTER (?vg IN (grade:confirmed, grade:attributed)) BIND (?a AS ?ok) }}
+  OPTIONAL {{ GRAPH ?vc2 {{ ?a cy:victim ?v2 }} ?vc2 cy:evidenceGrade grade:confirmed BIND (?a AS ?conf) }}
+  {_years(from_year, to_year)}
+}} GROUP BY ?group ORDER BY DESC(?attacks) LIMIT {int(limit)}"""
+
+
+def _group_attacks(group, from_year=None, to_year=None, limit=50, sector=None) -> str:
+    g = _check_iri(group, "group")
+    sec = f"?attack cy:victim ?v . ?v cy:sector <{ns.vocab('sector', sector)}> ." if sector else ""
+    return f"""
+SELECT ?attack (SAMPLE(?label) AS ?name) (SAMPLE(?vname) AS ?victim) (MIN(?date) AS ?date)
+       (SAMPLE(?sector) AS ?sector) (SAMPLE(?country) AS ?country) WHERE {{
+  ?attack cy:attackedBy <{g}> . {_attack_date("?attack", "?date")} {sec}
+  OPTIONAL {{ ?attack rdfs:label ?label }}
+  OPTIONAL {{ ?attack cy:victim ?v .
+    OPTIONAL {{ {{ ?v rdfs:label ?vname }} UNION {{ ?v cy:nameMentioned ?vname }} }}
+    OPTIONAL {{ ?v cy:sector ?sector }} OPTIONAL {{ ?v cy:country ?country }} }}
+  {_years(from_year, to_year)}
+}} GROUP BY ?attack ORDER BY DESC(?date) LIMIT {int(limit)}"""
+
+
 COUNTS: dict[str, Callable[..., str]] = {
     "attacks_per_year": lambda from_year=None, to_year=None, min_grade=None: f"""
 SELECT ?year (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
-  ?a a cy:Attack ; cy:attackDate ?date . {_years(from_year, to_year)} {_grade_filter(min_grade)}
+  {_attack_date("?a", "?date")} {_years(from_year, to_year)} {_grade_filter(min_grade)}
   BIND (YEAR(?date) AS ?year)
 }} GROUP BY ?year ORDER BY ?year""",
     "attacks_per_sector": lambda from_year=None, to_year=None, min_grade=None: f"""
 SELECT ?sector (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
-  ?a a cy:Attack ; cy:victim ?v ; cy:attackDate ?date . ?v cy:sector ?sector .
+  {_attack_date("?a", "?date")} ?a cy:victim ?v . ?v cy:sector ?sector .
   {_years(from_year, to_year)} {_grade_filter(min_grade)}
 }} GROUP BY ?sector ORDER BY DESC(?attacks)""",
     "top_groups": lambda from_year=None, to_year=None, sector=None, limit=10: f"""
 SELECT ?group (SAMPLE(?label) AS ?name) (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
-  ?a a cy:Attack ; cy:attackedBy ?group ; cy:attackDate ?date . OPTIONAL {{ ?group rdfs:label ?label }}
+  {_attack_date("?a", "?date")} ?a cy:attackedBy ?group . OPTIONAL {{ ?group rdfs:label ?label }}
   {f"?a cy:victim ?v . ?v cy:sector <{ns.vocab('sector', sector)}> ." if sector else ""}
   {_years(from_year, to_year)}
 }} GROUP BY ?group ORDER BY DESC(?attacks) LIMIT {int(limit)}""",
     "group_techniques": lambda group, limit=15: f"""
 SELECT ?technique (SAMPLE(?label) AS ?name) (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
-  ?a cy:attackedBy <{group}> ; cy:usedTechnique ?technique . OPTIONAL {{ ?technique rdfs:label ?label }}
+  ?a cy:attackedBy <{_check_iri(group, 'group')}> ; cy:usedTechnique ?technique . OPTIONAL {{ ?technique rdfs:label ?label }}
 }} GROUP BY ?technique ORDER BY DESC(?attacks) LIMIT {int(limit)}""",
     "attacks_per_type": lambda from_year=None, to_year=None: f"""
 SELECT ?type (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
-  ?a cy:attackType ?type ; cy:attackDate ?date . {_years(from_year, to_year)}
+  {_attack_date("?a", "?date")} ?a cy:attackType ?type . {_years(from_year, to_year)}
 }} GROUP BY ?type ORDER BY DESC(?attacks)""",
     "attacks_per_country": lambda from_year=None, to_year=None, limit=20: f"""
 SELECT ?country (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
-  ?a cy:victim ?v ; cy:attackDate ?date . ?v cy:country ?country . {_years(from_year, to_year)}
+  {_attack_date("?a", "?date")} ?a cy:victim ?v . ?v cy:country ?country . {_years(from_year, to_year)}
 }} GROUP BY ?country ORDER BY DESC(?attacks) LIMIT {int(limit)}""",
     "vulnerability_attacks": lambda limit=15: f"""
 SELECT ?vuln (SAMPLE(?cve) AS ?id) (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
-  ?a cy:exploits ?vuln . OPTIONAL {{ ?vuln cy:cveId ?cve }}
+  ?a a cy:Attack . GRAPH ?ec {{ ?a cy:exploits ?vuln }} ?ec cy:evidenceGrade ?eg . FILTER (?eg != grade:inferred)
+  OPTIONAL {{ ?vuln cy:cveId ?cve }}
 }} GROUP BY ?vuln ORDER BY DESC(?attacks) LIMIT {int(limit)}""",
     "disclosure_delay_by_country": lambda from_year=None, to_year=None, limit=20: f"""
 SELECT ?country (COUNT(DISTINCT ?a) AS ?attacks) (AVG(?days) AS ?average_days) (MAX(?days) AS ?longest_days) WHERE {{
@@ -254,53 +349,44 @@ SELECT ?country (COUNT(DISTINCT ?a) AS ?attacks) (AVG(?days) AS ?average_days) (
     "impact_by_sector": lambda from_year=None, to_year=None: f"""
 SELECT ?sector (COUNT(DISTINCT ?a) AS ?attacks) (SUM(?records) AS ?records_leaked) (AVG(?down) AS ?average_downtime_days)
        (MAX(?ransom) AS ?largest_ransom_demand_usd) WHERE {{
-  ?a cy:victim ?v ; cy:attackDate ?date . ?v cy:sector ?sector .
-  OPTIONAL {{ ?a cy:recordsLeaked ?records }} OPTIONAL {{ ?a cy:downtimeDays ?down }} OPTIONAL {{ ?a cy:ransomDemandedUSD ?ransom }}
-  {_years(from_year, to_year)}
+  {{ SELECT ?a (MAX(?r) AS ?records) (MAX(?d) AS ?down) (MAX(?rn) AS ?ransom) WHERE {{
+    {_attack_date("?a", "?date")} {_years(from_year, to_year)}
+    OPTIONAL {{ ?a cy:recordsLeaked ?r }} OPTIONAL {{ ?a cy:downtimeDays ?d }} OPTIONAL {{ ?a cy:ransomDemandedUSD ?rn }}
+  }} GROUP BY ?a }}
+  ?a cy:victim ?v . ?v cy:sector ?sector .
 }} GROUP BY ?sector ORDER BY DESC(?attacks)""",
     "techniques_by_attack_type": lambda attack_type="encryption", limit=10: f"""
 SELECT ?technique (SAMPLE(?label) AS ?name) (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
   ?a cy:attackType <{ns.vocab('attack-type', attack_type)}> ; cy:usedTechnique ?technique .
   OPTIONAL {{ ?technique rdfs:label ?label }}
 }} GROUP BY ?technique ORDER BY DESC(?attacks) LIMIT {int(limit)}""",
-    "proposed_campaigns": lambda limit=20: f"""
-SELECT ?campaign (SAMPLE(?label) AS ?name) (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
-  ?campaign a cy:Campaign . ?a cy:partOf ?campaign . OPTIONAL {{ ?campaign rdfs:label ?label }}
-}} GROUP BY ?campaign ORDER BY DESC(?attacks) LIMIT {int(limit)}""",
+    "proposed_campaigns": _proposed_campaigns,
     "ai_involvement": lambda from_year=None, to_year=None: f"""
 SELECT ?ai_role ?agents ?human_role (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
-  ?a a cy:Attack ; cy:attackDate ?date .
+  {_attack_date("?a", "?date")}
   {{ ?a cy:aiRole ?ai_role }} UNION {{ ?a cy:aiAgentCount ?agents }}
   OPTIONAL {{ ?a cy:aiRole ?ai_role }} OPTIONAL {{ ?a cy:aiAgentCount ?agents }} OPTIONAL {{ ?a cy:humanRole ?human_role }}
   {_years(from_year, to_year)}
 }} GROUP BY ?ai_role ?agents ?human_role ORDER BY DESC(?attacks)""",
-    "group_known_techniques": lambda group, limit=50: f"""
+    "group_known_techniques": lambda group, limit=200: f"""
 SELECT ?technique (SAMPLE(?id) AS ?mitre_id) (SAMPLE(?label) AS ?name) WHERE {{
-  <{group}> cy:usesTechnique ?technique . OPTIONAL {{ ?technique cy:mitreId ?id }} OPTIONAL {{ ?technique rdfs:label ?label }}
+  <{_check_iri(group, 'group')}> cy:usesTechnique ?technique . OPTIONAL {{ ?technique cy:mitreId ?id }} OPTIONAL {{ ?technique rdfs:label ?label }}
 }} GROUP BY ?technique ORDER BY ?mitre_id LIMIT {int(limit)}""",
-    "group_attacks": lambda group, from_year=None, to_year=None, limit=50: f"""
-SELECT ?attack (SAMPLE(?label) AS ?name) (MIN(?date) AS ?date) (SAMPLE(?sector) AS ?sector) (SAMPLE(?country) AS ?country) WHERE {{
-  ?attack cy:attackedBy <{group}> ; cy:attackDate ?date . OPTIONAL {{ ?attack rdfs:label ?label }}
-  OPTIONAL {{ ?attack cy:victim ?v . OPTIONAL {{ ?v cy:sector ?sector }} OPTIONAL {{ ?v cy:country ?country }} }}
-  {_years(from_year, to_year)}
-}} GROUP BY ?attack ORDER BY DESC(?date) LIMIT {int(limit)}""",
+    "group_attacks": _group_attacks,
     "group_sector_country": lambda from_year=None, to_year=None, limit=30: f"""
 SELECT ?group (SAMPLE(?label) AS ?name) ?sector ?country (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
-  ?a cy:attackedBy ?group ; cy:victim ?v ; cy:attackDate ?date . ?v cy:sector ?sector ; cy:country ?country .
+  {_attack_date("?a", "?date")} ?a cy:attackedBy ?group ; cy:victim ?v . ?v cy:sector ?sector ; cy:country ?country .
   OPTIONAL {{ ?group rdfs:label ?label }} {_years(from_year, to_year)}
 }} GROUP BY ?group ?sector ?country ORDER BY DESC(?attacks) LIMIT {int(limit)}""",
     "time_to_exploit": lambda limit=20: f"""
 SELECT ?vuln (SAMPLE(?cve) AS ?id) (SAMPLE(?published) AS ?published) (MIN(?date) AS ?first_attack) (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
-  ?a cy:exploits ?vuln ; cy:attackDate ?date . ?vuln cy:publishedDate ?published . OPTIONAL {{ ?vuln cy:cveId ?cve }}
+  {_attack_date("?a", "?date")}
+  GRAPH ?ec {{ ?a cy:exploits ?vuln }} ?ec cy:evidenceGrade ?eg . FILTER (?eg != grade:inferred)
+  ?vuln cy:publishedDate ?published . OPTIONAL {{ ?vuln cy:cveId ?cve }}
 }} GROUP BY ?vuln ORDER BY DESC(?attacks) LIMIT {int(limit)}""",
     "group_aliases": lambda group: f"""
-SELECT ?name ?alias WHERE {{ <{group}> rdfs:label ?name . OPTIONAL {{ <{group}> cy:alias ?alias }} }} ORDER BY ?alias""",
-    "confirmation_by_group": lambda from_year=None, to_year=None, limit=20: f"""
-SELECT ?group (SAMPLE(?label) AS ?name) (COUNT(DISTINCT ?a) AS ?attacks) (COUNT(DISTINCT ?ok) AS ?victim_confirmed_or_attributed) WHERE {{
-  ?a cy:attackedBy ?group ; cy:attackDate ?date . OPTIONAL {{ ?group rdfs:label ?label }}
-  OPTIONAL {{ GRAPH ?vc {{ ?a cy:victim ?v }} ?vc cy:evidenceGrade ?vg FILTER (?vg IN (grade:confirmed, grade:attributed)) BIND (?a AS ?ok) }}
-  {_years(from_year, to_year)}
-}} GROUP BY ?group ORDER BY DESC(?attacks) LIMIT {int(limit)}""",
+SELECT ?name ?alias WHERE {{ <{_check_iri(group, 'group')}> rdfs:label ?name . OPTIONAL {{ <{_check_iri(group, 'group')}> cy:alias ?alias }} }} ORDER BY ?alias""",
+    "confirmation_by_group": _confirmation_by_group,
 }
 
 

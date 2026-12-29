@@ -69,31 +69,40 @@ def setup2(execute: tools.Execute, q: dict) -> Result:
 
 # ---------------------------------------------------------------- citations
 
-def check_citations(execute: tools.Execute | None, article_ids: set[str], setup: str, result: Result) -> dict:
+def check_citations(execute: tools.Execute | None, article_ids: set[str], setup: str, result: Result,
+                    article_urls: set[str] = frozenset()) -> dict:
     """How many citations point at something that exists. It does not say whether they support the answer;
     that is the hand score 'backed'."""
     cites = result.citations
     if not cites:
         return {"citations": 0, "existing": 0}
     if setup.startswith("1"):
-        ok = sum(1 for c in cites if c in article_ids or re.match(r"https?://", c))
+        ok = sum(1 for c in cites
+                 if c in article_ids or (c in article_urls if article_urls else bool(re.match(r"https?://", c))))
     elif setup.startswith("2"):
         ok = len(cites)
     else:
         ok = 0
         for c in cites:
             if c.startswith("count:"):
+                cname = c.removeprefix("count:").split("(", 1)[0].strip()
+                ok += (not cname) or (cname in tools.COUNTS)
+            elif c.split("(", 1)[0].strip() in tools.COUNTS:
                 ok += 1
-            elif c.startswith("http") and execute is not None:
-                rows = execute(f"SELECT ?p WHERE {{ <{c}> ?p ?o }} LIMIT 1")
-                ok += bool(rows)
+            elif c.startswith(("http://", "https://")) and execute is not None and not re.search(r'[\s<>"]', c):
+                try:
+                    rows = execute(f"SELECT ?p WHERE {{ <{c}> ?p ?o }} LIMIT 1")
+                    ok += bool(rows)
+                except Exception:
+                    pass
     return {"citations": len(cites), "existing": ok}
 
 
 # ---------------------------------------------------------------- run
 
 def run(questions: list[dict], out: Path, *, setups: dict[str, Callable[[dict], Result]],
-        execute: tools.Execute | None = None, article_ids: set[str] = frozenset(), workers: int = 4) -> list[dict]:
+        execute: tools.Execute | None = None, article_ids: set[str] = frozenset(),
+        article_urls: set[str] = frozenset(), workers: int = 4, meta: dict | None = None) -> list[dict]:
     out.mkdir(parents=True, exist_ok=True)
     jobs = [(q, s) for q in questions for s in setups]
 
@@ -105,7 +114,8 @@ def run(questions: list[dict], out: Path, *, setups: dict[str, Callable[[dict], 
             r = Result(q["question"], "", [], None, 0, [], 0.0, error=f"{type(e).__name__}: {e}")
         return {"id": q["id"], "type": q["type"], "setup": s, "question": q["question"], "answer": r.answer,
                 "citations": r.citations, "grade": r.grade, "steps": r.steps, "seconds": r.seconds,
-                "error": r.error, "check": check_citations(execute, article_ids, s, r), "trace": r.trace}
+                "error": r.error, "check": check_citations(execute, article_ids, s, r, article_urls=article_urls),
+                "trace": r.trace}
 
     with ThreadPoolExecutor(workers) as pool:
         rows = list(pool.map(one, jobs))
@@ -116,6 +126,8 @@ def run(questions: list[dict], out: Path, *, setups: dict[str, Callable[[dict], 
              "scores": [{"id": r["id"], "setup": r["setup"], **{c: None for c in CRITERIA}, "grade_honest": None,
                          "comment": ""} for r in rows]}
     (out / "scores.json").write_text(json.dumps(sheet, indent=1, ensure_ascii=False), encoding="utf-8")
+    if meta is not None:
+        (out / "meta.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
     return rows
 
 

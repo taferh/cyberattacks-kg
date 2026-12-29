@@ -60,3 +60,136 @@ def test_neighbours_truncates_with_a_hint(execute):
     res = tools.neighbours(execute, top["group"], top=3)
     assert res["shown"] == 3 and res["truncated"] and "type" in res["hint"]
     assert res["names"]
+
+
+def _run_batch(batch):
+    from cyberkg.rdf12 import write_ntriples12
+    buf = io.StringIO()
+    write_ntriples12(batch, buf)
+    ds = dataset(buf.getvalue().splitlines(keepends=True))
+    return lambda q: [{str(k): str(v) for k, v in row.asdict().items() if v is not None} for row in ds.query(q)]
+
+
+def test_counts_include_listed_and_disclosed_dates_and_deduplicate_impacts():
+    from cyberkg.model import IRI, Batch, Claim, Literal, date_lit, lit
+    from cyberkg.sources import CISA_KEV, HHS_OCR, leak_site_tracker
+    from cyberkg.infer import RULES
+
+    b = Batch()
+    ls = leak_site_tracker("test")
+    ls.describe(b)
+    HHS_OCR.describe(b)
+    CISA_KEV.describe(b)
+    RULES.describe(b)
+
+    grp = IRI(ns.group_iri("Akira"))
+    b.typed(grp, "AttackerGroup")
+    b.label(grp, "Akira")
+
+    # Attack 1: only listedDate (leak site)
+    org1 = IRI(ns.org_iri(name="Acme Health", country="US"))
+    a1 = IRI(ns.attack_iri(org1.value, "akira", "2025-05-01"))
+    b.typed(org1, "Organisation")
+    b.typed(a1, "Attack")
+    b.claim(Claim(org1, IRI(ns.cy("nameMentioned")), Literal("Acme Health"), ls.iri, "claimed", "t@1", speaker="attacker", record="r1"))
+    b.claim(Claim(org1, IRI(ns.cy("sector")), IRI(ns.vocab("sector", "healthcare")), ls.iri, "claimed", "t@1", speaker="attacker", record="r1"))
+    b.claim(Claim(a1, IRI(ns.cy("victim")), org1, ls.iri, "claimed", "t@1", speaker="attacker", record="r1"))
+    b.claim(Claim(a1, IRI(ns.cy("attackedBy")), grp, ls.iri, "claimed", "t@1", speaker="attacker", record="r1"))
+    b.claim(Claim(a1, IRI(ns.cy("listedDate")), date_lit("2025-05-01"), ls.iri, "claimed", "t@1", speaker="attacker", record="r1"))
+
+    # Attack 2: only disclosureDate, with TWO recordsLeaked claims (must take MAX, not SUM) and multiple dates
+    org2 = IRI(ns.org_iri(name="Beta Clinic", country="US"))
+    a2 = IRI(ns.attack_iri(org2.value, "hhs", "2026-02-01"))
+    b.typed(org2, "Organisation")
+    b.typed(a2, "Attack")
+    b.claim(Claim(org2, IRI(ns.cy("nameMentioned")), Literal("Beta Clinic"), HHS_OCR.iri, "confirmed", "t@1", speaker="victim", record="h1"))
+    b.claim(Claim(org2, IRI(ns.cy("sector")), IRI(ns.vocab("sector", "healthcare")), HHS_OCR.iri, "confirmed", "t@1", speaker="victim", record="h1"))
+    b.claim(Claim(a2, IRI(ns.cy("victim")), org2, HHS_OCR.iri, "confirmed", "t@1", speaker="victim", record="h1"))
+    b.claim(Claim(a2, IRI(ns.cy("attackedBy")), grp, ls.iri, "claimed", "t@1", speaker="attacker", record="r2"))
+    b.claim(Claim(a2, IRI(ns.cy("disclosureDate")), date_lit("2026-02-01"), HHS_OCR.iri, "confirmed", "t@1", speaker="victim", record="h1"))
+    b.claim(Claim(a2, IRI(ns.cy("disclosureDate")), date_lit("2026-02-05"), ls.iri, "claimed", "t@1", speaker="attacker", record="r2"))
+    b.claim(Claim(a2, IRI(ns.cy("recordsLeaked")), lit(500), HHS_OCR.iri, "confirmed", "t@1", speaker="victim", record="h1"))
+    b.claim(Claim(a2, IRI(ns.cy("recordsLeaked")), lit(800), ls.iri, "claimed", "t@1", speaker="attacker", record="r2"))
+
+    # Vulnerability with stated claim on a1 and inferred claim on a2
+    v1 = IRI(ns.vulnerability_iri("CVE-2025-1111"))
+    b.typed(v1, "Vulnerability")
+    b.state(v1, ns.cy("cveId"), Literal("CVE-2025-1111"))
+    c_pub = Claim(v1, IRI(ns.cy("publishedDate")), date_lit("2025-01-10"), CISA_KEV.iri, "confirmed", "t@1", speaker="government", record="CVE-2025-1111")
+    b.claim(c_pub)
+    c_st = Claim(a1, IRI(ns.cy("exploits")), v1, HHS_OCR.iri, "confirmed", "t@1", speaker="victim", record="h0")
+    b.claim(c_st)
+    b.claim(Claim(a2, IRI(ns.cy("exploits")), v1, RULES.iri, "inferred", "rules@1", record="rule:group-exploits-cve",
+                  rule="group-exploits-cve", rests_on=(c_pub.iri.value,)))
+
+    ex = _run_batch(b)
+    years = {r["year"]: int(r["attacks"]) for r in tools.count(ex, "attacks_per_year")}
+    assert years == {"2025": 1, "2026": 1}
+    top = tools.count(ex, "top_groups", sector="healthcare", from_year=2025, to_year=2026)
+    assert top[0]["group"] == grp.value and int(top[0]["attacks"]) == 2
+    g_atks = tools.count(ex, "group_attacks", group=grp.value, from_year=2026, to_year=2026, sector="healthcare")
+    assert len(g_atks) == 1 and g_atks[0]["victim"] == "Beta Clinic"
+    conf = tools.count(ex, "confirmation_by_group", from_year=2025, to_year=2026, group=grp.value)
+    assert int(conf[0]["attacks"]) == 2 and int(conf[0]["victim_confirmed"]) == 1
+    impact = tools.count(ex, "impact_by_sector", from_year=2025, to_year=2026)
+    assert int(impact[0]["records_leaked"]) == 800
+    vatks = tools.count(ex, "vulnerability_attacks")
+    assert len(vatks) == 1 and int(vatks[0]["attacks"]) == 1
+    tte = tools.count(ex, "time_to_exploit")
+    assert len(tte) == 1 and int(tte[0]["attacks"]) == 1
+
+
+def test_neighbours_prioritises_non_inferred_and_accepts_new_classes():
+    from cyberkg.model import IRI, Batch, Claim, Literal
+    from cyberkg.infer import RULES
+    from cyberkg.sources import MITRE_ATTACK
+
+    b = Batch()
+    MITRE_ATTACK.describe(b)
+    RULES.describe(b)
+    grp = IRI(ns.group_iri("TestGroup"))
+    b.typed(grp, "AttackerGroup")
+    b.label(grp, "TestGroup")
+    for i in range(4):
+        v = IRI(ns.vulnerability_iri(f"CVE-2025-900{i}"))
+        b.typed(v, "Vulnerability")
+        b.state(v, ns.cy("cveId"), Literal(f"CVE-2025-900{i}"))
+        base = Claim(grp, IRI(ns.cy("alias")), Literal(f"TG{i}"), MITRE_ATTACK.iri, "attributed", "t@1", speaker="threat-intel", record=f"r{i}")
+        b.claim(base)
+        b.claim(Claim(grp, IRI(ns.cy("exploits")), v, RULES.iri, "inferred", "rules@1", record="rule:x", rule="x", rests_on=(base.iri.value,)))
+    sw = IRI(ns.software_iri("Mimikatz"))
+    b.typed(sw, "Software")
+    b.label(sw, "Mimikatz")
+    b.claim(Claim(grp, IRI(ns.cy("usesSoftware")), sw, MITRE_ATTACK.iri, "attributed", "t@1", speaker="threat-intel", record="sw1"))
+    ex = _run_batch(b)
+    res = tools.neighbours(ex, grp.value, top=10, limit=5)
+    assert len(res["facts"]) == 5
+    assert all(f["best_grade"] != "inferred" for f in res["facts"])
+    assert any(f["predicate"] == "usesSoftware" for f in res["facts"])
+    assert not any(f["predicate"] == "exploits" for f in res["facts"])
+    sw_res = tools.neighbours(ex, grp.value, type_="Software")
+    assert len(sw_res["facts"]) == 1 and sw_res["facts"][0]["names"] == ["Mimikatz"]
+    for cls in ("Software", "Mitigation", "Weakness"):
+        assert cls in tools.CLASSES
+
+
+def test_search_matches_cve_product_vendor_skos_and_word_boundaries():
+    from cyberkg.model import IRI, Batch, Literal
+    b = Batch()
+    v = IRI(ns.vulnerability_iri("CVE-2023-4966"))
+    b.typed(v, "Vulnerability")
+    b.state(v, ns.cy("cveId"), Literal("CVE-2023-4966"))
+    p = IRI(ns.product_iri("Citrix", "NetScaler ADC"))
+    b.typed(p, "Product")
+    b.label(p, "NetScaler ADC")
+    b.state(p, ns.cy("vendor"), Literal("Citrix"))
+    o = IRI(ns.org_iri(name="Email Corp", country="US"))
+    b.typed(o, "Organisation")
+    b.label(o, "Email Corp")
+    sk = IRI(ns.vocab("sector", "healthcare"))
+    b.state(sk, ns.SKOS + "prefLabel", Literal("Healthcare", lang="en"))
+    ex = _run_batch(b)
+    assert tools.search(ex, "CVE-2023-4966")[0]["node"] == v.value
+    assert tools.search(ex, "Citrix NetScaler")[0]["node"] == p.value
+    assert tools.search(ex, "Healthcare")[0]["node"] == sk.value
+    assert not any(h["node"] == o.value for h in tools.search(ex, "AI"))

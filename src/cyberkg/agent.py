@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import tools
-from .extract import Article, parse_json
+from .extract import Article, _default_api_key, parse_json
 
 # ---------------------------------------------------------------- the model, with tools
 
@@ -35,13 +35,19 @@ from .extract import Article, parse_json
 class Chat:
     """An OpenAI-compatible chat endpoint with tool calling. Settings come from the environment unless given."""
 
-    model: str = field(default_factory=lambda: os.environ.get("CYBERKG_AGENT_MODEL", "Qwen/Qwen3.5-397B-A17B"))
+    model: str = field(default_factory=lambda: (os.environ.get("CYBERKG_AGENT_MODEL")
+                                                or os.environ.get("CYBERKG_EXTRACT_MODEL")
+                                                or "Qwen/Qwen3.5-397B-A17B"))
     base_url: str = field(default_factory=lambda: os.environ.get("CYBERKG_LLM_BASE_URL", "https://router.huggingface.co/v1"))
-    api_key: str | None = field(default_factory=lambda: os.environ.get("CYBERKG_LLM_API_KEY") or os.environ.get("HF_TOKEN"))
+    api_key: str | None = None
     timeout: float = 180
-    retries: int = 3
+    retries: int = 5
     usage: dict = field(default_factory=lambda: {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.api_key is None:
+            self.api_key = _default_api_key(self.base_url)
 
     def __call__(self, messages: list[dict], tool_specs: list[dict]) -> dict:
         body = {"model": self.model, "messages": messages, "tools": tool_specs, "tool_choice": "auto", "temperature": 0}
@@ -59,12 +65,25 @@ class Chat:
                         self.usage[k] += int((res.get("usage") or {}).get(k, 0) or 0)
                 return res["choices"][0]["message"]
             except urllib.error.HTTPError as e:
-                last = e
-                if e.code in (401, 403):
-                    raise RuntimeError(f"the model endpoint refused the token ({e.code})") from e
+                try:
+                    err_body = e.read().decode("utf-8", "replace").strip()[:400]
+                except Exception:
+                    err_body = ""
+                detail = f"HTTP {e.code} {e.reason}: {err_body}" if err_body else f"HTTP {e.code} {e.reason}"
+                last = RuntimeError(detail)
+                low = err_body.lower()
+                if e.code in (401, 403) or (e.code == 400 and any(k in low for k in ("api_key_invalid", "api key not valid", "invalid api key"))):
+                    raise RuntimeError(f"the model endpoint refused the token ({detail})") from e
+                if e.code == 404:
+                    raise RuntimeError(f"the model or endpoint was not found ({detail})") from e
+                if e.code == 429:
+                    retry_after = e.headers.get("Retry-After") if e.headers else None
+                    delay = float(retry_after) if retry_after and retry_after.isdigit() else min(60, 2 ** (attempt + 1))
+                    time.sleep(delay)
+                    continue
             except Exception as e:
                 last = e
-            time.sleep(2 ** attempt)
+            time.sleep(min(30, 2 ** attempt))
         raise RuntimeError(f"model call failed after {self.retries} attempts: {last}")
 
 
@@ -131,7 +150,7 @@ class Agent:
         for step in range(self.max_steps):
             msg = self.chat(messages, self.tool_specs())
             calls = msg.get("tool_calls") or []
-            messages.append({k: v for k, v in msg.items() if k in ("role", "content", "tool_calls")} | {"role": "assistant"})
+            messages.append({k: v for k, v in msg.items() if k in ("role", "content", "tool_calls", "extra_content")} | {"role": "assistant"})
             if not calls:
                 return self._final(question, msg.get("content") or "", step + 1, trace, t0)
             for c in calls:
@@ -143,7 +162,7 @@ class Agent:
                     args, out = fn.get("arguments"), {"error": str(e)}
                 text = fit(out, self.max_chars)
                 trace.append({"step": step, "tool": fn.get("name"), "args": args, "result_chars": len(text)})
-                messages.append({"role": "tool", "tool_call_id": c.get("id", ""), "content": text})
+                messages.append({"role": "tool", "tool_call_id": c.get("id", ""), "name": fn.get("name", ""), "content": text})
         return Result(question, "", [], None, self.max_steps, trace, round(time.time() - t0, 1),
                       error="no answer within the step limit")
 
@@ -161,24 +180,25 @@ class Agent:
 
 GRAPH_SYSTEM = """You answer questions about cyberattacks using a knowledge graph, and only the graph.
 
-The graph has attacks (each on one victim organisation), attacker groups, organisations, techniques (MITRE ATT&CK),
-vulnerabilities (CVEs), proposed campaigns and sources. Every fact comes from claims: a source said it, with an
-evidence grade: confirmed (the victim, an investigator, a government or the AI provider), attributed
-(threat intelligence that gives reasons), claimed (news or the attackers, without detail), speculative, or
-inferred (made by a rule; a proposal, never a reported fact). Some victims are anonymous: they have no name,
-only sector, country and size. Never guess their names.
+The graph has attacks (each on one victim organisation), attacker groups, organisations, techniques (MITRE ATT&CK
+and ATLAS), software (malware and tools), mitigations, weaknesses (CWE), vulnerabilities (CVEs), products (with vendor
+and productCategory), campaigns (both MITRE ATT&CK campaigns and inferred proposed campaigns) and sources. Every fact
+comes from claims: a source said it, with an evidence grade: confirmed (the victim, an investigator, a government or
+the AI provider), attributed (threat intelligence that gives reasons), claimed (news or the attackers, without
+detail), speculative, or inferred (made by a rule; a proposal, never a reported fact). Some victims are anonymous:
+they have no name, only sector, country and size. Never guess their names.
 
 Tools, and when to use them:
-- search: find a node by name (an organisation, a group and its aliases, a technique, a CVE). Start here when the
-  question names something.
+- search: find a node by name, alias, CVE ID, MITRE ID, vendor, or vocabulary label (for example healthcare,
+  state-linked, unsanctioned). Start here when the question names something.
 - neighbours: what is connected to a node, each fact with its claims and quotes. Use `type` to keep one class
   (for example the attacks of a group: type "Attack") and `query` to rank neighbours by words. Use it to follow
   links across several steps.
 - count: fixed queries for totals, rankings and trends. Use it for "how many", "which most", "over time"
   questions; graph navigation does not count reliably.
 
-Cite the claim IDs (from neighbours) or the count name and parameters you used. Say which grade the answer
-rests on; never present a claimed, speculative or inferred fact as confirmed."""
+Cite claim IRIs (from neighbours) or `count:<name>` (for example `count:attacks_per_year`). Say which grade the
+answer rests on; never present a claimed, speculative or inferred fact as confirmed."""
 
 
 class GraphAgent(Agent):
@@ -224,7 +244,12 @@ class GraphAgent(Agent):
         if name == "neighbours":
             return tools.neighbours(self.execute, args["node"], args.get("type"), args.get("query"))
         if name == "count":
-            return tools.count(self.execute, args["name"], **(args.get("params") or {}))
+            params = args.get("params")
+            if isinstance(params, str):
+                params = json.loads(params) if params.strip() else {}
+            elif params is None:
+                params = {k: v for k, v in args.items() if k != "name"}
+            return tools.count(self.execute, args["name"], **params)
         raise ValueError(f"unknown tool {name!r}")
 
 

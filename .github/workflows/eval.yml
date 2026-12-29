@@ -1,0 +1,260 @@
+# Manual evaluation & audit workflow: runs the three-setup comparison (ADR 0014) and
+# exports ground truth (q01-q26) plus reproducible 30-attack news extraction and 30-merge
+# audit samples (ADR 0030) against the full private graph in Docker QLever.
+#
+# Safety:
+# - NEVER pushes to the public Hugging Face dataset.
+# - The GitHub Actions artifact contains NO full copyrighted news article texts (fair-use
+#   excerpts only, ADR 0023); full texts go only to the private Hugging Face dataset under
+#   eval-runs/<run-id>/.
+name: eval
+on:
+  workflow_dispatch:
+    inputs:
+      agent_model:
+        description: "Gemini model name (OpenAI-compatible endpoint)"
+        required: false
+        default: "gemini-3.5-flash-lite"
+        type: string
+      setups:
+        description: "Comma-separated setups to run (1,2,3)"
+        required: false
+        default: "1,2,3"
+        type: string
+      only:
+        description: "Optional comma-separated question IDs (e.g. q01,q05)"
+        required: false
+        default: ""
+        type: string
+      run_audit:
+        description: "Export ground truth (q01-q26) and 30-attack / 30-merge audit samples"
+        required: false
+        default: true
+        type: boolean
+      run_compare:
+        description: "Run eval/questions.json comparison"
+        required: false
+        default: true
+        type: boolean
+      workers:
+        description: "Concurrent compare worker threads"
+        required: false
+        default: "2"
+        type: string
+
+concurrency:
+  group: cyberkg-eval
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install cyberkg
+        run: pip install --disable-pip-version-check -e .
+
+      - name: Preflight 2-turn Gemini tool-calling check
+        if: ${{ inputs.run_compare == true && (contains(inputs.setups, '1') || contains(inputs.setups, '3')) }}
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CYBERKG_AGENT_MODEL: ${{ inputs.agent_model }}
+        run: |
+          set -euo pipefail
+          : "${GEMINI_API_KEY:?Set GEMINI_API_KEY in repository secrets}"
+          export CYBERKG_LLM_BASE_URL="https://generativelanguage.googleapis.com/v1beta/openai/"
+          export CYBERKG_LLM_API_KEY="$GEMINI_API_KEY"
+          python - <<'PY'
+          import json
+          from cyberkg.agent import Agent, Chat
+
+          class ProbeAgent(Agent):
+              system = "Always call lookup_code first to find the code for the requested item, then return the final JSON object."
+              max_steps = 4
+              def tool_specs(self):
+                  return [{"type": "function", "function": {
+                      "name": "lookup_code",
+                      "description": "Return the code string for an item name.",
+                      "parameters": {"type": "object", "properties": {"item": {"type": "string"}}, "required": ["item"]},
+                  }}]
+              def call_tool(self, name, args):
+                  if name == "lookup_code":
+                      return {"item": args.get("item"), "code": "OK-42"}
+                  raise ValueError(name)
+
+          chat = Chat(retries=2)
+          print(f"Preflight: model={chat.model} base_url={chat.base_url} key_set={bool(chat.api_key)}")
+          res = ProbeAgent(chat).ask("What is the code for widget?")
+          print(f"Preflight result: steps={res.steps} error={res.error!r} citations={res.citations} answer={res.answer!r} usage={chat.usage}")
+          if res.error or not res.trace or "OK-42" not in res.answer:
+              raise SystemExit(f"Preflight tool-calling failed: {res}")
+          PY
+
+      - name: Pull QLever Docker image
+        run: |
+          df -h /
+          docker pull docker.io/adfreiburg/qlever:latest
+
+      - name: Download private dataset, build QLever index, run audit & compare
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          CYBERKG_PUBLIC_SALT: ${{ secrets.CYBERKG_PUBLIC_SALT }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CYBERKG_PRIVATE_DATASET: ${{ vars.CYBERKG_PRIVATE_DATASET }}
+          CYBERKG_AGENT_MODEL: ${{ inputs.agent_model }}
+          INPUT_SETUPS: ${{ inputs.setups }}
+          INPUT_ONLY: ${{ inputs.only }}
+          INPUT_RUN_AUDIT: ${{ inputs.run_audit }}
+          INPUT_RUN_COMPARE: ${{ inputs.run_compare }}
+          INPUT_WORKERS: ${{ inputs.workers }}
+        run: |
+          set -euo pipefail
+          : "${HF_TOKEN:?Set HF_TOKEN in repository secrets}"
+          : "${CYBERKG_PRIVATE_DATASET:?Set CYBERKG_PRIVATE_DATASET in repository variables}"
+
+          export CYBERKG_LLM_BASE_URL="https://generativelanguage.googleapis.com/v1beta/openai/"
+          export CYBERKG_LLM_API_KEY="$GEMINI_API_KEY"
+          export ENGINE=docker
+          export QLEVER_MEMORY=4GB
+
+          WORK="${RUNNER_TEMP:-/tmp}/cyberkg-eval-work"
+          OUT="${RUNNER_TEMP:-/tmp}/cyberkg-eval-out"
+          mkdir -p "$WORK/raw/articles" "$OUT/artifact" "$OUT/private"
+
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from huggingface_hub import snapshot_download
+          from cyberkg.fetch import read_article_store
+
+          work = Path(os.environ["RUNNER_TEMP"]) / "cyberkg-eval-work"
+          ds = os.environ["CYBERKG_PRIVATE_DATASET"]
+          snapshot_download(ds, repo_type="dataset", local_dir=work,
+                            allow_patterns=["rdf/**", "review/**", "raw/articles/**"])
+          rdf_files = sorted((work / "rdf").glob("*.nt")) if (work / "rdf").is_dir() else []
+          art_files = sorted((work / "raw/articles").glob("*.jsonl.gz")) if (work / "raw/articles").is_dir() else []
+          arts = read_article_store(work / "raw/articles") if art_files else []
+          pub = sorted(a.published[:10] for a in arts if a.published)
+          print(f"Downloaded: rdf_files={len(rdf_files)}, article_files={len(art_files)}, unique_articles={len(arts)}, date_range={pub[0] if pub else None}..{pub[-1] if pub else None}")
+          PY
+
+          python - <<'PY'
+          import os
+          from datetime import datetime, timezone
+          from pathlib import Path
+          from cyberkg.pipeline import Run
+
+          work = Path(os.environ["RUNNER_TEMP"]) / "cyberkg-eval-work"
+          now = datetime.now(timezone.utc)
+          r = Run(work, datetime(2020, 1, 1, tzinfo=timezone.utc), now,
+                  config={"skip_news": True, "qlever_port_full": 7001},
+                  llm=lambda *a, **k: {})
+          rename = r.merge()
+          merges = r.p("build/merges.nt")
+          ep = r.load("full", [*r.rdf_files(), merges], rename, 7001)
+          inferred = r.infer(ep)
+          r.load("full", [*r.rdf_files(), merges, inferred], rename, 7001)
+          print("QLever full index ready at http://localhost:7001")
+          PY
+
+          if [[ "${INPUT_RUN_AUDIT}" == "true" ]]; then
+            python -m cyberkg audit \
+              --work "$WORK" \
+              --endpoint http://localhost:7001 \
+              --out "$OUT/artifact/audit" \
+              --private-out "$OUT/private/audit" \
+              --sample 30 \
+              --seed 42
+          fi
+
+          if [[ "${INPUT_RUN_COMPARE}" == "true" ]]; then
+            cmd=(python -m cyberkg compare
+              --questions eval/questions.json
+              --endpoint http://localhost:7001
+              --out "$OUT/artifact/compare"
+              --setups "$INPUT_SETUPS"
+              --workers "$INPUT_WORKERS")
+            if [[ ",$INPUT_SETUPS," == *",1,"* ]]; then
+              cmd+=(--articles "$WORK/raw/articles")
+            fi
+            if [[ -n "$INPUT_ONLY" ]]; then
+              cmd+=(--only "$INPUT_ONLY")
+            fi
+            "${cmd[@]}"
+          fi
+
+          if [[ -n "$(find "$OUT/private" -type f 2>/dev/null)" ]]; then
+            python - <<'PY'
+          import os
+          from pathlib import Path
+          from huggingface_hub import HfApi
+
+          priv = Path(os.environ["RUNNER_TEMP"]) / "cyberkg-eval-out/private"
+          ds = os.environ["CYBERKG_PRIVATE_DATASET"]
+          run_id = os.environ["GITHUB_RUN_ID"]
+          HfApi().upload_folder(
+              folder_path=priv,
+              path_in_repo=f"eval-runs/{run_id}",
+              repo_id=ds,
+              repo_type="dataset",
+              commit_message=f"private eval audit run {run_id}",
+          )
+          print(f"Uploaded private audit files to {ds}/eval-runs/{run_id}")
+          PY
+          fi
+
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          import os
+          from collections import Counter
+          from pathlib import Path
+
+          art = Path(os.environ["RUNNER_TEMP"]) / "cyberkg-eval-out/artifact"
+          print("### Evaluation & audit summary")
+          cs_p = art / "audit/corpus-stats.json"
+          if cs_p.exists():
+              cs = json.loads(cs_p.read_text(encoding="utf-8"))
+              print("#### Corpus stats")
+              print("```json")
+              print(json.dumps(cs, indent=1))
+              print("```")
+          gt_p = art / "audit/ground-truth.json"
+          if gt_p.exists():
+              gt = json.loads(gt_p.read_text(encoding="utf-8"))
+              errs = {k: v["error"] for k, v in gt.items() if isinstance(v, dict) and "error" in v}
+              print(f"- Ground-truth questions: {len(gt)}, errors: {len(errs)}")
+              if errs:
+                  print(f"- Ground-truth error details: {errs}")
+          meta_p = art / "compare/meta.json"
+          if meta_p.exists():
+              print("#### Compare metadata")
+              print("```json")
+              print(meta_p.read_text(encoding="utf-8"))
+              print("```")
+          ans_p = art / "compare/answers.jsonl"
+          if ans_p.exists():
+              rows = [json.loads(line) for line in ans_p.open(encoding="utf-8") if line.strip()]
+              by_setup = Counter(r["setup"] for r in rows)
+              errs = Counter(r["setup"] for r in rows if r.get("error"))
+              print(f"- Answers written: {len(rows)} ({dict(by_setup)}), errors: {dict(errs)}")
+          PY
+
+      - name: Upload fair-use eval & audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-audit-${{ github.run_id }}
+          path: ${{ runner.temp }}/cyberkg-eval-out/artifact
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Stop QLever container
+        if: always()
+        run: docker rm -f qlever-full 2>/dev/null || true
