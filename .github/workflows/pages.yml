@@ -5,7 +5,7 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "ontology/**", "space/**", "scripts/qlever.sh", "src/cyberkg/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,3 +33,34 @@ jobs:
         with: {path: site}
       - id: deployment
         uses: actions/deploy-pages@v4
+  sync-space:
+    if: ${{ vars.CYBERKG_SPACE != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install cyberkg
+        run: pip install --disable-pip-version-check -e .
+      - name: Sync Hugging Face Space code, ontology, and site
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          CYBERKG_SPACE: ${{ vars.CYBERKG_SPACE }}
+          CYBERKG_PUBLIC_DATASET: ${{ vars.CYBERKG_DATASET }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from cyberkg import hub
+          res = hub.sync_space(
+              Path.cwd(),
+              os.environ["CYBERKG_SPACE"],
+              os.environ["CYBERKG_PUBLIC_DATASET"],
+              f"Sync Space from GitHub ({os.environ.get('GITHUB_SHA', '')[:7]})",
+          )
+          print("Space sync:", res)
+          PY
