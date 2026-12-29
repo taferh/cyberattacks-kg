@@ -159,3 +159,95 @@ def test_technique_id_value_matches_case_insensitively():
     assert _value("technique", "T9999", "Unknown") is None
     assert _value("attacker_group", "unknown", "unknown hackers") is None
     assert _value("attacker_group", "LockBit", "LockBit claimed") == "LockBit"
+
+
+def test_audit_regressions_slug_ransom_records_and_dates():
+    from datetime import date
+    from cyberkg.extract import _value
+
+    # Fix 1: Unicode slugging avoids colliding on "x" while keeping ASCII backward-compatible
+    assert ns.slug("ФБР") != ns.slug("ЦРУ")
+    assert ns.slug("美國信安金融集團") != "x"
+    assert ns.slug("韓國AI公司") != ns.slug("日本AI銀行")
+    assert ns.slug("X") == "x"
+    assert ns.slug("") == "x"
+    assert ns.slug("Crédit Mutuel Arkéa") == "credit-mutuel-arkea"
+    assert ns.slug("Großbank") == "grobank"
+
+    # Fix 3: ransom requires ransom/extortion cue and rejects crypto theft / losses / passing lists
+    assert _value("ransom_demanded_usd", "6360000000",
+                  "Experts point out that this year's total is skewed by the record $6.36 billion theft from Binance in October.") is None
+    assert _value("ransom_demanded_usd", "6300000000",
+                  "По предварительной оценке биржи, злоумышленники похитили криптовалюту примерно на $6,3 млрд, что стало крупнейшей кражей в истории криптобирж.") is None
+    assert _value("ransom_demanded_usd", "6300000000",
+                  "其他網路攻擊事件，例如幣安63億美元（約新台幣2086.24億元）的加密貨幣竊盜案，也曾佔據新聞頭條。",
+                  victim="Км Профиль") is None
+    assert _value("ransom_paid_usd", "100000000",
+                  "Mehr als 100 Millionen Euro erbeuteten Cyberkriminelle Anfang November bei einem Angriff auf Crédit Mutuel Arkéa.") is None
+    assert _value("ransom_demanded_usd", "100000000",
+                  "The company estimated losses exceeding US$100 million following the cyber incident.") is None
+    assert _value("ransom_demanded_usd", "80000000",
+                  "The Swiss food giant is reportedly being held to ransom by a hacking group demanding US$80 million (£62 million).") == 80000000
+    assert _value("ransom_demanded_usd", "50000000",
+                  "Nel 2021 il gruppo ransomware REvil colpì Quanta, tentando di estorcere a Cupertino 50 milioni di dollari.") == 50000000
+
+    # Fix 4: records_leaked rejects AUM, company size, currency, and outage-only quotes; preserves real breaches
+    assert _value("records_leaked", "1700000",
+                  "Fidelity International, which manages $153 billion on behalf of around 1.7 million UK customers, confirmed unauthorized access.") is None
+    assert _value("records_leaked", "1700000",
+                  "Data of customers of a pension provider with more than 1.7 million UK customers has been leaked.") is None
+    assert _value("records_leaked", "1700000",
+                  "Fidelity International manages £120 billion for more than 1.7 million UK customers.") is None
+    assert _value("records_leaked", "10000000",
+                  "美國信安金融集團（Principal Financial）關閉客戶使用的系統，逾1,000萬名401(k)退休金計畫參與者長達12天無法登入帳戶。") is None
+    assert _value("records_leaked", "10000000",
+                  "Principal Financial desconectó sus sistemas, lo que dejó a más de 10 millones de participantes en planes 401(k) sin acceso a sus cuentas durante 12 días.") is None
+    assert _value("records_leaked", "1000000",
+                  "Elsewhere, millions of customers of Principal Financial Group couldn't access their 401(k) data for over a week.") is None
+    assert _value("records_leaked", "220000000",
+                  "le vol consécutif d’environ 220\u202fmillions d’euros") is None
+    # Real breach quotes (including all four DoorDash competing claims) stay valid
+    assert _value("records_leaked", "300000000",
+                  "The group said that it stole more than 300 million rows of data") == 300000000
+    assert _value("records_leaked", "274000000",
+                  "Les piratages associés à ces deux entreprises auraient exposé respectivement environ 274 millions et un million d’adresses e-mail uniques.") == 274000000
+    assert _value("records_leaked", "273900000",
+                  "Cybersecurity website Have I Been Pwned ... estimates that the Cabal obtained 273.9 million unique email addresses.") == 273900000
+    assert _value("records_leaked", "6900000",
+                  "In the DoorDash attack, the group published a sample of 6.9 million customer records containing names, email addresses, phone numbers and physical addresses.") == 6900000
+    assert _value("records_leaked", "1200000",
+                  "Fidelity data breach cyberattack: 1.2 million customers' data exposed in major breach") == 1200000
+    assert _value("records_leaked", "77000",
+                  "allowed a data breach affecting approximately 77,000 customers.") == 77000
+
+    # Fix 5: relative year repair and rejection of unsupported month-only dates
+    assert _value("attack_date", "2025-12-10",
+                  "Desideriamo informare che lo scorso 10 dicembre abbiamo rilevato un accesso non autorizzato.",
+                  published="2026-12-25") == date(2026, 12, 10)
+    assert _value("discovery_date", "2025-12-03",
+                  "Principal Financial Group pulled its customer systems offline Dec. 3 after detecting suspicious activity.",
+                  published="2026-12-24") == date(2026, 12, 3)
+    assert _value("attack_date", "2025-12-25",
+                  "Chaos Computer Club bị tấn công mạng trong ngày Giáng sinh.",
+                  published="2026-12-27") == date(2026, 12, 25)
+    assert _value("attack_date", "2024-01-01",
+                  "HMRC became aware of the attack in January 2024 after being notified.",
+                  published="2026-12-23") is None
+    assert _value("attack_date", "2025-12-01",
+                  "Omaha, Nebraska officials confirm data was stolen during December cyberattack.",
+                  published="2026-12-23") is None
+    assert _value("disclosure_date", "2025-11-25",
+                  "In late November, the College Board disclosed a hack into its systems.",
+                  published="2026-12-23") is None
+    assert _value("attack_date", "2024-12-31",
+                  "В края на декември 2024 г. хакери атакуваха PowerSchool.",
+                  published="2026-12-25") is None
+    assert _value("attack_date", "2025-02-27",
+                  "Banca centrale europea - Rapporto sul disservizio TARGET del 27 febbraio 2025",
+                  published="2026-12-24") == date(2025, 2, 27)
+    assert _value("downtime_days", "7",
+                  "systems were offline for a week following the attack") == 7
+    assert _value("downtime_days", "12",
+                  "12 days without access to customer portals") == 12
+    assert _value("downtime_days", "30",
+                  "systems were restored after 9 days") is None

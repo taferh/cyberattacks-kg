@@ -335,8 +335,10 @@ def to_claims(article: Article, answers: list[tuple[str, dict]], extractor: str 
         if field == "attacker_group":
             _group(batch, claim, atk, o, t.get("object_type") or "AttackerGroup", q, who)
             continue
-        val = _country(o) if field == "victim_country" else _value(field, _plain_number(o) if field in (
-            "records_leaked", "ransom_demanded_usd", "ransom_paid_usd", "downtime_days") else o, q)
+        val = _country(o) if field == "victim_country" else _value(
+            field, _plain_number(o) if field in (
+                "records_leaked", "ransom_demanded_usd", "ransom_paid_usd", "downtime_days") else o,
+            q, published=article.published, victim=incidents[key].victim)
         if val is None:
             rep.bad_values += 1
             rep.rejected.append({"field": rel, "value": o, "why": "value does not fit"})

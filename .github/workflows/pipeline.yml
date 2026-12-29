@@ -169,7 +169,7 @@ jobs:
           if [[ $status -eq 0 ]]; then
             python -c "from cyberkg import hub; from pathlib import Path; hub.push(Path('$WORK'), '$CYBERKG_PRIVATE_DATASET', '$CYBERKG_PUBLIC_DATASET', 'run $RUN_FROM to $RUN_TO')"
             if [[ "${INPUT_RESTART_SPACE:-true}" != "false" && -n "${CYBERKG_SPACE:-}" ]]; then
-              python -c "from huggingface_hub import HfApi; HfApi().restart_space('$CYBERKG_SPACE')" || echo "Space restart failed"
+              python -c "import os; from pathlib import Path; from huggingface_hub import HfApi; from cyberkg import hub; res = hub.sync_space(Path.cwd(), os.environ['CYBERKG_SPACE'], os.environ['CYBERKG_PUBLIC_DATASET'], 'Sync Space ($RUN_FROM to $RUN_TO)'); print('space sync:', res); (not res['rebuilt']) and HfApi().restart_space(os.environ['CYBERKG_SPACE'])" || echo "Space sync/restart failed"
             fi
           else
             echo "Pipeline failed (exit $status): saving partial work to private dataset only"

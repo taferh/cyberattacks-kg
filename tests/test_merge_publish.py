@@ -348,3 +348,58 @@ def test_one_word_names_in_reference_text_are_not_victims():
     assert publish._names_victim("ALPHA SPIDER is an alias", pl, reference=True) is None
     assert publish._names_victim("Alpha was hit", pl, reference=False) == "alpha"
     assert publish._names_victim("exploited at Alpha Medical Group", pl, reference=True) == "alpha medical group"
+
+
+def test_merge_guards_generic_and_short_acronym_org_folds():
+    src = Source("t", "t", "news", "https://x.example/")
+    b = Batch()
+    src.describe(b)
+
+    # eGOV (no country) vs egov.sc (SC) -> must go to review, not fold
+    egov_dom = IRI(ns.org_iri(domain="egov.sc"))
+    egov_name = IRI(ns.org_iri(name="eGOV"))
+    b.typed(egov_dom, "Organisation")
+    b.state(egov_dom, ns.cy("domain"), Literal("egov.sc"))
+    b.claim(Claim(egov_dom, IRI(ns.cy("nameMentioned")), Literal("egov.sc"), src.iri, "claimed", "t", record="e1"))
+    b.claim(Claim(egov_dom, IRI(ns.cy("country")), Literal("SC"), src.iri, "claimed", "t", record="e2"))
+    b.typed(egov_name, "Organisation")
+    b.claim(Claim(egov_name, IRI(ns.cy("nameMentioned")), Literal("eGOV"), src.iri, "claimed", "t", record="e3"))
+
+    # KWS (US) vs kwsmfg.com (US, domain root "kwsmfg") -> must go to review, not fold
+    kws_dom = IRI(ns.org_iri(domain="kwsmfg.com"))
+    kws_name = IRI(ns.org_iri(name="KWS", country="US"))
+    b.typed(kws_dom, "Organisation")
+    b.state(kws_dom, ns.cy("domain"), Literal("kwsmfg.com"))
+    b.claim(Claim(kws_dom, IRI(ns.cy("nameMentioned")), Literal("KWS"), src.iri, "claimed", "t", record="k1"))
+    b.claim(Claim(kws_dom, IRI(ns.cy("country")), Literal("US"), src.iri, "claimed", "t", record="k2"))
+    b.typed(kws_name, "Organisation")
+    b.claim(Claim(kws_name, IRI(ns.cy("nameMentioned")), Literal("KWS"), src.iri, "claimed", "t", record="k3"))
+    b.claim(Claim(kws_name, IRI(ns.cy("country")), Literal("US"), src.iri, "claimed", "t", record="k4"))
+
+    # IBM (US) vs ibm.com (US, domain root "ibm") -> MUST still fold cleanly
+    ibm_dom = IRI(ns.org_iri(domain="ibm.com"))
+    ibm_name = IRI(ns.org_iri(name="IBM", country="US"))
+    b.typed(ibm_dom, "Organisation")
+    b.state(ibm_dom, ns.cy("domain"), Literal("ibm.com"))
+    b.claim(Claim(ibm_dom, IRI(ns.cy("nameMentioned")), Literal("IBM"), src.iri, "claimed", "t", record="i1"))
+    b.claim(Claim(ibm_dom, IRI(ns.cy("country")), Literal("US"), src.iri, "claimed", "t", record="i2"))
+    b.typed(ibm_name, "Organisation")
+    b.claim(Claim(ibm_name, IRI(ns.cy("nameMentioned")), Literal("IBM"), src.iri, "claimed", "t", record="i3"))
+    b.claim(Claim(ibm_name, IRI(ns.cy("country")), Literal("US"), src.iri, "claimed", "t", record="i4"))
+
+    # Generic countryless name-keyed org ("Hospital") vs single country-tagged "Hospital" (DE) -> review
+    hosp_de = IRI(ns.org_iri(name="Hospital", country="DE"))
+    hosp_nocc = IRI(ns.org_iri(name="Hospital"))
+    b.typed(hosp_de, "Organisation")
+    b.claim(Claim(hosp_de, IRI(ns.cy("nameMentioned")), Literal("Hospital"), src.iri, "claimed", "t", record="h1"))
+    b.claim(Claim(hosp_de, IRI(ns.cy("country")), Literal("DE"), src.iri, "claimed", "t", record="h2"))
+    b.typed(hosp_nocc, "Organisation")
+    b.claim(Claim(hosp_nocc, IRI(ns.cy("nameMentioned")), Literal("Hospital"), src.iri, "claimed", "t", record="h3"))
+
+    res = merge(to_lines(b))
+    assert egov_name.value not in res.rename
+    assert kws_name.value not in res.rename
+    assert hosp_nocc.value not in res.rename
+    assert res.rename[ibm_name.value] == ibm_dom.value
+    review_records = {r.get("record") for r in res.review if r.get("kind") == "organisation"}
+    assert {egov_name.value, kws_name.value, hosp_nocc.value} <= review_records

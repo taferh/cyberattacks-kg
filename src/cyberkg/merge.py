@@ -30,7 +30,7 @@ WINDOW_DAYS = 60
 
 _P = {k: f"<{ns.cy(k)}>" for k in (
     "victim", "attackedBy", "attackDate", "discoveryDate", "disclosureDate", "listedDate", "nameMentioned",
-    "domain", "country", "alias", "mitreId", "source", "publishedDate")}
+    "domain", "country", "sector", "alias", "mitreId", "source", "publishedDate")}
 _TYPE, _LABEL, _REIFIES = f"<{ns.RDF_TYPE}>", f"<{ns.RDFS_LABEL}>", f"<{ns.RDF_REIFIES}>"
 _CLOSE = f"<{ns.SKOS_CLOSE_MATCH}>"
 _WANTED = set(_P.values()) | {_TYPE, _LABEL, _REIFIES, _CLOSE}
@@ -38,6 +38,12 @@ _WANTED = set(_P.values()) | {_TYPE, _LABEL, _REIFIES, _CLOSE}
 _LEGAL = re.compile(r"\b(inc|llc|ltd|limited|gmbh|ag|sa|plc|bv|spa|oy|ab|co|corp|corporation|company|srl|sarl|sas|"
                     r"kg|nv|pty|pte|group|holding|holdings|the)\b")
 _GROUP_WORDS = re.compile(r"\b(ransomware|group|gang|team|crew|the|apt group)\b")
+_GENERIC_ORG_KEYS = frozenset({
+    "egov", "egovernment", "gov", "government", "ministry", "municipality", "city", "county", "council",
+    "state", "parliament", "police", "court", "courts", "hospital", "hospitals", "clinic", "clinics",
+    "health", "healthcare", "university", "college", "school", "schools", "bank", "post", "telecom",
+    "water", "energy", "airport", "railway", "metro", "port", "library", "museum", "department", "agency",
+})
 
 
 def org_key(name: str) -> str:
@@ -75,6 +81,7 @@ class Graph:
     names: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))  # org or group → names
     domain: dict[str, str] = field(default_factory=dict)
     country: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
+    sector: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
     mitre: dict[str, str] = field(default_factory=dict)
     close: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
     victims: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
@@ -111,6 +118,8 @@ def read_graph(lines: Iterable[str]) -> Graph:
             g.domain[sv] = ov
         elif pv == _P["country"]:
             g.country[sv].add(ov)
+        elif pv == _P["sector"]:
+            g.sector[sv].add(ov)
         elif pv == _P["mitreId"]:
             g.mitre[sv] = ov
         elif pv == _CLOSE:
@@ -152,6 +161,21 @@ def _fold(rename: dict[str, str], member: str, canonical: str) -> None:
         rename[member] = canonical
 
 
+def _can_fold_org_to_domain(g: Graph, o: str, c: str, matched_keys: set[str]) -> tuple[bool, str | None]:
+    both_cc = bool(g.country.get(o) and g.country.get(c) and (g.country[o] & g.country[c]))
+    dkey = domain_key(g.domain[c])
+    if all(k in _GENERIC_ORG_KEYS for k in matched_keys) and not both_cc:
+        return False, "generic organisation name without matching country"
+    if not g.country.get(o) and g.country.get(c) and max((len(k) for k in matched_keys), default=0) <= 4:
+        return False, "short organisation name without country"
+    if all(len(k) <= 3 and k != dkey for k in matched_keys):
+        return False, "short acronym does not match domain root"
+    if (max((len(k) for k in matched_keys), default=0) <= 4
+            and g.sector.get(o) and g.sector.get(c) and not (g.sector[o] & g.sector[c])):
+        return False, "short organisation name with conflicting sector"
+    return True, None
+
+
 ORG, GROUP, ATTACK = ns.cy("Organisation"), ns.cy("AttackerGroup"), ns.cy("Attack")
 
 
@@ -162,21 +186,29 @@ def merge(lines_or_open: Iterable[str] | Callable[[], Iterable[str]]) -> Result:
 
     # 1. organisations
     by_key: dict[str, list[str]] = defaultdict(list)
+    cand_keys: dict[str, set[str]] = defaultdict(set)
     for o, ts in g.types.items():
         if ORG in ts and o in g.domain:
             keys = {org_key(n) for n in g.names.get(o, ())} | {domain_key(g.domain[o])}
             for k in keys:
                 if k:
                     by_key[k].append(o)
+                    cand_keys[o].add(k)
     for o, ts in sorted(g.types.items()):
         if ORG not in ts or o in g.domain:
             continue
-        keys = {org_key(n) for n in g.names.get(o, ())}
-        cands = {c for k in keys if k for c in by_key.get(k, ())}
+        keys = {k for k in (org_key(n) for n in g.names.get(o, ())) if k}
+        cands = {c for k in keys for c in by_key.get(k, ())}
         cands = {c for c in cands if not g.country.get(o) or not g.country.get(c) or g.country[o] & g.country[c]}
         if len(cands) == 1:
-            _fold(res.rename, o, cands.pop())
-            res.stats["organisations folded"] += 1
+            c = cands.pop()
+            ok, why = _can_fold_org_to_domain(g, o, c, keys & cand_keys[c])
+            if ok:
+                _fold(res.rename, o, c)
+                res.stats["organisations folded"] += 1
+            else:
+                res.review.append({"kind": "organisation", "record": o, "names": sorted(g.names.get(o, ())),
+                                   "candidates": [c], "why": why})
         elif len(cands) > 1:
             res.review.append({"kind": "organisation", "record": o, "names": sorted(g.names.get(o, ())),
                                "candidates": sorted(cands), "why": "name fits several organisations"})
@@ -207,10 +239,18 @@ def merge(lines_or_open: Iterable[str] | Callable[[], Iterable[str]]) -> Result:
             for n in g.names.get(o, ()):
                 no_cc[org_key(n)].append(o)
     for k, os_ in no_cc.items():
+        if not k:
+            continue
         os_ = sorted(set(os_))
         os_ = sorted({res.rename.get(o, o) for o in os_})
         with_cc = [o for o in os_ if g.country.get(o)]
         without = [o for o in os_ if not g.country.get(o)]
+        if k in _GENERIC_ORG_KEYS or len(k) <= 3:
+            if without and with_cc:
+                for o in without:
+                    res.review.append({"kind": "organisation", "record": o, "names": sorted(g.names.get(o, ())),
+                                       "candidates": with_cc, "why": "generic or short name without country"})
+            continue
         if len(with_cc) == 1:
             for o in without:
                 _fold(res.rename, o, with_cc[0])

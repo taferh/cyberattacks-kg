@@ -11,6 +11,8 @@ Needs huggingface_hub and a token with write access (HF_TOKEN).
 
 from __future__ import annotations
 
+import hashlib
+import secrets
 from pathlib import Path
 
 PRIVATE_PATTERNS = ["rdf/**", "review/**", "public/logos/**", "raw/structured/*/**", "raw/pending/**"]  # */**: month caches
@@ -73,3 +75,101 @@ def push(work: Path, private_repo: str, public_repo: str | None, message: str) -
         public_deletes = [f"logos/*.{ext}" for ext in FLAT_LOGO_EXTS]
         api.upload_folder(folder_path=work / "public", repo_id=public_repo, repo_type="dataset",
                           delete_patterns=public_deletes, commit_message=message)
+
+
+def _git_blob_id(data: bytes) -> str:
+    return hashlib.sha1(f"blob {len(data)}\0".encode("ascii") + data).hexdigest()
+
+
+def _space_readme(dataset: str) -> bytes:
+    return (
+        "---\n"
+        "title: Cyberattack knowledge graph\n"
+        "emoji: 🛡️\n"
+        "colorFrom: gray\n"
+        "colorTo: red\n"
+        "sdk: docker\n"
+        "app_port: 7860\n"
+        "hf_oauth: true\n"
+        "hf_oauth_expiration_minutes: 480\n"
+        "pinned: false\n"
+        "license: mit\n"
+        "short_description: Cyberattacks since 2020 as a knowledge graph, with evidence\n"
+        "---\n\n"
+        "Public views, read-only SPARQL at `/sparql` and a graph agent for invited users, over the\n"
+        f"publication-filtered graph in [{dataset}](https://huggingface.co/datasets/{dataset}).\n"
+        "Code and methods: https://github.com/taferh/cyberattacks-kg\n"
+    ).encode("utf-8")
+
+
+def collect_space_files(root: Path, public_repo: str) -> dict[str, bytes]:
+    """Return the exact Space repository file mapping staged in memory."""
+    files: dict[str, bytes] = {}
+    src_root = root / "src/cyberkg"
+    if src_root.is_dir():
+        for p in sorted(src_root.rglob("*")):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(root)
+            if "__pycache__" in rel.parts or p.suffix == ".pyc":
+                continue
+            if p.suffix == ".py" or (len(rel.parts) >= 4 and rel.parts[2] == "data"):
+                files[rel.as_posix()] = p.read_bytes()
+    ont_root = root / "ontology"
+    if ont_root.is_dir():
+        for p in sorted(ont_root.glob("*.ttl")):
+            if p.is_file():
+                files[p.relative_to(root).as_posix()] = p.read_bytes()
+    site_root = root / "site"
+    if site_root.is_dir():
+        for p in sorted(site_root.rglob("*")):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(root)
+            if len(rel.parts) >= 2 and rel.parts[1] == "data":
+                continue
+            files[rel.as_posix()] = p.read_bytes()
+    for rel_str in ("scripts/qlever.sh", "space/start.sh", "space/Dockerfile"):
+        p = root / rel_str
+        if p.is_file():
+            files[rel_str] = p.read_bytes()
+    if (root / "space/Dockerfile").is_file():
+        files["Dockerfile"] = (root / "space/Dockerfile").read_bytes()
+    files["README.md"] = _space_readme(public_repo)
+    return files
+
+
+def sync_space(root: Path, space_repo: str, public_repo: str, message: str = "Sync Space from GitHub",
+               api=None) -> dict[str, object]:
+    """Sync ontology, code, site, and Space config to the Hugging Face Space if any file changed."""
+    if api is None:
+        from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi
+        api = HfApi()
+    else:
+        from huggingface_hub import CommitOperationAdd, CommitOperationDelete
+
+    api.create_repo(space_repo, repo_type="space", space_sdk="docker", exist_ok=True)
+    api.add_space_variable(space_repo, "CYBERKG_PUBLIC_REPO", public_repo)
+    if "CYBERKG_SESSION_SECRET" not in api.get_space_secrets(space_repo):
+        api.add_space_secret(space_repo, "CYBERKG_SESSION_SECRET", secrets.token_hex(32))
+
+    desired = collect_space_files(root, public_repo)
+    remote: dict[str, str | None] = {}
+    for entry in api.list_repo_tree(space_repo, repo_type="space", recursive=True):
+        path = getattr(entry, "path", None)
+        if not path or getattr(entry, "blob_id", None) is None:
+            continue
+        remote[path] = entry.blob_id
+
+    ops = []
+    for path, data in sorted(desired.items()):
+        if remote.get(path) != _git_blob_id(data):
+            ops.append(CommitOperationAdd(path_in_repo=path, path_or_fileobj=data))
+    for path in sorted(remote):
+        if path.startswith(("src/", "ontology/", "site/")) and path not in desired:
+            ops.append(CommitOperationDelete(path_in_repo=path))
+
+    if not ops:
+        return {"updated": 0, "rebuilt": False}
+    api.create_commit(repo_id=space_repo, operations=ops, commit_message=message, repo_type="space")
+    return {"updated": len(ops), "rebuilt": True}

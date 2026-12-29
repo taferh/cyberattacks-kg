@@ -28,7 +28,15 @@ from typing import Any, Callable
 
 from . import grading, ns
 from .model import IRI, Batch, Claim, Literal, date_lit, lit
-from .quotes import find_quote, normalise
+from .quotes import (
+    find_quote,
+    normalise,
+    resolve_date,
+    supports_downtime_days,
+    supports_named_entity,
+    supports_ransom,
+    supports_records_leaked,
+)
 from .sources import Source
 
 # ---------------------------------------------------------------- the form
@@ -79,10 +87,10 @@ FIELDS = {
     "entry_point": ("how the attackers got in", ENTRY_POINTS),
     "cve": ("an exploited vulnerability, CVE-YYYY-NNNN", "cve"),
     "technique": ("an attacker technique, as an ATT&CK ID from the list", list(TECHNIQUES)),
-    "records_leaked": ("number of records, customers, employees or people whose data was exposed (plain integer, e.g. 85000)", "integer"),
+    "records_leaked": ("number of records, customers, employees or people whose data was actually exposed or stolen (NOT total customer base, assets under management, or outage lockouts; plain integer, e.g. 85000)", "integer"),
     "downtime_days": ("days the victim's operations were disrupted", "integer"),
-    "ransom_demanded_usd": ("ransom demanded, in US dollars", "integer"),
-    "ransom_paid_usd": ("ransom paid, in US dollars", "integer"),
+    "ransom_demanded_usd": ("explicit ransom or extortion payment demanded by attackers, in US dollars (NOT cryptocurrency thefts, regulatory fines, or total financial losses)", "integer"),
+    "ransom_paid_usd": ("explicit ransom or extortion payment actually paid to attackers, in US dollars (NOT stolen funds, thefts, or financial losses)", "integer"),
     "ai_role": ("how AI, an LLM or an ML system was involved: weapon (used by attackers), unsanctioned-agent "
                 "(rogue/escaped agent), target (AI model/platform/keys targeted), or surface (agent/LLM exploited "
                 "via prompt injection, MCP or tools)", AI_ROLES),
@@ -93,7 +101,7 @@ FIELDS = {
     "swarm_sign": ("a technical sign of an agent swarm, as described in a report", SWARM_SIGNS),
 }
 
-PROMPT_VERSION = "extract-v1"
+PROMPT_VERSION = "extract-v2"
 
 SYSTEM = """You extract facts about cyberattacks from one news article, for a database that cites every fact.
 
@@ -113,7 +121,9 @@ Rules:
 - Use only the values listed for each field. Leave a field out when the article does not state it.
 - Always extract victim_country, victim_sector and records_leaked when the article states or clearly identifies them
   (such as "U.K. telecom company", "Indian banks", or "85,000 customers").
-- Write dates as YYYY-MM-DD, and only when the article gives the full date or makes it certain.
+- Write dates as YYYY-MM-DD only when the quote states a specific day (resolve yearless dates such as "10 December" against the article's Published date, never an earlier year unless the quote says so).
+- Never record stolen cryptocurrency, fines, or general financial losses as ransom_demanded_usd or ransom_paid_usd.
+- Never record total customer count, staff size, or users locked out during an outage as records_leaked.
 
 Fields:
 """ + "\n".join(f"- {k}: {v[0]}" + (f" (one of: {', '.join(v[1])})" if isinstance(v[1], list) and k != "technique" else "")
@@ -347,7 +357,7 @@ _LEGAL = re.compile(r"[,.]?\s+(inc|llc|ltd|limited|gmbh|ag|sa|s\.a\.|plc|bv|b\.v
 _UNKNOWN_TEXT = {"unknown", "undetermined", "unidentified", "unnamed", "none", "n/a", "na", "not attributed", "not available"}
 
 
-def _value(fieldname: str, raw: str, quote: str) -> Any:
+def _value(fieldname: str, raw: str, quote: str, *, published: str | None = None, victim: str | None = None) -> Any:
     """Map a model value onto the ontology; None if it does not fit."""
     kind = FIELDS[fieldname][1]
     v = (raw or "").strip()
@@ -357,17 +367,19 @@ def _value(fieldname: str, raw: str, quote: str) -> Any:
     if fieldname == "attacker_group" and v.lower() in _UNKNOWN_TEXT:
         return None
     if kind == "date":
-        m = _DATE.match(v)
-        if not m:
-            return None
-        try:
-            d = date(int(m[1]), int(m[2]), int(m[3]))
-        except ValueError:
-            return None
-        return d if date(2000, 1, 1) <= d <= date.today() else None
+        return resolve_date(v, quote, published)
     if kind == "integer":
         digits = re.sub(r"[,\s_'.]", "", v)
-        return int(digits) if digits.isdigit() and int(digits) > 0 else None
+        if not digits.isdigit() or int(digits) <= 0:
+            return None
+        num = int(digits)
+        if fieldname == "records_leaked" and not supports_records_leaked(num, quote):
+            return None
+        if fieldname in ("ransom_demanded_usd", "ransom_paid_usd") and not supports_ransom(num, quote, victim=victim):
+            return None
+        if fieldname == "downtime_days" and not supports_downtime_days(num, quote):
+            return None
+        return num
     if kind == "country":
         return v.upper() if re.fullmatch(r"[A-Za-z]{2}", v) else None
     if kind == "cve":  # the CVE must be in the quote itself
@@ -440,7 +452,9 @@ def to_claims(article: Article, extraction: dict, extractor: str, prompt: str) -
             if not checked(quote):
                 rep.rejected.append({"field": fname, "value": f.get("value"), "why": "quote not found"})
                 continue
-            val = _value(fname, f.get("value", ""), quote)
+            val = _value(fname, f.get("value", ""), quote, published=article.published, victim=name)
+            if val is not None and fname in ("attacker_group", "victim_parent") and not supports_named_entity(val, quote):
+                val = None
             if val is None:
                 rep.bad_values += 1
                 rep.rejected.append({"field": fname, "value": f.get("value"), "why": "value does not fit"})

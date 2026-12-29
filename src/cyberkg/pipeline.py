@@ -30,7 +30,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import checks, discover, extract, feeds, fetch, infer, logos, merge, publish, triage
+from . import checks, clean_news, discover, extract, feeds, fetch, infer, logos, merge, publish, triage
 from .converters import CONVERTERS
 from .rdf12 import to_nquads, write_ntriples12
 from .validate import ontology_nquads, sample_lines, validate
@@ -378,6 +378,12 @@ class Run:
             step_out["aborted"] = "10 consecutive model errors with 0 successes"
         self.step("extract", step_out, t0)
 
+    def clean_news_step(self) -> dict[str, int]:
+        t0 = time.time()
+        stats = clean_news.clean_dir(self.p("rdf"))
+        self.step("clean_news", stats, t0)
+        return stats
+
     def merge(self) -> dict[str, str]:
         t0 = time.time()
         res = merge.merge(self.lines())
@@ -542,6 +548,7 @@ class Run:
                 cands = self.triage(self.stories(self.discover()))
                 articles = self.fetch(cands)
             self.extract(articles)
+        self.clean_news_step()
         rename = self.merge()
         merges = self.p("build/merges.nt")
         if serve:

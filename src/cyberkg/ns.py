@@ -44,9 +44,19 @@ def vocab(scheme: str, value: str) -> str:
 
 def slug(text: str, max_len: int = 80) -> str:
     """A stable, ASCII, lower-case slug for use in IRIs."""
-    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
-    text = re.sub(r"[^a-zA-Z0-9]+", "-", text).strip("-").lower()
-    return text[:max_len] or "x"
+    nfkd = unicodedata.normalize("NFKD", text)
+    ascii_slug = re.sub(r"[^a-zA-Z0-9]+", "-", nfkd.encode("ascii", "ignore").decode("ascii")).strip("-").lower()
+    non_ascii_alnum = sum(1 for ch in nfkd if ord(ch) > 127 and ch.isalnum())
+    if not ascii_slug:
+        if non_ascii_alnum:
+            key = unicodedata.normalize("NFKC", text).strip().casefold()
+            return f"u-{short_hash(key, length=12)}"
+        return "x"
+    if non_ascii_alnum >= 2:
+        key = unicodedata.normalize("NFKC", text).strip().casefold()
+        suffix = f"-{short_hash(key, length=8)}"
+        return ascii_slug[: max(1, max_len - len(suffix))] + suffix
+    return ascii_slug[:max_len]
 
 
 def short_hash(*parts: str, length: int = 16) -> str:
