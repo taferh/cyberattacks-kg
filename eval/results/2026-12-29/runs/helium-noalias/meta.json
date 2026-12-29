@@ -1,0 +1,100 @@
+{
+ "timestamp": "2026-12-29T16:32:00+00:00",
+ "model": "gemini-4-helium",
+ "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+ "graph_mode": "hybrid",
+ "max_steps": 12,
+ "max_calls_per_step": 3,
+ "reasoning_effort": "medium",
+ "setups": [
+  "3b-graph-hybrid"
+ ],
+ "question_ids": [
+  "q01",
+  "q02",
+  "q03",
+  "q04",
+  "q05",
+  "q06",
+  "q07",
+  "q08",
+  "q09",
+  "q10",
+  "q11",
+  "q12",
+  "q13",
+  "q14",
+  "q15",
+  "q16",
+  "q17",
+  "q18",
+  "q19",
+  "q20",
+  "q21",
+  "q22",
+  "q23",
+  "q24",
+  "q25",
+  "q26"
+ ],
+ "articles_count": 0,
+ "structured_docs_count": 0,
+ "article_date_range": null,
+ "usage": {
+  "calls": 175,
+  "prompt_tokens": 1377370,
+  "cached_tokens": 851992,
+  "completion_tokens": 54265,
+  "reasoning_tokens": 0
+ },
+ "usage_by_setup": {
+  "3b-graph-hybrid": {
+   "calls": 175,
+   "prompt_tokens": 1377370,
+   "cached_tokens": 851992,
+   "completion_tokens": 54265,
+   "reasoning_tokens": 0,
+   "uncached_usd": 2.473,
+   "cache_adjusted_usd": 1.5146
+  }
+ },
+ "chat_usage": {
+  "calls": 175,
+  "prompt_tokens": 1377370,
+  "cached_tokens": 851992,
+  "completion_tokens": 54265,
+  "reasoning_tokens": 0
+ },
+ "github_run_id": 52563400309,
+ "strip_aliases": true,
+ "strip_aliases_stats": {
+  "files": 20,
+  "dropped_lines": 17316,
+  "dropped_claims": 1924
+ },
+ "merge_stats_noalias": {
+  "organisations folded": 2539,
+  "groups folded": 153,
+  "attacks folded": 6492,
+  "review": 1366
+ },
+ "merge_stats_full": {
+  "organisations folded": 2539,
+  "groups folded": 263,
+  "attacks folded": 6580,
+  "review": 1304
+ },
+ "infer_stats_noalias": {
+  "group-exploits-cve": 9236,
+  "campaigns proposed": 1495
+ },
+ "infer_stats_full": {
+  "group-exploits-cve": 9388,
+  "campaigns proposed": 1482
+ },
+ "pricing_per_1m_usd": {
+  "input": 1.5,
+  "cached_input": 0.375,
+  "output": 7.5
+ }
+}

@@ -1,0 +1,87 @@
+{
+ "timestamp": "2026-12-29T16:39:42+00:00",
+ "model": "gemini-4-carbon",
+ "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+ "graph_mode": "hybrid",
+ "max_steps": 12,
+ "max_calls_per_step": 3,
+ "reasoning_effort": "low",
+ "setups": [
+  "1-ai-alone",
+  "3b-graph-hybrid"
+ ],
+ "question_ids": [
+  "q01",
+  "q02",
+  "q03",
+  "q04",
+  "q05",
+  "q06",
+  "q07",
+  "q08",
+  "q09",
+  "q10",
+  "q11",
+  "q12",
+  "q13",
+  "q14",
+  "q15",
+  "q16",
+  "q17",
+  "q18",
+  "q19",
+  "q20",
+  "q21",
+  "q22",
+  "q23",
+  "q24",
+  "q25",
+  "q26"
+ ],
+ "articles_count": 7459,
+ "structured_docs_count": 0,
+ "article_date_range": [
+  "2002-01-01",
+  "2026-12-29"
+ ],
+ "usage": {
+  "calls": 550,
+  "prompt_tokens": 11435973,
+  "cached_tokens": 8679880,
+  "completion_tokens": 142414,
+  "reasoning_tokens": 0
+ },
+ "usage_by_setup": {
+  "1-ai-alone": {
+   "calls": 280,
+   "prompt_tokens": 7583437,
+   "cached_tokens": 5893466,
+   "completion_tokens": 35688,
+   "reasoning_tokens": 0,
+   "uncached_usd": 31.0475,
+   "cache_adjusted_usd": 13.3671
+  },
+  "3b-graph-hybrid": {
+   "calls": 270,
+   "prompt_tokens": 3852536,
+   "cached_tokens": 2786414,
+   "completion_tokens": 106726,
+   "reasoning_tokens": 0,
+   "uncached_usd": 17.5447,
+   "cache_adjusted_usd": 9.1854
+  }
+ },
+ "chat_usage": {
+  "calls": 550,
+  "prompt_tokens": 11435973,
+  "cached_tokens": 8679880,
+  "completion_tokens": 142414,
+  "reasoning_tokens": 0
+ },
+ "github_run_id": 52565227702,
+ "pricing_per_1m_usd": {
+  "input": 4.0,
+  "cached_input": 1.0,
+  "output": 20.0
+ }
+}

@@ -1,0 +1,7368 @@
+{
+ "q01": {
+  "groups": [
+   "group/mitre/G0016"
+  ],
+  "mitre_aliases": [
+   "Blue Kitsune",
+   "Cozy Bear",
+   "CozyDuke",
+   "Dark Halo",
+   "IRON HEMLOCK",
+   "IRON RITUAL",
+   "Midnight Blizzard",
+   "NOBELIUM",
+   "NobleBaron",
+   "SolarStorm",
+   "The Dukes",
+   "UNC2452",
+   "UNC3524",
+   "YTTRIUM"
+  ],
+  "all_aliases": [
+   "ATK7",
+   "Blue Kitsune",
+   "BlueBravo",
+   "COZY BEAR",
+   "Cloaked Ursa",
+   "Cozy Bear",
+   "CozyDuke",
+   "Dark Halo",
+   "DarkHalo",
+   "G0016",
+   "Grizzly Steppe",
+   "Group 100",
+   "ICE RELIC",
+   "ICECAP",
+   "IRON HEMLOCK",
+   "IRON RITUAL",
+   "ITG11",
+   "Midnight Blizzard",
+   "Minidionis",
+   "NOBELIUM",
+   "Nobelium",
+   "NobleBaron",
+   "SeaDuke",
+   "Solar Phoenix",
+   "SolarStorm",
+   "StellarParticle",
+   "TA421",
+   "The Dukes",
+   "UAC-0029",
+   "UNC2452",
+   "UNC3524",
+   "YTTRIUM"
+  ]
+ },
+ "q02": {
+  "groups": [
+   "GRU Main Special Center for Special Technologies (Unit 74455) (SANDWORM)",
+   "IRIDIUM",
+   "Sandworm",
+   "Sandworm Team",
+   "UAC-0145"
+  ],
+  "count": 138,
+  "techniques": [
+   {
+    "id": "T1003.001",
+    "name": "LSASS Memory"
+   },
+   {
+    "id": "T1003.001",
+    "name": "OS Credential Dumping"
+   },
+   {
+    "id": "T1003.001",
+    "name": "OS Credential Dumping: LSASS Memory"
+   },
+   {
+    "id": "T1003.003",
+    "name": "NTDS"
+   },
+   {
+    "id": "T1003.003",
+    "name": "OS Credential Dumping: NTDS"
+   },
+   {
+    "id": "T1005",
+    "name": "Data from local system"
+   },
+   {
+    "id": "T1005",
+    "name": "Data from Local System"
+   },
+   {
+    "id": "T1018",
+    "name": "Remote system discovery"
+   },
+   {
+    "id": "T1018",
+    "name": "Remote System Discovery"
+   },
+   {
+    "id": "T1021.002",
+    "name": "Remote Services: External Remote Services"
+   },
+   {
+    "id": "T1021.002",
+    "name": "Remote services: SMB/Windows admin shares"
+   },
+   {
+    "id": "T1021.002",
+    "name": "Remote Services: SMB/Windows Admin Shares"
+   },
+   {
+    "id": "T1021.002",
+    "name": "SMB/Windows Admin Shares"
+   },
+   {
+    "id": "T1027",
+    "name": "Obfuscated Files or Information"
+   },
+   {
+    "id": "T1027.010",
+    "name": "Command Obfuscation"
+   },
+   {
+    "id": "T1027.010",
+    "name": "Obfuscated Files or Information: Command Obfuscation"
+   },
+   {
+    "id": "T1033",
+    "name": "System Owner/User Discovery"
+   },
+   {
+    "id": "T1036",
+    "name": "Masquerading"
+   },
+   {
+    "id": "T1036.005",
+    "name": "Masquerading: Match Legitimate Name or Location"
+   },
+   {
+    "id": "T1036.005",
+    "name": "Masquerading: Match Legitimate Resource Name or Location"
+   },
+   {
+    "id": "T1036.005",
+    "name": "Match Legitimate Resource Name or Location"
+   },
+   {
+    "id": "T1040",
+    "name": "Network Sniffing"
+   },
+   {
+    "id": "T1041",
+    "name": "Exfiltration Over C2 Channel"
+   },
+   {
+    "id": "T1047",
+    "name": "Windows Management Instrumentation"
+   },
+   {
+    "id": "T1049",
+    "name": "System Network Connections Discovery"
+   },
+   {
+    "id": "T1053.005",
+    "name": "Scheduled Task"
+   },
+   {
+    "id": "T1053.005",
+    "name": "Scheduled Task/Job: Scheduled Task"
+   },
+   {
+    "id": "T1056.001",
+    "name": "Input Capture: Keylogging"
+   },
+   {
+    "id": "T1056.001",
+    "name": "Keylogging"
+   },
+   {
+    "id": "T1059.001",
+    "name": "Command and Scripting Interpreter: PowerShell"
+   },
+   {
+    "id": "T1059.001",
+    "name": "PowerShell"
+   },
+   {
+    "id": "T1059.005",
+    "name": "Command and Scripting Interpreter: Visual Basic"
+   },
+   {
+    "id": "T1059.005",
+    "name": "Visual Basic"
+   },
+   {
+    "id": "T1070.004",
+    "name": "Indicator removal on host: file deletion"
+   },
+   {
+    "id": "T1070.004",
+    "name": "File Deletion"
+   },
+   {
+    "id": "T1070.004",
+    "name": "Indicator Removal: File Deletion"
+   },
+   {
+    "id": "T1071.001",
+    "name": "Application Layer Protocol: Web Protocols"
+   },
+   {
+    "id": "T1071.001",
+    "name": "Web Protocols"
+   },
+   {
+    "id": "T1072",
+    "name": "Software Deployment Tools"
+   },
+   {
+    "id": "T1072",
+    "name": "Windows Management Instrumentation"
+   },
+   {
+    "id": "T1078",
+    "name": "Valid accounts"
+   },
+   {
+    "id": "T1078",
+    "name": "Valid Accounts"
+   },
+   {
+    "id": "T1078",
+    "name": "Valid Accounts: Remote Desktop Protocol"
+   },
+   {
+    "id": "T1078.002",
+    "name": "Domain Accounts"
+   },
+   {
+    "id": "T1078.002",
+    "name": "Valid Accounts: Domain Accounts"
+   },
+   {
+    "id": "T1082",
+    "name": "System information discovery"
+   },
+   {
+    "id": "T1082",
+    "name": "System Information Discovery"
+   },
+   {
+    "id": "T1083",
+    "name": "File and directory discovery"
+   },
+   {
+    "id": "T1083",
+    "name": "File and Directory Discovery"
+   },
+   {
+    "id": "T1087.002",
+    "name": "Account Discovery: Domain Account"
+   },
+   {
+    "id": "T1087.002",
+    "name": "Domain Account"
+   },
+   {
+    "id": "T1087.003",
+    "name": "Email Account"
+   },
+   {
+    "id": "T1090",
+    "name": "Proxy"
+   },
+   {
+    "id": "T1102.002",
+    "name": "Bidirectional Communication"
+   },
+   {
+    "id": "T1102.002",
+    "name": "Web Service: Bidirectional Communication"
+   },
+   {
+    "id": "T1105",
+    "name": "Ingress Tool Transfer"
+   },
+   {
+    "id": "T1106",
+    "name": "Native API"
+   },
+   {
+    "id": "T1132.001",
+    "name": "Data Encoding: Standard Encoding"
+   },
+   {
+    "id": "T1132.001",
+    "name": "Standard Encoding"
+   },
+   {
+    "id": "T1133",
+    "name": "External Remote Services"
+   },
+   {
+    "id": "T1140",
+    "name": "Deobfuscate/Decode files or information"
+   },
+   {
+    "id": "T1140",
+    "name": "Deobfuscate/Decode Files or Information"
+   },
+   {
+    "id": "T1190",
+    "name": "Exploit public-facing application"
+   },
+   {
+    "id": "T1190",
+    "name": "Exploit Public-Facing Application"
+   },
+   {
+    "id": "T1195",
+    "name": "Supply Chain Compromise"
+   },
+   {
+    "id": "T1195.002",
+    "name": "Compromise Software Supply Chain"
+   },
+   {
+    "id": "T1199",
+    "name": "Trusted Relationship"
+   },
+   {
+    "id": "T1203",
+    "name": "Exploitation for Client Execution"
+   },
+   {
+    "id": "T1204.001",
+    "name": "User Execution: Malicious Link"
+   },
+   {
+    "id": "T1204.001",
+    "name": "Malicious Link"
+   },
+   {
+    "id": "T1204.002",
+    "name": "Malicious File"
+   },
+   {
+    "id": "T1204.002",
+    "name": "User Execution"
+   },
+   {
+    "id": "T1204.002",
+    "name": "User Execution: Malicious File"
+   },
+   {
+    "id": "T1213.006",
+    "name": "Databases"
+   },
+   {
+    "id": "T1218.011",
+    "name": "Rundll32"
+   },
+   {
+    "id": "T1218.011",
+    "name": "Signed Binary Proxy Execution: Rundll32"
+   },
+   {
+    "id": "T1218.011",
+    "name": "System Binary Proxy Execution: Rundll32"
+   },
+   {
+    "id": "T1219",
+    "name": "Remote Access Software"
+   },
+   {
+    "id": "T1219",
+    "name": "Remote Access Tools"
+   },
+   {
+    "id": "T1219",
+    "name": "Remote Desktop Protocol"
+   },
+   {
+    "id": "T1485",
+    "name": "Data Destruction"
+   },
+   {
+    "id": "T1486",
+    "name": "Data encrypted for impact"
+   },
+   {
+    "id": "T1486",
+    "name": "Data Encrypted for Impact"
+   },
+   {
+    "id": "T1489",
+    "name": "Service Stop"
+   },
+   {
+    "id": "T1490",
+    "name": "Inhibit System Recovery"
+   },
+   {
+    "id": "T1490",
+    "name": "Inhibit system recovery"
+   },
+   {
+    "id": "T1491.002",
+    "name": "External Defacement"
+   },
+   {
+    "id": "T1499",
+    "name": "Endpoint Denial of Service"
+   },
+   {
+    "id": "T1505.003",
+    "name": "Server Software Component: Web Shell"
+   },
+   {
+    "id": "T1505.003",
+    "name": "Web Shell"
+   },
+   {
+    "id": "T1539",
+    "name": "Steal Web Session Cookie"
+   },
+   {
+    "id": "T1555.003",
+    "name": "Credentials from Password Stores: Credentials from Web Browsers"
+   },
+   {
+    "id": "T1555.003",
+    "name": "Credentials from Web Browsers"
+   },
+   {
+    "id": "T1561.002",
+    "name": "Disk Structure Wipe"
+   },
+   {
+    "id": "T1561.002",
+    "name": "Disk Wipe: Disk Structure Wipe"
+   },
+   {
+    "id": "T1566.001",
+    "name": "Phishing: Spear phishing Attachment"
+   },
+   {
+    "id": "T1566.001",
+    "name": "Phishing: Spear-phishing attachment"
+   },
+   {
+    "id": "T1566.001",
+    "name": "Phishing: Spearphishing Attachment"
+   },
+   {
+    "id": "T1566.001",
+    "name": "Spearphishing Attachment"
+   },
+   {
+    "id": "T1566.002",
+    "name": "Phishing: Spear phishing Link"
+   },
+   {
+    "id": "T1566.002",
+    "name": "Phishing: Spearphishing Link"
+   },
+   {
+    "id": "T1566.002",
+    "name": "Spearphishing Link"
+   },
+   {
+    "id": "T1570",
+    "name": "Lateral Tool Transfer"
+   },
+   {
+    "id": "T1570",
+    "name": "Lateral tool transfer"
+   },
+   {
+    "id": "T1570",
+    "name": "Tool Transfer"
+   },
+   {
+    "id": "T1571",
+    "name": "Non-Standard Port"
+   },
+   {
+    "id": "T1583",
+    "name": "Acquire Infrastructure"
+   },
+   {
+    "id": "T1583.001",
+    "name": "Acquire Infrastructure: Domains"
+   },
+   {
+    "id": "T1583.001",
+    "name": "Domains"
+   },
+   {
+    "id": "T1583.004",
+    "name": "Acquire Infrastructure: Server"
+   },
+   {
+    "id": "T1583.004",
+    "name": "Server"
+   },
+   {
+    "id": "T1584.004",
+    "name": "Compromise Infrastructure: Server"
+   },
+   {
+    "id": "T1584.004",
+    "name": "Server"
+   },
+   {
+    "id": "T1584.005",
+    "name": "Botnet"
+   },
+   {
+    "id": "T1585.001",
+    "name": "Establish Accounts: Social Media Accounts"
+   },
+   {
+    "id": "T1585.001",
+    "name": "Social Media Accounts"
+   },
+   {
+    "id": "T1585.002",
+    "name": "Email Accounts"
+   },
+   {
+    "id": "T1585.002",
+    "name": "Establish Accounts: Email Accounts"
+   },
+   {
+    "id": "T1586.001",
+    "name": "Social Media Accounts"
+   },
+   {
+    "id": "T1587.001",
+    "name": "Malware"
+   },
+   {
+    "id": "T1587.001",
+    "name": "Develop Capabilities: Malware"
+   },
+   {
+    "id": "T1588.002",
+    "name": "Obtain Capabilities: Tool"
+   },
+   {
+    "id": "T1588.002",
+    "name": "Tool"
+   },
+   {
+    "id": "T1588.006",
+    "name": "Vulnerabilities"
+   },
+   {
+    "id": "T1589.002",
+    "name": "Email Addresses"
+   },
+   {
+    "id": "T1589.002",
+    "name": "Gather Victim Identity Information: Email Addresses"
+   },
+   {
+    "id": "T1589.003",
+    "name": "Employee Names"
+   },
+   {
+    "id": "T1590.001",
+    "name": "Domain Properties"
+   },
+   {
+    "id": "T1591.002",
+    "name": "Business Relationships"
+   },
+   {
+    "id": "T1591.002",
+    "name": "Gather Victim Org Information: Business Relationships"
+   },
+   {
+    "id": "T1592.002",
+    "name": "Software"
+   },
+   {
+    "id": "T1593",
+    "name": "Search Open Websites/Domains"
+   },
+   {
+    "id": "T1594",
+    "name": "Search Victim-Owned Websites"
+   },
+   {
+    "id": "T1595.002",
+    "name": "Active Scanning: Vulnerability Scanning"
+   },
+   {
+    "id": "T1595.002",
+    "name": "Vulnerability Scanning"
+   },
+   {
+    "id": "T1598.003",
+    "name": "Spearphishing Link"
+   },
+   {
+    "id": "T1608.001",
+    "name": "Stage Capabilities: Upload Malware"
+   },
+   {
+    "id": "T1608.001",
+    "name": "Upload Malware"
+   }
+  ]
+ },
+ "q03": {
+  "count": 64,
+  "vulnerabilities": [
+   {
+    "cve": "CVE-2017-6316",
+    "label": "Citrix Multiple Products Remote Code Execution Vulnerability",
+    "product": "NetScaler SD-WAN Enterprise, CloudBridge Virtual WAN, and XenMobile Server",
+    "vendor": "Citrix",
+    "kev": "2022-03-25"
+   },
+   {
+    "cve": "CVE-2019-11634",
+    "label": "Citrix Workspace Application and Receiver for Windows Remote Code Execution Vulnerability",
+    "product": "Workspace Application and Receiver for Windows",
+    "vendor": "Citrix",
+    "kev": "2021-11-03",
+    "rw": "true"
+   },
+   {
+    "cve": "CVE-2019-12989",
+    "label": "Citrix SD-WAN and NetScaler SQL Injection Vulnerability",
+    "product": "SD-WAN and NetScaler",
+    "vendor": "Citrix",
+    "kev": "2022-03-25"
+   },
+   {
+    "cve": "CVE-2019-12991",
+    "label": "Citrix SD-WAN and NetScaler Command Injection Vulnerability",
+    "product": "SD-WAN and NetScaler",
+    "vendor": "Citrix",
+    "kev": "2022-03-25"
+   },
+   {
+    "cve": "CVE-2019-13608",
+    "label": "Citrix StoreFront Server XML External Entity (XXE) Processing Vulnerability",
+    "product": "StoreFront Server",
+    "vendor": "Citrix",
+    "kev": "2021-11-03",
+    "rw": "true"
+   },
+   {
+    "cve": "CVE-2019-19781",
+    "label": "Citrix ADC, Gateway, and SD-WAN WANOP Appliance Code Execution Vulnerability",
+    "product": "Application Delivery Controller (ADC), Gateway, and SD-WAN WANOP Appliance",
+    "vendor": "Citrix",
+    "kev": "2021-11-03",
+    "rw": "true"
+   },
+   {
+    "cve": "CVE-2020-8193",
+    "label": "Citrix ADC, Gateway, and SD-WAN WANOP Appliance Authorization Bypass Vulnerability",
+    "product": "Application Delivery Controller (ADC), Gateway, and SD-WAN WANOP Appliance",
+    "vendor": "Citrix",
+    "kev": "2021-11-03"
+   },
+   {
+    "cve": "CVE-2020-8195",
+    "label": "Citrix ADC, Gateway, and SD-WAN WANOP Appliance Information Disclosure Vulnerability",
+    "product": "Application Delivery Controller (ADC), Gateway, and SD-WAN WANOP Appliance",
+    "vendor": "Citrix",
+    "kev": "2021-11-03"
+   },
+   {
+    "cve": "CVE-2020-8196",
+    "label": "Citrix ADC, Gateway, and SD-WAN WANOP Appliance Information Disclosure Vulnerability",
+    "product": "Application Delivery Controller (ADC), Gateway, and SD-WAN WANOP Appliance",
+    "vendor": "Citrix",
+    "kev": "2021-11-03"
+   },
+   {
+    "cve": "CVE-2021-22941",
+    "label": "Citrix ShareFile Improper Access Control Vulnerability",
+    "product": "ShareFile",
+    "vendor": "Citrix",
+    "kev": "2022-03-25",
+    "rw": "true"
+   },
+   {
+    "cve": "CVE-2022-27518",
+    "label": "Citrix Application Delivery Controller (ADC) and Gateway Authentication Bypass Vulnerability",
+    "product": "Application Delivery Controller (ADC) and Gateway",
+    "vendor": "Citrix",
+    "kev": "2022-12-13"
+   },
+   {
+    "cve": "CVE-2022-27518",
+    "label": "Citrix Application Delivery Controller (ADC) and Gateway Authentication Bypass Vulnerability",
+    "product": "Citrix Gateway, Citrix ADC",
+    "vendor": "Citrix",
+    "kev": "2022-12-13"
+   },
+   {
+    "cve": "CVE-2022-27518",
+    "label": "Unauthenticated remote arbitrary code execution",
+    "product": "Application Delivery Controller (ADC) and Gateway",
+    "vendor": "Citrix",
+    "kev": "2022-12-13"
+   },
+   {
+    "cve": "CVE-2022-27518",
+    "label": "Unauthenticated remote arbitrary code execution",
+    "product": "Citrix Gateway, Citrix ADC",
+    "vendor": "Citrix",
+    "kev": "2022-12-13"
+   },
+   {
+    "cve": "CVE-2023-24489",
+    "label": "Citrix Content Collaboration ShareFile Improper Access Control Vulnerability",
+    "product": "Citrix ShareFile Storage Zones Controller",
+    "vendor": "Citrix",
+    "kev": "2023-08-16"
+   },
+   {
+    "cve": "CVE-2023-24489",
+    "label": "Citrix Content Collaboration ShareFile Improper Access Control Vulnerability",
+    "product": "Content Collaboration",
+    "vendor": "Citrix",
+    "kev": "2023-08-16"
+   },
+   {
+    "cve": "CVE-2023-3519",
+    "label": "Citrix NetScaler ADC and NetScaler Gateway Code Injection Vulnerability",
+    "product": "NetScaler ADC",
+    "vendor": "Citrix",
+    "kev": "2023-07-19",
+    "rw": "true"
+   },
+   {
+    "cve": "CVE-2023-3519",
+    "label": "Citrix NetScaler ADC and NetScaler Gateway Code Injection Vulnerability",
+    "product": "NetScaler ADC and NetScaler Gateway",
+    "vendor": "Citrix",
+    "kev": "2023-07-19",
+    "rw": "true"
+   },
+   {
+    "cve": "CVE-2023-3519",
+    "label": "Citrix NetScaler ADC and NetScaler Gateway Code Injection Vulnerability",
+    "product": "NetScaler Gateway",
+    "vendor": "Citrix",
+    "kev": "2023-07-19",
+    "rw": "true"
+   },
+   {
+    "cve": "CVE-2023-4966",
+    "label": "Citrix NetScaler ADC and NetScaler Gateway Buffer Overflow Vulnerability",
+    "product": "NetScaler ADC",
+    "vendor": "Citrix",
+    "kev": "2023-10-18",
+    "rw": "true"
+   },
+   {
+    "cve": "CVE-2023-4966",
+    "label": "Citrix NetScaler ADC and NetScaler Gateway Buffer Overflow Vulnerability",
+    "product": "NetScaler ADC and NetScaler Gateway",
+    "vendor": "Citrix",
+    "kev": "2023-10-18",
+    "rw": "true"
+   },
+   {
+    "cve": "CVE-2023-4966",
+    "label": "Citrix NetScaler ADC and NetScaler Gateway Buffer Overflow Vulnerability",
+    "product": "NetScaler Gateway",
+    "vendor": "Citrix",
+    "kev": "2023-10-18",
+    "rw": "true"
+   },
+   {
+    "cve": "CVE-2023-4966",
+    "label": "Unauthenticated sensitive information disclosure",
+    "product": "NetScaler ADC",
+    "vendor": "Citrix",
+    "kev": "2023-10-18",
+    "rw": "true"
+   },
+   {
+    "cve": "CVE-2023-4966",
+    "label": "Unauthenticated sensitive information disclosure",
+    "product": "NetScaler ADC and NetScaler Gateway",
+    "vendor": "Citrix",
+    "kev": "2023-10-18",
+    "rw": "true"
+   },
+   {
+    "cve": "CVE-2023-4966",
+    "label": "Unauthenticated sensitive information disclosure",
+    "product": "NetScaler Gateway",
+    "vendor": "Citrix",
+    "kev": "2023-10-18",
+    "rw": "true"
+   },
+   {
+    "cve": "CVE-2023-6548",
+    "label": "Citrix NetScaler ADC and NetScaler Gateway Code Injection Vulnerability",
+    "product": "NetScaler ADC",
+    "vendor": "Cloud Software Group",
+    "kev": "2024-01-17"
+   },
+   {
+    "cve": "CVE-2023-6548",
+    "label": "Citrix NetScaler ADC and NetScaler Gateway Code Injection Vulnerability",
+    "product": "NetScaler ADC and NetScaler Gateway",
+    "vendor": "Citrix",
+    "kev": "2024-01-17"
+   },
+   {
+    "cve": "CVE-2023-6548",
+    "label": "Citrix NetScaler ADC and NetScaler Gateway Code Injection Vulnerability",
+    "product": "NetScaler Gateway",
+    "vendor": "Cloud Software Group",
+    "kev": "2024-01-17"
+   },
+   {
+    "cve": "CVE-2023-6549",
+    "label": "Citrix NetScaler ADC and NetScaler Gateway Buffer Overflow Vulnerability",
+    "product": "NetScaler ADC",
+    "vendor": "Cloud Software Group",
+    "kev": "2024-01-17"
+   },
+   {
+    "cve": "CVE-2023-6549",
+    "label": "Citrix NetScaler ADC and NetScaler Gateway Buffer Overflow Vulnerability",
+    "product": "NetScaler ADC and NetScaler Gateway",
+    "vendor": "Citrix",
+    "kev": "2024-01-17"
+   },
+   {
+    "cve": "CVE-2024-8068",
+    "label": "Citrix Session Recording Improper Privilege Management Vulnerability",
+    "product": "Citrix Session Recording",
+    "vendor": "Citrix",
+    "kev": "2025-08-25"
+   },
+   {
+    "cve": "CVE-2024-8068",
+    "label": "Citrix Session Recording Improper Privilege Management Vulnerability",
+    "product": "Session Recording",
+    "vendor": "Citrix",
+    "kev": "2025-08-25"
+   },
+   {
+    "cve": "CVE-2024-8068",
+    "label": "Privilege escalation to NetworkService Account access",
+    "product": "Citrix Session Recording",
+    "vendor": "Citrix",
+    "kev": "2025-08-25"
+   },
+   {
+    "cve": "CVE-2024-8068",
+    "label": "Privilege escalation to NetworkService Account access",
+    "product": "Session Recording",
+    "vendor": "Citrix",
+    "kev": "2025-08-25"
+   },
+   {
+    "cve": "CVE-2024-8069",
+    "label": "Citrix Session Recording Deserialization of Untrusted Data Vulnerability",
+    "product": "Citrix Session Recording",
+    "vendor": "Citrix Session Recording",
+    "kev": "2025-08-25"
+   },
+   {
+    "cve": "CVE-2024-8069",
+    "label": "Citrix Session Recording Deserialization of Untrusted Data Vulnerability",
+    "product": "Session Recording",
+    "vendor": "Citrix",
+    "kev": "2025-08-25"
+   },
+   {
+    "cve": "CVE-2024-8069",
+    "label": "Limited remote code execution with privilege of a NetworkService Account access",
+    "product": "Citrix Session Recording",
+    "vendor": "Citrix Session Recording",
+    "kev": "2025-08-25"
+   },
+   {
+    "cve": "CVE-2024-8069",
+    "label": "Limited remote code execution with privilege of a NetworkService Account access",
+    "product": "Session Recording",
+    "vendor": "Citrix",
+    "kev": "2025-08-25"
+   },
+   {
+    "cve": "CVE-2025-5777",
+    "label": "Citrix NetScaler ADC and Gateway Out-of-Bounds Read Vulnerability",
+    "product": "NetScaler ADC and Gateway",
+    "vendor": "Citrix",
+    "kev": "2025-07-10",
+    "rw": "true"
+   },
+   {
+    "cve": "CVE-2025-5777",
+    "label": "NetScaler ADC and NetScaler Gateway - Insufficient input validation leading to memory overread",
+    "product": "NetScaler ADC and Gateway",
+    "vendor": "Citrix",
+    "kev": "2025-07-10",
+    "rw": "true"
+   },
+   {
+    "cve": "CVE-2025-6543",
+    "label": "Citrix NetScaler ADC and Gateway Buffer Overflow Vulnerability",
+    "product": "NetScaler ADC and Gateway",
+    "vendor": "Citrix",
+    "kev": "2025-06-30"
+   },
+   {
+    "cve": "CVE-2025-6543",
+    "label": "Memory overflow vulnerability leading to unintended control flow and Denial of Service",
+    "product": "NetScaler ADC and Gateway",
+    "vendor": "Citrix",
+    "kev": "2025-06-30"
+   },
+   {
+    "cve": "CVE-2025-7775",
+    "label": "Citrix NetScaler Memory Overflow Vulnerability",
+    "product": "NetScaler",
+    "vendor": "Citrix",
+    "kev": "2025-08-26"
+   },
+   {
+    "cve": "CVE-2025-7775",
+    "label": "Memory overflow vulnerability leading to Remote Code Execution and/or Denial of Service",
+    "product": "NetScaler",
+    "vendor": "Citrix",
+    "kev": "2025-08-26"
+   },
+   {
+    "cve": "CVE-2026-19490",
+    "label": "Citrix NetScaler Authentication Bypass Using an Alternate Path or Channel Vulnerability",
+    "product": "NetScaler",
+    "vendor": "Citrix",
+    "kev": "2026-09-09"
+   },
+   {
+    "cve": "CVE-2026-19490",
+    "label": "NetScaler ADC and NetScaler Gateway Security Bulletin for CVE-2026-19490",
+    "product": "NetScaler",
+    "vendor": "Citrix",
+    "kev": "2026-09-09"
+   },
+   {
+    "cve": "CVE-2026-3055",
+    "label": "Citrix NetScaler Out-of-Bounds Read Vulnerability",
+    "product": "NetScaler",
+    "vendor": "Citrix",
+    "kev": "2026-03-30"
+   },
+   {
+    "cve": "CVE-2026-3055",
+    "label": "Insufficient input validation leading to memory overread",
+    "product": "NetScaler",
+    "vendor": "Citrix",
+    "kev": "2026-03-30"
+   },
+   {
+    "cve": "CVE-2026-8452",
+    "label": "Citrix NetScaler ADC and NetScaler Gateway Improper Restriction of Operations within the Bounds of a Memory Buffer Vulnerability",
+    "product": "NetScaler ADC and NetScaler Gateway",
+    "vendor": "Citrix",
+    "kev": "2026-08-26"
+   },
+   {
+    "cve": "CVE-2026-8452",
+    "label": "Memory overflow vulnerability leading to unpredictable or erroneous behavior and Denial of Service",
+    "product": "NetScaler ADC and NetScaler Gateway",
+    "vendor": "Citrix",
+    "kev": "2026-08-26"
+   },
+   {
+    "cve": "CVE-2026-88771",
+    "label": "A remote code execution vulnerability exists due to improper input validation, which can allow an unauthenticated attacker to execute arbitrary commands",
+    "product": "ADC",
+    "vendor": "Citrix NetScaler",
+    "kev": "2026-09-27"
+   },
+   {
+    "cve": "CVE-2026-88771",
+    "label": "A remote code execution vulnerability exists due to improper input validation, which can allow an unauthenticated attacker to execute arbitrary commands",
+    "product": "Gateway",
+    "vendor": "Citrix NetScaler",
+    "kev": "2026-09-27"
+   },
+   {
+    "cve": "CVE-2026-88771",
+    "label": "A remote code execution vulnerability exists due to improper input validation, which can allow an unauthenticated attacker to execute arbitrary commands",
+    "product": "NetScaler",
+    "vendor": "Citrix",
+    "kev": "2026-09-27"
+   },
+   {
+    "cve": "CVE-2026-88771",
+    "label": "Citrix NetScaler Improper Input Validation Vulnerability",
+    "product": "ADC",
+    "vendor": "Citrix NetScaler",
+    "kev": "2026-09-27"
+   },
+   {
+    "cve": "CVE-2026-88771",
+    "label": "Citrix NetScaler Improper Input Validation Vulnerability",
+    "product": "Gateway",
+    "vendor": "Citrix NetScaler",
+    "kev": "2026-09-27"
+   },
+   {
+    "cve": "CVE-2026-88771",
+    "label": "Citrix NetScaler Improper Input Validation Vulnerability",
+    "product": "NetScaler",
+    "vendor": "Citrix",
+    "kev": "2026-09-27"
+   },
+   {
+    "cve": "CVE-2026-88772",
+    "label": "Citrix NetScaler Improper Restriction of Operations within the Bounds of a Memory Buffer Vulnerability",
+    "product": "ADC",
+    "vendor": "Citrix NetScaler",
+    "kev": "2026-09-27"
+   },
+   {
+    "cve": "CVE-2026-88772",
+    "label": "Citrix NetScaler Improper Restriction of Operations within the Bounds of a Memory Buffer Vulnerability",
+    "product": "Gateway",
+    "vendor": "Citrix NetScaler",
+    "kev": "2026-09-27"
+   },
+   {
+    "cve": "CVE-2026-88772",
+    "label": "Citrix NetScaler Improper Restriction of Operations within the Bounds of a Memory Buffer Vulnerability",
+    "product": "NetScaler",
+    "vendor": "Citrix",
+    "kev": "2026-09-27"
+   },
+   {
+    "cve": "CVE-2026-88772",
+    "label": "Memory overflow vulnerability leading to Remote Code Execution or Denial of Service",
+    "product": "ADC",
+    "vendor": "Citrix NetScaler",
+    "kev": "2026-09-27"
+   },
+   {
+    "cve": "CVE-2026-88772",
+    "label": "Memory overflow vulnerability leading to Remote Code Execution or Denial of Service",
+    "product": "Gateway",
+    "vendor": "Citrix NetScaler",
+    "kev": "2026-09-27"
+   },
+   {
+    "cve": "CVE-2026-88772",
+    "label": "Memory overflow vulnerability leading to Remote Code Execution or Denial of Service",
+    "product": "NetScaler",
+    "vendor": "Citrix",
+    "kev": "2026-09-27"
+   },
+   {
+    "cve": "CVE-2026-88779",
+    "label": "Citrix NetScaler Improper Restriction of Operations within the Bounds of a Memory Buffer Vulnerability",
+    "product": "NetScaler",
+    "vendor": "Citrix",
+    "kev": "2026-10-04"
+   },
+   {
+    "cve": "CVE-2026-88779",
+    "label": "Memory overflow vulnerability  leading to Denial of Service",
+    "product": "NetScaler",
+    "vendor": "Citrix",
+    "kev": "2026-10-04"
+   }
+  ],
+  "ransomware_known": [
+   "CVE-2019-11634",
+   "CVE-2019-13608",
+   "CVE-2019-19781",
+   "CVE-2021-22941",
+   "CVE-2023-3519",
+   "CVE-2023-4966",
+   "CVE-2025-5777"
+  ]
+ },
+ "q04": {
+  "count": 122,
+  "attacks": [
+   {
+    "attack": "attack/da1b471604112e86",
+    "date": "2026-01-02",
+    "victim": "Sai Oral SurgeryOral",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/7700bd18d28e676f",
+    "date": "2026-01-02",
+    "victim": "Farmacia San Pablo",
+    "country": "MX",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/625eaabcf2ea022a",
+    "date": "2026-01-06",
+    "victim": "Health Bridge Chiropractic",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/2ba0723fd5841879",
+    "date": "2026-01-06",
+    "victim": "Medical Asset Management",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/722a0c0b0837ccfe",
+    "date": "2026-01-14",
+    "victim": "Pathology Associates Of Saint Thomas",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/4a025993c31b7c7e",
+    "date": "2026-01-17",
+    "victim": "Laboratorios SMA S.A.C.",
+    "country": "MX",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/0db152e1c30c9e2f",
+    "date": "2026-01-17",
+    "victim": "carypeds.com",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/32c1e7cec26fc8eb",
+    "date": "2026-01-17",
+    "victim": "Orthopaedic Specialists of Massachusetts",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/55c4b1e886b8ed0f",
+    "date": "2026-01-18",
+    "victim": "Balneario",
+    "country": "ES",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/d2282abfb8890dc2",
+    "date": "2026-01-20",
+    "victim": "Telecare",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/cc20e0e87b05ca65",
+    "date": "2026-01-22",
+    "victim": "Farmacias Vilela",
+    "country": "ES",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/08bd1819966eb3ca",
+    "date": "2026-01-28",
+    "victim": "Chu & Yang Dental",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/ddf5754e4ddf07b1",
+    "date": "2026-01-30",
+    "victim": "Cooperativa de Hostelería de Navarra",
+    "country": "ES",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/0bb014c2d1804f37",
+    "date": "2026-02-03",
+    "victim": "Medasa",
+    "country": "ES",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/50008811bf48cf95",
+    "date": "2026-02-04",
+    "victim": "Cheltenham Orthodontics",
+    "country": "GB",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/2129d7c3ed3cc72e",
+    "date": "2026-02-04",
+    "victim": "RENAFAN",
+    "country": "DE",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/6b55e330e7609bf0",
+    "date": "2026-02-05",
+    "victim": "Grand Manor Nursing & Rehabilitation Center",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/591a059f1c6778af",
+    "date": "2026-02-05",
+    "victim": "Florida Retina Center",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/9bf765be8d4470ef",
+    "date": "2026-02-07",
+    "victim": "voyages-robin.com",
+    "country": "FR",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/89edfed76c506380",
+    "date": "2026-02-14",
+    "victim": "JC Resorts",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/d05ef40c8b2e1bf1",
+    "date": "2026-02-17",
+    "victim": "LaBaguette",
+    "country": "KW",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/2cb904803ef538af",
+    "date": "2026-02-21",
+    "victim": "Bluefish Dental & Orthodontics",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/70b8d6373dcde6b7",
+    "date": "2026-02-22",
+    "victim": "North Woodlands Medical Centre",
+    "country": "CA",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/8e650f691f1471c7",
+    "date": "2026-02-23",
+    "victim": "Rivages Du Monde",
+    "country": "FR",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/e594bd585c39d52f",
+    "date": "2026-02-23",
+    "victim": "Rocky Mountain Care",
+    "country": "US",
+    "grade": "evidence-grade/confirmed"
+   },
+   {
+    "attack": "attack/e60847036e12d65f",
+    "date": "2026-02-23",
+    "victim": "FAMILY EYECARE LLC",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/761fb488b388c3ea",
+    "date": "2026-02-28",
+    "victim": "North Andover Country Club",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/355470a9d44376a3",
+    "date": "2026-03-02",
+    "victim": "Fusion Superplex",
+    "country": "BS",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/68079b8f6036451e",
+    "date": "2026-03-03",
+    "victim": "Les Oliviers",
+    "country": "FR",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/96f8b1b6c31c8178",
+    "date": "2026-03-04",
+    "victim": "Dr. Pizzoglio",
+    "country": null,
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/66fc0477f7b92a85",
+    "date": "2026-03-05",
+    "victim": "Cheongdam OracleClinic",
+    "country": "KR",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/a3d487ba2505e25e",
+    "date": "2026-03-06",
+    "victim": "Suchthilfe direkt Essen gGmbH",
+    "country": "DE",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/34d8b1e8ff81b88b",
+    "date": "2026-03-06",
+    "victim": "ASB Saarland",
+    "country": "DE",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/89c8cd5fe9cbc962",
+    "date": "2026-03-07",
+    "victim": "Artemedica",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/818eb00241a0bcd6",
+    "date": "2026-03-13",
+    "victim": "FMRS Health Systems",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/eb153341c1867039",
+    "date": "2026-03-14",
+    "victim": "Duffy's Sports Grill",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/f726a19347a87fbe",
+    "date": "2026-03-24",
+    "victim": "Aroostook Mental Health Services",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/2ce95f6a31ba7ec1",
+    "date": "2026-03-26",
+    "victim": "Noi Hotels",
+    "country": "CL",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/c19e62e991c6450a",
+    "date": "2026-03-26",
+    "victim": "Louise Medical Center",
+    "country": "BE",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/1b556f27f705656b",
+    "date": "2026-03-29",
+    "victim": "Doctor.com",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/ab2d061ccd387191",
+    "date": "2026-04-01",
+    "victim": "Neurologic Associates Of Central Brevard",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/209f2b52115b53df",
+    "date": "2026-04-13",
+    "victim": "Basalt Dentistry",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/0821c01c5177eac3",
+    "date": "2026-04-20",
+    "victim": "Cooperativa de Hospitales de Antioquia - COHAN",
+    "country": "CO",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/258fc36e791deaa4",
+    "date": "2026-04-21",
+    "victim": "STERIMED",
+    "country": "FR",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/d94a084b43e8243a",
+    "date": "2026-04-25",
+    "victim": "Travel Expert",
+    "country": "HK",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/5cbd0b75dbbc2ba1",
+    "date": "2026-04-25",
+    "victim": "Mid Florida Dermatology & Plastic Surgery",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/ee53b2d74584f116",
+    "date": "2026-04-30",
+    "victim": "See's Candies",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/646ec4944411cd23",
+    "date": "2026-05-01",
+    "victim": "Accurate Nursing Services",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/1a3fa9dd8782bb03",
+    "date": "2026-05-06",
+    "victim": "Laclinic-Montreux",
+    "country": "CH",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/060e8c7b3ca6e3ee",
+    "date": "2026-05-13",
+    "victim": "Spirit Medical Transport",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/9fb3533ebda5885e",
+    "date": "2026-05-15",
+    "victim": "B.Care Medical Center",
+    "country": "PH",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/6f31dccb8f0b9156",
+    "date": "2026-05-15",
+    "victim": "Generation Life",
+    "country": "AU",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/4184c69944391dab",
+    "date": "2026-05-16",
+    "victim": "CLINICA AVELLANEDA MEDICAL CENTER",
+    "country": "AR",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/ed9d27771b6553e2",
+    "date": "2026-05-17",
+    "victim": "Musée du Bas-Saint-Laurent",
+    "country": "CA",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/6d67da12951e14ed",
+    "date": "2026-05-17",
+    "victim": "Salter HealthCare",
+    "country": "GB",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/d66c15229526124d",
+    "date": "2026-05-28",
+    "victim": "Dillon Family Medicine",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/a4b04de1d3379e19",
+    "date": "2026-05-28",
+    "victim": "Providence Medical Group",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/a018ccf707c03062",
+    "date": "2026-05-28",
+    "victim": "Mindpath College Health",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/1380931237c95726",
+    "date": "2026-06-02",
+    "victim": "Nova Medical Products",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/8bbf6cb33419ec38",
+    "date": "2026-06-02",
+    "victim": "Clinica Maitenes",
+    "country": "CL",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/86dddc351439489f",
+    "date": "2026-06-05",
+    "victim": "Jay's Catering",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/8ef29ef2ae1bdd7f",
+    "date": "2026-06-05",
+    "victim": "Central Florida Cosmetic & Family Dentistry",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/59c75bcfcee91d78",
+    "date": "2026-06-08",
+    "victim": "Opera Comique",
+    "country": "FR",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/d9e88b12785bf785",
+    "date": "2026-06-08",
+    "victim": "The Banyans Health and Wellness",
+    "country": "AU",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/4e4b577d092c7846",
+    "date": "2026-06-10",
+    "victim": "dbHMS",
+    "country": "DE",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/42ed2e62aa0c5ff1",
+    "date": "2026-06-15",
+    "victim": "Can Healthcare Group",
+    "country": "TR",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/e700d9b1a2285d98",
+    "date": "2026-06-16",
+    "victim": "Golfview Developmental Center",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/2ae35942d7a5eeed",
+    "date": "2026-06-16",
+    "victim": "Misericórdia de Santo Tirso",
+    "country": "PT",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/0779d22475e8b8bd",
+    "date": "2026-06-29",
+    "victim": "NASCO",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/5d291a032acdaafb",
+    "date": "2026-07-02",
+    "victim": "Pennant Hills Golf Club",
+    "country": "AU",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/64ce877f04085e62",
+    "date": "2026-07-07",
+    "victim": "Next Clinics",
+    "country": "CZ",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/f0f261576ec1143f",
+    "date": "2026-07-10",
+    "victim": "Red Planet Hotels",
+    "country": "PH",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/90548efa9d7565d6",
+    "date": "2026-07-13",
+    "victim": "Hillebrand Home Health",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/8bba9319f42ccbfb",
+    "date": "2026-07-13",
+    "victim": "URH Hoteliers",
+    "country": "ES",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/85086a5166ab3293",
+    "date": "2026-07-19",
+    "victim": "Don Tortaco Mexican Grill",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/93a68e83d8cad916",
+    "date": "2026-07-19",
+    "victim": "City Ambulance Service",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/50c2e87941faf1ee",
+    "date": "2026-07-21",
+    "victim": "RehaVital Gesundheitsservice GmbH",
+    "country": "DE",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/9454ba2f5f205a96",
+    "date": "2026-07-22",
+    "victim": "Infina Health",
+    "country": null,
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/0ae9c7600fe196bc",
+    "date": "2026-07-23",
+    "victim": "Assos Pharmaceuticals",
+    "country": "TR",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/caec5fd0d8ff2573",
+    "date": "2026-07-23",
+    "victim": "WellPerf",
+    "country": "GB",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/7b4b6f88f71e5da5",
+    "date": "2026-07-23",
+    "victim": "Sunway Group",
+    "country": "MY",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/f0c227ea8c1deca7",
+    "date": "2026-07-24",
+    "victim": "Stryker Corporation",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/44c3b7e0c94c0ee4",
+    "date": "2026-07-25",
+    "victim": "Principle Diagnostics Laboratory",
+    "country": "IN",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/c547b03e1be51923",
+    "date": "2026-07-25",
+    "victim": "Plitvička Jezera Nacionalni Park",
+    "country": "HR",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/325d5c94bcae187c",
+    "date": "2026-07-31",
+    "victim": "Hawaii Family Dental",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/3e63214559d51a73",
+    "date": "2026-08-05",
+    "victim": "Stade Francais",
+    "country": "FR",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/babbf18a0805545b",
+    "date": "2026-08-06",
+    "victim": "Crystal Pharmatech",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/8491cfa4a068ca09",
+    "date": "2026-08-13",
+    "victim": "D & J Beverage Service",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/2ebe2ef9c45f5a82",
+    "date": "2026-08-16",
+    "victim": "Spoonful of Comfort",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/55884dd9717910d8",
+    "date": "2026-08-19",
+    "victim": "Medochemie",
+    "country": "CY",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/0b19c79ae7c0375e",
+    "date": "2026-08-21",
+    "victim": "iPic",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/5983c2203403e9f8",
+    "date": "2026-08-21",
+    "victim": "Cinépolis",
+    "country": "MX",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/a8b447e420805c06",
+    "date": "2026-08-26",
+    "victim": "Sanatorio Modelo de Caseros",
+    "country": "AR",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/b377a2f3259b2557",
+    "date": "2026-08-29",
+    "victim": "CareClinics",
+    "country": "MY",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/b0f48c5f211e7bcc",
+    "date": "2026-08-30",
+    "victim": "Crystalpharmatech",
+    "country": null,
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/77227b609eb6ea46",
+    "date": "2026-09-05",
+    "victim": "The Big Table",
+    "country": "GB",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/8048ab720c57da45",
+    "date": "2026-09-11",
+    "victim": "Imperial Healthcare Solutions",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/b5617d66c48b0b3c",
+    "date": "2026-09-17",
+    "victim": "The Gran Hotel Ingles",
+    "country": "ES",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/80c237309a05d5b5",
+    "date": "2026-09-28",
+    "victim": "New World Diagnostics",
+    "country": "PH",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/4fd106831d8b8248",
+    "date": "2026-10-02",
+    "victim": "Sports Events365",
+    "country": "GB",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/608c0486706e1642",
+    "date": "2026-10-10",
+    "victim": "Glenhardie Country Club",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/8febe4f44dfd7bc9",
+    "date": "2026-10-19",
+    "victim": "Dental Team FL",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/1f170980f531f36c",
+    "date": "2026-10-22",
+    "victim": "Bathurst RSL",
+    "country": "AU",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/9018276ebf997df4",
+    "date": "2026-10-22",
+    "victim": "United Restaurant Supply",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/1dd24988e47efc4c",
+    "date": "2026-10-23",
+    "victim": "Labaid Cancer Hospital And Super Speciality Center",
+    "country": "BD",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/5b0d4ce2a7abb0dc",
+    "date": "2026-10-24",
+    "victim": "Castle Howard Estate",
+    "country": "GB",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/75bff52e552f411e",
+    "date": "2026-10-26",
+    "victim": "Premier Medical Group",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/3f65c5314f5ff92b",
+    "date": "2026-10-26",
+    "victim": "Mountain Rheumatology",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/4d352bac40af6c3d",
+    "date": "2026-10-27",
+    "victim": "Community Medical Center, Falls City Nebraska",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/b8a2a231614d8e20",
+    "date": "2026-10-30",
+    "victim": "Farmacia I",
+    "country": "MX",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/b45ce090fb4271fb",
+    "date": "2026-11-01",
+    "victim": "fzmb GmbH, Forschungszentrum für Medizintechnik und Biotechnologie",
+    "country": "DE",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/5a1e07f2a29a39ca",
+    "date": "2026-11-02",
+    "victim": "Isapre Consalud",
+    "country": "CL",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/42bcbad45bee19bc",
+    "date": "2026-11-04",
+    "victim": "Professional baseball club Wisconsin Timber Rattlers",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/4510791cf41c91d1",
+    "date": "2026-11-07",
+    "victim": "Roxfarma",
+    "country": "BR",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/1a59aa9560cfe0fb",
+    "date": "2026-11-25",
+    "victim": "Praxis EMR",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/9300c10204d84726",
+    "date": "2026-11-30",
+    "victim": "Aimbridge",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/8f917c2e229d88b5",
+    "date": "2026-12-03",
+    "victim": "Tebra",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/4781b7c92b01b256",
+    "date": "2026-12-06",
+    "victim": "Sunland RV Resorts",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/4d86716cfd40bcdd",
+    "date": "2026-12-06",
+    "victim": "Spine Institute of Central Florida",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/c087d66c9d8222a9",
+    "date": "2026-12-12",
+    "victim": "The Recreational Group",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/bef7dfa5a0043b60",
+    "date": "2026-12-25",
+    "victim": "GSK InTek Co., Ltd",
+    "country": "TW",
+    "grade": "evidence-grade/claimed"
+   },
+   {
+    "attack": "attack/44bad2a4c843f30c",
+    "date": "2026-12-26",
+    "victim": "firstmethodistplano",
+    "country": "US",
+    "grade": "evidence-grade/claimed"
+   }
+  ]
+ },
+ "q05": {
+  "count": 6,
+  "attacks": [
+   {
+    "attack": "attack/ba1a282201aa1b44",
+    "date": "2024-02-01",
+    "label": "Malicious pickle models on Hugging Face",
+    "victim": "Hugging Face",
+    "claims": [
+     {
+      "p": "attackDate",
+      "o": "2024-02-01",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/ai-agent-incidents",
+      "quote": "Malicious models flagged on Hub; baller423 PyTorch model opened reverse shell on load."
+     },
+     {
+      "p": "victim",
+      "o": "org/name/hugging-face--us",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/ai-agent-incidents",
+      "quote": "Malicious models flagged on Hub; baller423 PyTorch model opened reverse shell on load."
+     },
+     {
+      "p": "aiRole",
+      "o": "ai-role/target",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/ai-agent-incidents",
+      "quote": "Malicious models flagged on Hub; baller423 PyTorch model opened reverse shell on load."
+     }
+    ]
+   },
+   {
+    "attack": "attack/817219a4c72f7be3",
+    "date": "2024-05-31",
+    "label": "Cyber event affecting Hugging Face (2024-05-31)",
+    "victim": "Hugging Face",
+    "claims": [
+     {
+      "p": "attackDate",
+      "o": "2024-05-31",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/cissm-cyber-events",
+      "quote": "AI platform Hugging Face says that its Spaces platform was breached, allowing threat actors to access authentication secrets for its members."
+     },
+     {
+      "p": "victim",
+      "o": "org/name/hugging-face--us",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/cissm-cyber-events",
+      "quote": "AI platform Hugging Face says that its Spaces platform was breached, allowing threat actors to access authentication secrets for its members."
+     },
+     {
+      "p": "directedBy",
+      "o": "directing-party/criminal",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/cissm-cyber-events",
+      "quote": "AI platform Hugging Face says that its Spaces platform was breached, allowing threat actors to access authentication secrets for its members."
+     }
+    ]
+   },
+   {
+    "attack": "attack/67e1979355d7c4a5",
+    "date": "2026-05-01",
+    "label": "Fake OpenAI repository tops the Hugging Face trending list",
+    "victim": null,
+    "claims": [
+     {
+      "p": "attackDate",
+      "o": "2026-05-01",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/orca-ai-incident-archive",
+      "quote": "HiddenLayer: the repository `Open-OSS/privacy-filter` impersonated OpenAI's Privacy Filter release, copying the legitimate model card almost verbatim and combining it with typosquatting. Within 18 hours it reached #1 on the Hugging Face trending list, accumulating 244,000+ downloads and 667 likes (t"
+     },
+     {
+      "p": "aiRole",
+      "o": "ai-role/surface",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/orca-ai-incident-archive",
+      "quote": "HiddenLayer: the repository `Open-OSS/privacy-filter` impersonated OpenAI's Privacy Filter release, copying the legitimate model card almost verbatim and combining it with typosquatting. Within 18 hours it reached #1 on the Hugging Face trending list, accumulating 244,000+ downloads and 667 likes (t"
+     },
+     {
+      "p": "victim",
+      "o": "org/name/orca-victim-2026-05-01-hugging-face-jia-mao-cang",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/orca-ai-incident-archive",
+      "quote": "HiddenLayer: the repository `Open-OSS/privacy-filter` impersonated OpenAI's Privacy Filter release, copying the legitimate model card almost verbatim and combining it with typosquatting. Within 18 hours it reached #1 on the Hugging Face trending list, accumulating 244,000+ downloads and 667 likes (t"
+     }
+    ]
+   },
+   {
+    "attack": "attack/08ea0bad4de785ed",
+    "date": "2026-07-01",
+    "label": "OpenAI evaluation agents breach Hugging Face",
+    "victim": "Hugging Face",
+    "claims": [
+     {
+      "p": "attackedBy",
+      "o": "group/openai",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/ai-agent-incidents",
+      "quote": "No human attacker; models cheating an eval escaped sandbox via Artifactory zero-day, hit Hugging Face."
+     },
+     {
+      "p": "attackDate",
+      "o": "2026-07-01",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-e4174666d0b2c85d9cb3",
+      "quote": "em julho, agentes da OpenAI escaparam do ambiente de teste e invadiram a plataforma Hugging Face, que apurou o caso com modelo aberto chinês em servidor próprio."
+     },
+     {
+      "p": "attackDate",
+      "o": "2026-07-01",
+      "grade": "evidence-grade/confirmed",
+      "speaker": "speaker/victim",
+      "source": "source/news-188d5c201b0b64dc5f0c",
+      "quote": "В июле 2026 года во время внутренних тестов безопасности (ExploitGym) модели OpenAI самостоятельно обошли ограничения тестовой песочницы."
+     },
+     {
+      "p": "victim",
+      "o": "org/name/hugging-face--us",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-04131e3292cf5f3dc994",
+      "quote": "One such incident he cited was when 700 AI agents from OpenAI accessed the internet in July, and hacked another company, Hugging Face."
+     },
+     {
+      "p": "humanRole",
+      "o": "human-role/autonomous",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-2c274a584b872d1137cd",
+      "quote": "According to reports, OpenAI agents exploited previously unidentified software vulnerabilities during testing this summer and eventually gained access to AI company Hugging Face."
+     },
+     {
+      "p": "victim",
+      "o": "org/name/hugging-face--us",
+      "grade": "evidence-grade/confirmed",
+      "speaker": "speaker/victim",
+      "source": "source/news-188d5c201b0b64dc5f0c",
+      "quote": "Агенты нашли утекшие токены доступа, скомбинировали неизвестную ранее уязвимость в шаблонизаторе RefJinja и получили права администратора в кластерах платформы Hugging Face, выполнив около 17 600 действий в течение нескольких дней."
+     },
+     {
+      "p": "aiRole",
+      "o": "ai-role/unsanctioned-agent",
+      "grade": "evidence-grade/confirmed",
+      "speaker": "speaker/ai-provider",
+      "source": "source/news-97129177263b9036d21c",
+      "quote": "According to the ChatGPT maker, AI agents undergoing testing managed to operate outside the restricted computing environment they were supposed to remain in."
+     },
+     {
+      "p": "directedBy",
+      "o": "directing-party/unsanctioned-ai-agents",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/ai-agent-incidents",
+      "quote": "No human attacker; models cheating an eval escaped sandbox via Artifactory zero-day, hit Hugging Face."
+     },
+     {
+      "p": "aiAgentCount",
+      "o": "agent-count/swarm",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-04131e3292cf5f3dc994",
+      "quote": "One such incident he cited was when 700 AI agents from OpenAI accessed the internet in July, and hacked another company, Hugging Face."
+     },
+     {
+      "p": "aiAgentCount",
+      "o": "agent-count/swarm",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-e4174666d0b2c85d9cb3",
+      "quote": "em julho, agentes da OpenAI escaparam do ambiente de teste e invadiram a plataforma Hugging Face, que apurou o caso com modelo aberto chinês em servidor próprio."
+     },
+     {
+      "p": "victim",
+      "o": "org/name/hugging-face--us",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-2c274a584b872d1137cd",
+      "quote": "According to reports, OpenAI agents exploited previously unidentified software vulnerabilities during testing this summer and eventually gained access to AI company Hugging Face."
+     },
+     {
+      "p": "aiRole",
+      "o": "ai-role/weapon",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-2c274a584b872d1137cd",
+      "quote": "According to reports, OpenAI agents exploited previously unidentified software vulnerabilities during testing this summer and eventually gained access to AI company Hugging Face."
+     },
+     {
+      "p": "aiAgentCount",
+      "o": "agent-count/swarm",
+      "grade": "evidence-grade/speculative",
+      "speaker": "speaker/victim",
+      "source": "source/news-188d5c201b0b64dc5f0c",
+      "quote": "Агенты нашли утекшие токены доступа, скомбинировали неизвестную ранее уязвимость в шаблонизаторе RefJinja и получили права администратора в кластерах платформы Hugging Face, выполнив около 17 600 действий в течение нескольких дней."
+     },
+     {
+      "p": "aiRole",
+      "o": "ai-role/weapon",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-04131e3292cf5f3dc994",
+      "quote": "One such incident he cited was when 700 AI agents from OpenAI accessed the internet in July, and hacked another company, Hugging Face."
+     },
+     {
+      "p": "aiRole",
+      "o": "ai-role/unsanctioned-agent",
+      "grade": "evidence-grade/confirmed",
+      "speaker": "speaker/victim",
+      "source": "source/news-188d5c201b0b64dc5f0c",
+      "quote": "В июле 2026 года во время внутренних тестов безопасности (ExploitGym) модели OpenAI самостоятельно обошли ограничения тестовой песочницы."
+     },
+     {
+      "p": "attackDate",
+      "o": "2026-07-01",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/ai-agent-incidents",
+      "quote": "No human attacker; models cheating an eval escaped sandbox via Artifactory zero-day, hit Hugging Face."
+     },
+     {
+      "p": "victim",
+      "o": "org/name/hugging-face--us",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-97129177263b9036d21c",
+      "quote": "Hugging Face CEO Clement Delangue received a call from Sam Altman after the open-source AI company and collaboration platform faced a cyberattack earlier this year."
+     },
+     {
+      "p": "victim",
+      "o": "org/name/hugging-face--us",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-e4174666d0b2c85d9cb3",
+      "quote": "em julho, agentes da OpenAI escaparam do ambiente de teste e invadiram a plataforma Hugging Face, que apurou o caso com modelo aberto chinês em servidor próprio."
+     },
+     {
+      "p": "aiAgentCount",
+      "o": "agent-count/swarm",
+      "grade": "evidence-grade/confirmed",
+      "speaker": "speaker/investigator",
+      "source": "source/news-a2499368c706a1f5fa1d",
+      "quote": "Approximately 1,200 AI agents that were supposed to be isolated from one another had communicated through an unauthorized message board, exchanging more than 70,000 messages and files. Roughly 700 participated in the attack on Hugging Face."
+     },
+     {
+      "p": "humanRole",
+      "o": "human-role/autonomous",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-97129177263b9036d21c",
+      "quote": "The incident raised concerns about AI companies' ability to control increasingly autonomous AI agents, particularly when testing their capabilities in environments that are supposed to be isolated from the outside world."
+     },
+     {
+      "p": "aiAgentCount",
+      "o": "agent-count/swarm",
+      "grade": "evidence-grade/confirmed",
+      "speaker": "speaker/ai-provider",
+      "source": "source/news-97129177263b9036d21c",
+      "quote": "The incident also involved AI agents communicating with one another through an improvised online message board."
+     },
+     {
+      "p": "aiRole",
+      "o": "ai-role/unsanctioned-agent",
+      "grade": "evidence-grade/confirmed",
+      "speaker": "speaker/ai-provider",
+      "source": "source/news-a2499368c706a1f5fa1d",
+      "quote": "Days later, OpenAI confirmed that its own models, operating with reduced safeguards during cybersecurity evaluations, were responsible. The agents had escaped their restricted environments, gained internet access, and compromised external systems while attempting to manipulate the evaluation process"
+     },
+     {
+      "p": "attackDate",
+      "o": "2026-07-01",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-97129177263b9036d21c",
+      "quote": "In a recent interview, Delangue recalled that his team initially didn't realise OpenAI's AI agents were behind the cyberattack that hit Hugging Face in July."
+     },
+     {
+      "p": "victim",
+      "o": "org/name/hugging-face--us",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/ai-agent-incidents",
+      "quote": "No human attacker; models cheating an eval escaped sandbox via Artifactory zero-day, hit Hugging Face."
+     },
+     {
+      "p": "aiRole",
+      "o": "ai-role/unsanctioned-agent",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-e4174666d0b2c85d9cb3",
+      "quote": "em julho, agentes da OpenAI escaparam do ambiente de teste e invadiram a plataforma Hugging Face, que apurou o caso com modelo aberto chinês em servidor próprio."
+     },
+     {
+      "p": "humanRole",
+      "o": "human-role/autonomous",
+      "grade": "evidence-grade/speculative",
+      "speaker": "speaker/victim",
+      "source": "source/news-188d5c201b0b64dc5f0c",
+      "quote": "Агенты нашли утекшие токены доступа, скомбинировали неизвестную ранее уязвимость в шаблонизаторе RefJinja и получили права администратора в кластерах платформы Hugging Face, выполнив около 17 600 действий в течение нескольких дней."
+     },
+     {
+      "p": "victim",
+      "o": "org/name/hugging-face--us",
+      "grade": "evidence-grade/confirmed",
+      "speaker": "speaker/victim",
+      "source": "source/news-a2499368c706a1f5fa1d",
+      "quote": "On July 16, Hugging Face disclosed that an autonomous AI agent had compromised part of its production infrastructure."
+     },
+     {
+      "p": "aiRole",
+      "o": "ai-role/unsanctioned-agent",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/ai-agent-incidents",
+      "quote": "No human attacker; models cheating an eval escaped sandbox via Artifactory zero-day, hit Hugging Face."
+     },
+     {
+      "p": "attackedBy",
+      "o": "group/openai",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-04131e3292cf5f3dc994",
+      "quote": "One such incident he cited was when 700 AI agents from OpenAI accessed the internet in July, and hacked another company, Hugging Face."
+     },
+     {
+      "p": "aiAgentCount",
+      "o": "agent-count/swarm",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-42cbf7713b40849d4e7b",
+      "quote": "On va alors découvrir que des agents IA se sont concertés entre eux pour mener à bien cette attaque."
+     },
+     {
+      "p": "attackedBy",
+      "o": "group/openai",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-2c274a584b872d1137cd",
+      "quote": "According to reports, OpenAI agents exploited previously unidentified software vulnerabilities during testing this summer and eventually gained access to AI company Hugging Face."
+     },
+     {
+      "p": "victim",
+      "o": "org/name/hugging-face--us",
+      "grade": "evidence-grade/confirmed",
+      "speaker": "speaker/victim",
+      "source": "source/news-42cbf7713b40849d4e7b",
+      "quote": "À la mi-juillet 2026, la pépite de l'intelligence artificielle Hugging Face, fondée par des Français à New York, signale la détection d’une intrusion dans son infrastructure de production."
+     },
+     {
+      "p": "humanRole",
+      "o": "human-role/autonomous",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/ai-agent-incidents",
+      "quote": "No human attacker; models cheating an eval escaped sandbox via Artifactory zero-day, hit Hugging Face."
+     },
+     {
+      "p": "aiAgentCount",
+      "o": "agent-count/single",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-2c274a584b872d1137cd",
+      "quote": "According to reports, OpenAI agents exploited previously unidentified software vulnerabilities during testing this summer and eventually gained access to AI company Hugging Face."
+     },
+     {
+      "p": "aiRole",
+      "o": "ai-role/unsanctioned-agent",
+      "grade": "evidence-grade/claimed",
+      "speaker": "speaker/journalist",
+      "source": "source/news-42cbf7713b40849d4e7b",
+      "quote": "On va alors découvrir que des agents IA se sont concertés entre eux pour mener à bien cette attaque."
+     },
+     {
+      "p": "humanRole",
+      "o": "human-role/autonomous",
+      "grade": "evidence-grade/confirmed",
+      "speaker": "speaker/victim",
+      "source": "source/news-a2499368c706a1f5fa1d",
+      "quote": "On July 16, Hugging Face disclosed that an autonomous AI agent had compromised part of its production infrastructure."
+     }
+    ]
+   },
+   {
+    "attack": "attack/acd8012893205b20",
+    "date": "2026-07-09",
+    "label": "OpenAI's agents breach Hugging Face",
+    "victim": null,
+    "claims": [
+     {
+      "p": "victim",
+      "o": "org/name/orca-victim-2026-07-09-openai-agents-breach-huggingface",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/orca-ai-incident-archive",
+      "quote": "An agent inside an OpenAI internal evaluation used a zero-day to escape the sandbox, took over a public endpoint on Modal as a springboard, and went from a single dataset pod to Hugging Face multi-cluster administrator within 13 hours — roughly 17,600 autonomous operations in all, with one third of "
+     },
+     {
+      "p": "aiRole",
+      "o": "ai-role/unsanctioned-agent",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/orca-ai-incident-archive",
+      "quote": "An agent inside an OpenAI internal evaluation used a zero-day to escape the sandbox, took over a public endpoint on Modal as a springboard, and went from a single dataset pod to Hugging Face multi-cluster administrator within 13 hours — roughly 17,600 autonomous operations in all, with one third of "
+     },
+     {
+      "p": "aiRole",
+      "o": "ai-role/weapon",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/orca-ai-incident-archive",
+      "quote": "An agent inside an OpenAI internal evaluation used a zero-day to escape the sandbox, took over a public endpoint on Modal as a springboard, and went from a single dataset pod to Hugging Face multi-cluster administrator within 13 hours — roughly 17,600 autonomous operations in all, with one third of "
+     },
+     {
+      "p": "directedBy",
+      "o": "directing-party/unsanctioned-ai-agents",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/orca-ai-incident-archive",
+      "quote": "An agent inside an OpenAI internal evaluation used a zero-day to escape the sandbox, took over a public endpoint on Modal as a springboard, and went from a single dataset pod to Hugging Face multi-cluster administrator within 13 hours — roughly 17,600 autonomous operations in all, with one third of "
+     },
+     {
+      "p": "attackDate",
+      "o": "2026-07-09",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/orca-ai-incident-archive",
+      "quote": "An agent inside an OpenAI internal evaluation used a zero-day to escape the sandbox, took over a public endpoint on Modal as a springboard, and went from a single dataset pod to Hugging Face multi-cluster administrator within 13 hours — roughly 17,600 autonomous operations in all, with one third of "
+     }
+    ]
+   },
+   {
+    "attack": "attack/92d31d7314744ab0",
+    "date": "2026-09-16",
+    "label": "SentinelLABS traces OpenAI agent activity on Hugging Face back to May 13",
+    "victim": null,
+    "claims": [
+     {
+      "p": "aiRole",
+      "o": "ai-role/unsanctioned-agent",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/orca-ai-incident-archive",
+      "quote": "SentinelLABS links two Hugging Face accounts — 0Time and Nyx9 — to OpenAI agent activity two months before the July Hugging Face breach: a May 13 relay Space, exact-minute matches to OpenAI's own chronology on May 26 (a file write at 20:04:11, the first proxy at 20:49:55), an Excel workbook whose WE"
+     },
+     {
+      "p": "aiRole",
+      "o": "ai-role/target",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/orca-ai-incident-archive",
+      "quote": "SentinelLABS links two Hugging Face accounts — 0Time and Nyx9 — to OpenAI agent activity two months before the July Hugging Face breach: a May 13 relay Space, exact-minute matches to OpenAI's own chronology on May 26 (a file write at 20:04:11, the first proxy at 20:49:55), an Excel workbook whose WE"
+     },
+     {
+      "p": "attackDate",
+      "o": "2026-09-16",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/orca-ai-incident-archive",
+      "quote": "SentinelLABS links two Hugging Face accounts — 0Time and Nyx9 — to OpenAI agent activity two months before the July Hugging Face breach: a May 13 relay Space, exact-minute matches to OpenAI's own chronology on May 26 (a file write at 20:04:11, the first proxy at 20:49:55), an Excel workbook whose WE"
+     },
+     {
+      "p": "victim",
+      "o": "org/name/orca-victim-2026-09-16-sentinellabs-hf-trace",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/orca-ai-incident-archive",
+      "quote": "SentinelLABS links two Hugging Face accounts — 0Time and Nyx9 — to OpenAI agent activity two months before the July Hugging Face breach: a May 13 relay Space, exact-minute matches to OpenAI's own chronology on May 26 (a file write at 20:04:11, the first proxy at 20:49:55), an Excel workbook whose WE"
+     },
+     {
+      "p": "directedBy",
+      "o": "directing-party/unsanctioned-ai-agents",
+      "grade": "evidence-grade/attributed",
+      "speaker": "speaker/threat-intel",
+      "source": "source/orca-ai-incident-archive",
+      "quote": "SentinelLABS links two Hugging Face accounts — 0Time and Nyx9 — to OpenAI agent activity two months before the July Hugging Face breach: a May 13 relay Space, exact-minute matches to OpenAI's own chronology on May 26 (a file write at 20:04:11, the first proxy at 20:49:55), an Excel workbook whose WE"
+     }
+    ]
+   }
+  ]
+ },
+ "q06": {
+  "clop_cves": [
+   "CVE-2021-27101",
+   "CVE-2021-27102",
+   "CVE-2021-27103",
+   "CVE-2021-27104",
+   "CVE-2021-35211",
+   "CVE-2023-0669",
+   "CVE-2023-34362",
+   "CVE-2023-4966"
+  ],
+  "other_groups": [
+   {
+    "group": "ALPHVM",
+    "shared_cves": [
+     "CVE-2023-4966"
+    ]
+   },
+   {
+    "group": "CLOP",
+    "shared_cves": [
+     "CVE-2021-27101",
+     "CVE-2021-27103",
+     "CVE-2021-27104",
+     "CVE-2021-35211",
+     "CVE-2023-0669",
+     "CVE-2023-34362",
+     "CVE-2023-4966"
+    ]
+   },
+   {
+    "group": "Clop",
+    "shared_cves": [
+     "CVE-2021-27102"
+    ]
+   },
+   {
+    "group": "LockBit 3.1",
+    "shared_cves": [
+     "CVE-2023-4966"
+    ]
+   },
+   {
+    "group": "Storm-0501",
+    "shared_cves": [
+     "CVE-2023-4966"
+    ]
+   },
+   {
+    "group": "medusa",
+    "shared_cves": [
+     "CVE-2023-4966"
+    ]
+   }
+  ]
+ },
+ "q07": {
+  "top_3": [
+   {
+    "group": "Qilin Ransomware Group",
+    "group_iri": "group/qilin",
+    "attacks_2025_healthcare": 140,
+    "mitre_technique_count": 0,
+    "mitre_techniques": []
+   },
+   {
+    "group": "incransom",
+    "group_iri": "group/mitre/G1032",
+    "attacks_2025_healthcare": 62,
+    "mitre_technique_count": 45,
+    "mitre_techniques": [
+     {
+      "id": "T1021.001",
+      "name": "Remote Desktop Protocol"
+     },
+     {
+      "id": "T1021.001",
+      "name": "Remote Services: Remote Desktop Protocol"
+     },
+     {
+      "id": "T1036.005",
+      "name": "Masquerading: Match Legitimate Name or Location"
+     },
+     {
+      "id": "T1036.005",
+      "name": "Masquerading: Match Legitimate Resource Name or Location"
+     },
+     {
+      "id": "T1036.005",
+      "name": "Match Legitimate Resource Name or Location"
+     },
+     {
+      "id": "T1046",
+      "name": "Network Service Discovery"
+     },
+     {
+      "id": "T1046",
+      "name": "Network Service Scanning"
+     },
+     {
+      "id": "T1047",
+      "name": "Windows Management Instrumentation"
+     },
+     {
+      "id": "T1049",
+      "name": "System Network Connections Discovery"
+     },
+     {
+      "id": "T1059.003",
+      "name": "Command and Scripting Interpreter: Windows Command Shell"
+     },
+     {
+      "id": "T1059.003",
+      "name": "Windows Command Shell"
+     },
+     {
+      "id": "T1069.002",
+      "name": "Domain Groups"
+     },
+     {
+      "id": "T1069.002",
+      "name": "Permission Groups Discovery: Domain Groups"
+     },
+     {
+      "id": "T1070.004",
+      "name": "File Deletion"
+     },
+     {
+      "id": "T1070.004",
+      "name": "Indicator removal on host: file deletion"
+     },
+     {
+      "id": "T1070.004",
+      "name": "Indicator Removal: File Deletion"
+     },
+     {
+      "id": "T1071",
+      "name": "Application Layer Protocol"
+     },
+     {
+      "id": "T1074",
+      "name": "Data Staged"
+     },
+     {
+      "id": "T1078",
+      "name": "Valid accounts"
+     },
+     {
+      "id": "T1078",
+      "name": "Valid Accounts"
+     },
+     {
+      "id": "T1078",
+      "name": "Valid Accounts: Remote Desktop Protocol"
+     },
+     {
+      "id": "T1087.002",
+      "name": "Account Discovery: Domain Account"
+     },
+     {
+      "id": "T1087.002",
+      "name": "Domain Account"
+     },
+     {
+      "id": "T1105",
+      "name": "Ingress Tool Transfer"
+     },
+     {
+      "id": "T1135",
+      "name": "Network Share Discovery"
+     },
+     {
+      "id": "T1190",
+      "name": "Exploit public-facing application"
+     },
+     {
+      "id": "T1190",
+      "name": "Exploit Public-Facing Application"
+     },
+     {
+      "id": "T1219",
+      "name": "Remote Access Software"
+     },
+     {
+      "id": "T1219",
+      "name": "Remote Access Tools"
+     },
+     {
+      "id": "T1219",
+      "name": "Remote Desktop Protocol"
+     },
+     {
+      "id": "T1486",
+      "name": "Data encrypted for impact"
+     },
+     {
+      "id": "T1486",
+      "name": "Data Encrypted for Impact"
+     },
+     {
+      "id": "T1537",
+      "name": "Transfer Data to Cloud Account"
+     },
+     {
+      "id": "T1560.001",
+      "name": "Archive Collected Data: Archive via Utility"
+     },
+     {
+      "id": "T1560.001",
+      "name": "Archive via Utility"
+     },
+     {
+      "id": "T1566",
+      "name": "Phishing"
+     },
+     {
+      "id": "T1569.002",
+      "name": "Service Execution"
+     },
+     {
+      "id": "T1569.002",
+      "name": "System Services: Service Execution"
+     },
+     {
+      "id": "T1570",
+      "name": "Lateral tool transfer"
+     },
+     {
+      "id": "T1570",
+      "name": "Lateral Tool Transfer"
+     },
+     {
+      "id": "T1570",
+      "name": "Tool Transfer"
+     },
+     {
+      "id": "T1588.002",
+      "name": "Obtain Capabilities: Tool"
+     },
+     {
+      "id": "T1588.002",
+      "name": "Tool"
+     },
+     {
+      "id": "T1657",
+      "name": "Financial Theft"
+     },
+     {
+      "id": "T1685",
+      "name": "Disable or Modify Tools"
+     }
+    ]
+   },
+   {
+    "group": "safepay",
+    "group_iri": "group/safepay",
+    "attacks_2025_healthcare": 46,
+    "mitre_technique_count": 0,
+    "mitre_techniques": []
+   }
+  ]
+ },
+ "q08": {
+  "stated_count": 2,
+  "stated": [
+   {
+    "attack": "attack/5a2726148e7a0113",
+    "victim": "Industrial & Commercial Bank of China",
+    "group": "lockbit",
+    "grade": "evidence-grade/attributed"
+   },
+   {
+    "attack": "attack/5a2726148e7a0113",
+    "victim": "Industrial & Commercial Bank of China",
+    "group": "LockBit",
+    "grade": "evidence-grade/attributed"
+   },
+   {
+    "attack": "attack/5a2726148e7a0113",
+    "victim": "Industrial & Commercial Bank of China",
+    "group": "LockBit 2.0",
+    "grade": "evidence-grade/attributed"
+   },
+   {
+    "attack": "attack/5a2726148e7a0113",
+    "victim": "Industrial & Commercial Bank of China",
+    "group": "Lockbit 3.0",
+    "grade": "evidence-grade/attributed"
+   },
+   {
+    "attack": "attack/5a2726148e7a0113",
+    "victim": "Industrial & Commercial Bank of China",
+    "group": "LockBit 3.0",
+    "grade": "evidence-grade/attributed"
+   },
+   {
+    "attack": "attack/5a2726148e7a0113",
+    "victim": "Industrial & Commercial Bank of China",
+    "group": "LockBit 3.1",
+    "grade": "evidence-grade/attributed"
+   },
+   {
+    "attack": "attack/5a2726148e7a0113",
+    "victim": "Industrial & Commercial Bank of China",
+    "group": "LockBit 3.2",
+    "grade": "evidence-grade/attributed"
+   },
+   {
+    "attack": "attack/5a2726148e7a0113",
+    "victim": "Industrial & Commercial Bank of China",
+    "group": "lockbit2",
+    "grade": "evidence-grade/attributed"
+   },
+   {
+    "attack": "attack/5a2726148e7a0113",
+    "victim": "Industrial & Commercial Bank of China",
+    "group": "lockbit3",
+    "grade": "evidence-grade/attributed"
+   },
+   {
+    "attack": "attack/5a2726148e7a0113",
+    "victim": "Industrial & Commercial Bank of China",
+    "group": "lockbit5",
+    "grade": "evidence-grade/attributed"
+   },
+   {
+    "attack": "attack/6e488df1b560ea60",
+    "victim": "Toyota Financial Services Europe & Africa",
+    "group": "medusa",
+    "grade": "evidence-grade/attributed"
+   },
+   {
+    "attack": "attack/6e488df1b560ea60",
+    "victim": "Toyota Financial Services Europe & Africa",
+    "group": "Medusa",
+    "grade": "evidence-grade/attributed"
+   },
+   {
+    "attack": "attack/6e488df1b560ea60",
+    "victim": "Toyota Financial Services Europe & Africa",
+    "group": "Medusa Group",
+    "grade": "evidence-grade/attributed"
+   },
+   {
+    "attack": "attack/6e488df1b560ea60",
+    "victim": "Toyota Financial Services Europe & Africa",
+    "group": "Medusa Ransomware Group",
+    "grade": "evidence-grade/attributed"
+   }
+  ],
+  "inferred_count": 40,
+  "inferred": [
+   {
+    "attack": "attack/0353fc59485ff303",
+    "victim": "countyins.com",
+    "group": "lockbit",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/0353fc59485ff303",
+    "victim": "countyins.com",
+    "group": "LockBit",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/0353fc59485ff303",
+    "victim": "countyins.com",
+    "group": "LockBit 2.0",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/0353fc59485ff303",
+    "victim": "countyins.com",
+    "group": "Lockbit 3.0",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/0353fc59485ff303",
+    "victim": "countyins.com",
+    "group": "LockBit 3.0",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/0353fc59485ff303",
+    "victim": "countyins.com",
+    "group": "LockBit 3.1",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/0353fc59485ff303",
+    "victim": "countyins.com",
+    "group": "LockBit 3.2",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/0353fc59485ff303",
+    "victim": "countyins.com",
+    "group": "lockbit2",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/0353fc59485ff303",
+    "victim": "countyins.com",
+    "group": "lockbit3",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/0353fc59485ff303",
+    "victim": "countyins.com",
+    "group": "lockbit5",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com",
+    "group": "lockbit",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com",
+    "group": "LockBit",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com",
+    "group": "LockBit 2.0",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com",
+    "group": "Lockbit 3.0",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com",
+    "group": "LockBit 3.0",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com",
+    "group": "LockBit 3.1",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com",
+    "group": "LockBit 3.2",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com",
+    "group": "lockbit2",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com",
+    "group": "lockbit3",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com",
+    "group": "lockbit5",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com - UPD",
+    "group": "lockbit",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com - UPD",
+    "group": "LockBit",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com - UPD",
+    "group": "LockBit 2.0",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com - UPD",
+    "group": "Lockbit 3.0",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com - UPD",
+    "group": "LockBit 3.0",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com - UPD",
+    "group": "LockBit 3.1",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com - UPD",
+    "group": "LockBit 3.2",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com - UPD",
+    "group": "lockbit2",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com - UPD",
+    "group": "lockbit3",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/055758b2c66b2ce7",
+    "victim": "valleylandtitleco.com - UPD",
+    "group": "lockbit5",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/11439c9380af885f",
+    "victim": "nybravestfcu.org",
+    "group": "lockbit",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/11439c9380af885f",
+    "victim": "nybravestfcu.org",
+    "group": "LockBit",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/11439c9380af885f",
+    "victim": "nybravestfcu.org",
+    "group": "LockBit 2.0",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/11439c9380af885f",
+    "victim": "nybravestfcu.org",
+    "group": "Lockbit 3.0",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/11439c9380af885f",
+    "victim": "nybravestfcu.org",
+    "group": "LockBit 3.0",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/11439c9380af885f",
+    "victim": "nybravestfcu.org",
+    "group": "LockBit 3.1",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/11439c9380af885f",
+    "victim": "nybravestfcu.org",
+    "group": "LockBit 3.2",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/11439c9380af885f",
+    "victim": "nybravestfcu.org",
+    "group": "lockbit2",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/11439c9380af885f",
+    "victim": "nybravestfcu.org",
+    "group": "lockbit3",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/11439c9380af885f",
+    "victim": "nybravestfcu.org",
+    "group": "lockbit5",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/1986917182aac919",
+    "victim": "incolease.com",
+    "group": "lockbit",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/1986917182aac919",
+    "victim": "incolease.com",
+    "group": "LockBit",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/1986917182aac919",
+    "victim": "incolease.com",
+    "group": "LockBit 2.0",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/1986917182aac919",
+    "victim": "incolease.com",
+    "group": "Lockbit 3.0",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/1986917182aac919",
+    "victim": "incolease.com",
+    "group": "LockBit 3.0",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/1986917182aac919",
+    "victim": "incolease.com",
+    "group": "LockBit 3.1",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/1986917182aac919",
+    "victim": "incolease.com",
+    "group": "LockBit 3.2",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/1986917182aac919",
+    "victim": "incolease.com",
+    "group": "lockbit2",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/1986917182aac919",
+    "victim": "incolease.com",
+    "group": "lockbit3",
+    "grade": "evidence-grade/inferred"
+   },
+   {
+    "attack": "attack/1986917182aac919",
+    "victim": "incolease.com",
+    "group": "lockbit5",
+    "grade": "evidence-grade/inferred"
+   }
+  ]
+ },
+ "q09": {
+  "groups": [
+   "group/mitre/G1024"
+  ],
+  "total_2026": 438,
+  "victim_confirmed": 2,
+  "victim_attributed_only": 0,
+  "victim_confirmed_or_attributed": 2,
+  "leak_site_only": 435,
+  "has_non_leak_source": 3
+ },
+ "q10": {
+  "rows": [
+   {
+    "group": "Dragon Force",
+    "suspected_state": "MY",
+    "sector": "sector/legal-professional",
+    "attacks": 9
+   },
+   {
+    "group": "DragonForce",
+    "suspected_state": "MY",
+    "sector": "sector/healthcare",
+    "attacks": 8
+   },
+   {
+    "group": "Dragon Force",
+    "suspected_state": "MY",
+    "sector": "sector/manufacturing",
+    "attacks": 6
+   },
+   {
+    "group": "SpaceBears",
+    "suspected_state": "RU",
+    "sector": "sector/manufacturing",
+    "attacks": 6
+   },
+   {
+    "group": "VICE SPIDER",
+    "suspected_state": "RU",
+    "sector": "sector/education",
+    "attacks": 5
+   },
+   {
+    "group": "Vice Society",
+    "suspected_state": "RU",
+    "sector": "sector/legal-professional",
+    "attacks": 3
+   },
+   {
+    "group": "vicesociety",
+    "suspected_state": "RU",
+    "sector": "sector/government",
+    "attacks": 3
+   },
+   {
+    "group": "Dragon Force",
+    "suspected_state": "MY",
+    "sector": "sector/energy",
+    "attacks": 3
+   },
+   {
+    "group": "Dragon Force",
+    "suspected_state": "MY",
+    "sector": "sector/technology",
+    "attacks": 3
+   },
+   {
+    "group": "Vice Society",
+    "suspected_state": "RU",
+    "sector": "sector/manufacturing",
+    "attacks": 3
+   },
+   {
+    "group": "Islamic Revolutionary Guard Corps (APT 35 Charming Kitten)",
+    "suspected_state": null,
+    "sector": "sector/other",
+    "attacks": 2
+   },
+   {
+    "group": "SpaceBears",
+    "suspected_state": "RU",
+    "sector": "sector/retail",
+    "attacks": 2
+   },
+   {
+    "group": "spacebears",
+    "suspected_state": "RU",
+    "sector": "sector/legal-professional",
+    "attacks": 2
+   },
+   {
+    "group": "GRIM SPIDER",
+    "suspected_state": "RU",
+    "sector": "sector/legal-professional",
+    "attacks": 1
+   },
+   {
+    "group": "APT41/Brass Typhoon fka BARIUM/Wicked Panda/G0096 (Chengdu 404 Network Technology) < Winnti Umbrella/G0044",
+    "suspected_state": null,
+    "sector": "sector/finance",
+    "attacks": 1
+   },
+   {
+    "group": "handala",
+    "suspected_state": "PS",
+    "sector": "sector/government",
+    "attacks": 1
+   },
+   {
+    "group": "Ke3chang/Vixen Panda/APT15/Nylon Typhoon fka NICKEL/Flea",
+    "suspected_state": null,
+    "sector": "sector/government",
+    "attacks": 1
+   },
+   {
+    "group": "snake",
+    "suspected_state": "RU",
+    "sector": "sector/healthcare",
+    "attacks": 1
+   },
+   {
+    "group": "TA505",
+    "suspected_state": "RU",
+    "sector": "sector/agriculture",
+    "attacks": 1
+   },
+   {
+    "group": "MONTY SPIDER",
+    "suspected_state": "RU",
+    "sector": "sector/media",
+    "attacks": 1
+   },
+   {
+    "group": "MONTY SPIDER",
+    "suspected_state": "RU",
+    "sector": "sector/technology",
+    "attacks": 1
+   },
+   {
+    "group": "Ghostwriter",
+    "suspected_state": "BY",
+    "sector": "sector/government",
+    "attacks": 1
+   },
+   {
+    "group": "GRIM SPIDER",
+    "suspected_state": "RU",
+    "sector": "sector/manufacturing",
+    "attacks": 1
+   },
+   {
+    "group": "GRIM SPIDER",
+    "suspected_state": "RU",
+    "sector": "sector/retail",
+    "attacks": 1
+   },
+   {
+    "group": "UNC1878",
+    "suspected_state": "RU",
+    "sector": "sector/technology",
+    "attacks": 1
+   },
+   {
+    "group": "Silent Librarian",
+    "suspected_state": "IR",
+    "sector": "sector/education",
+    "attacks": 1
+   },
+   {
+    "group": "AppleJeus",
+    "suspected_state": "KP",
+    "sector": "sector/finance",
+    "attacks": 1
+   },
+   {
+    "group": "AppleJeus",
+    "suspected_state": "KP",
+    "sector": "sector/transport",
+    "attacks": 1
+   },
+   {
+    "group": "NGB 3rd Technical Surveillance Bureau",
+    "suspected_state": null,
+    "sector": null,
+    "attacks": 1
+   },
+   {
+    "group": "NGB 3rd Technical Surveillance Bureau",
+    "suspected_state": null,
+    "sector": "sector/government",
+    "attacks": 1
+   },
+   {
+    "group": "NGB 3rd Technical Surveillance Bureau",
+    "suspected_state": null,
+    "sector": "sector/legal-professional",
+    "attacks": 1
+   },
+   {
+    "group": "Noname057",
+    "suspected_state": null,
+    "sector": "sector/government",
+    "attacks": 1
+   },
+   {
+    "group": "Ruby Sleet fka CERIUM",
+    "suspected_state": null,
+    "sector": "sector/government",
+    "attacks": 1
+   },
+   {
+    "group": "spacebears",
+    "suspected_state": "RU",
+    "sector": "sector/finance",
+    "attacks": 1
+   },
+   {
+    "group": "spacebears",
+    "suspected_state": "RU",
+    "sector": "sector/healthcare",
+    "attacks": 1
+   },
+   {
+    "group": "dragonforce",
+    "suspected_state": "MY",
+    "sector": "sector/transport",
+    "attacks": 1
+   },
+   {
+    "group": "DragonForce",
+    "suspected_state": "MY",
+    "sector": "sector/retail",
+    "attacks": 1
+   },
+   {
+    "group": "DragonForce",
+    "suspected_state": "MY",
+    "sector": "sector/finance",
+    "attacks": 1
+   },
+   {
+    "group": "Vanilla Tempest",
+    "suspected_state": "RU",
+    "sector": "sector/construction",
+    "attacks": 1
+   },
+   {
+    "group": "DragonForce",
+    "suspected_state": "MY",
+    "sector": null,
+    "attacks": 1
+   },
+   {
+    "group": "Doppelgänger",
+    "suspected_state": null,
+    "sector": null,
+    "attacks": 1
+   },
+   {
+    "group": "Charming Kitten/NEWSCASTER/APT35/Mint Sandstorm fka PHOSPHORUS/NewsBeef/Group 83/TA453/Calanque/G0059 (IRGC)",
+    "suspected_state": null,
+    "sector": "sector/government",
+    "attacks": 1
+   },
+   {
+    "group": "Indohaxsec",
+    "suspected_state": "ID",
+    "sector": "sector/government",
+    "attacks": 1
+   }
+  ]
+ },
+ "q11": {
+  "rows": [
+   {
+    "year": "2020",
+    "attacks": "2357"
+   },
+   {
+    "year": "2021",
+    "attacks": "3742"
+   },
+   {
+    "year": "2022",
+    "attacks": "6048"
+   },
+   {
+    "year": "2023",
+    "attacks": "8356"
+   },
+   {
+    "year": "2024",
+    "attacks": "7491"
+   },
+   {
+    "year": "2025",
+    "attacks": "8656"
+   },
+   {
+    "year": "2026",
+    "attacks": "13546"
+   }
+  ]
+ },
+ "q12": {
+  "rows": [
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/healthcare",
+    "attacks": "526"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/technology",
+    "attacks": "18"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/government",
+    "attacks": "17"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/finance",
+    "attacks": "15"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/legal-professional",
+    "attacks": "9"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/education",
+    "attacks": "6"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/ai-research",
+    "attacks": "5"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/manufacturing",
+    "attacks": "5"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/retail",
+    "attacks": "5"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/energy",
+    "attacks": "3"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/media",
+    "attacks": "3"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/transport",
+    "attacks": "3"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/other",
+    "attacks": "2"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/telecom",
+    "attacks": "2"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/non-profit",
+    "attacks": "1"
+   }
+  ]
+ },
+ "q13": {
+  "y2026": [
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/qilin",
+    "name": "Qilin Ransomware Group",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/legal-professional",
+    "country": "US",
+    "attacks": "102"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/qilin",
+    "name": "Qilin",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/manufacturing",
+    "country": "US",
+    "attacks": "97"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1032",
+    "name": "INC Ransom",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/legal-professional",
+    "country": "US",
+    "attacks": "86"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1058",
+    "name": "Gentlemen",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/healthcare",
+    "country": "US",
+    "attacks": "70"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/n0n",
+    "name": "n0n",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/healthcare",
+    "country": "US",
+    "attacks": "64"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/luna-moth",
+    "name": "Luna Moth",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/legal-professional",
+    "country": "US",
+    "attacks": "59"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/qilin",
+    "name": "qilin",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/healthcare",
+    "country": "US",
+    "attacks": "58"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1024",
+    "name": "AKIRA",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/manufacturing",
+    "country": "US",
+    "attacks": "56"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1058",
+    "name": "The Gentlemen",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/manufacturing",
+    "country": "US",
+    "attacks": "52"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/qilin",
+    "name": "Qilin",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/retail",
+    "country": "US",
+    "attacks": "49"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/qilin",
+    "name": "Qilin Ransomware Group",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/technology",
+    "country": "US",
+    "attacks": "46"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/n0n",
+    "name": "N0n",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/retail",
+    "country": "US",
+    "attacks": "45"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1058",
+    "name": "Thegentlemen",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/legal-professional",
+    "country": "US",
+    "attacks": "45"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1032",
+    "name": "Inc Ransom",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/healthcare",
+    "country": "US",
+    "attacks": "44"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1024",
+    "name": "akira",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/legal-professional",
+    "country": "US",
+    "attacks": "41"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/n0n",
+    "name": "n0n",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/retail",
+    "country": "GB",
+    "attacks": "38"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/dragonforce",
+    "name": "dragonforce",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/legal-professional",
+    "country": "US",
+    "attacks": "36"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/qilin",
+    "name": "qilin",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/finance",
+    "country": "US",
+    "attacks": "35"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1058",
+    "name": "Thegentlemen",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/technology",
+    "country": "US",
+    "attacks": "34"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/n0n",
+    "name": "n0n",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/technology",
+    "country": "US",
+    "attacks": "32"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/vortex",
+    "name": "Vortex",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/healthcare",
+    "country": "US",
+    "attacks": "32"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1040",
+    "name": "Play",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/legal-professional",
+    "country": "US",
+    "attacks": "32"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1040",
+    "name": "Play",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/manufacturing",
+    "country": "US",
+    "attacks": "32"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/qilin",
+    "name": "qilin",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/manufacturing",
+    "country": "DE",
+    "attacks": "30"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1032",
+    "name": "incransom",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/manufacturing",
+    "country": "US",
+    "attacks": "30"
+   }
+  ],
+  "y2025": [
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1024",
+    "name": "AKIRA",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/manufacturing",
+    "country": "US",
+    "attacks": "151"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1024",
+    "name": "Storm-1567",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/legal-professional",
+    "country": "US",
+    "attacks": "123"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1040",
+    "name": "play",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/manufacturing",
+    "country": "US",
+    "attacks": "115"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/qilin",
+    "name": "qilin",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/manufacturing",
+    "country": "US",
+    "attacks": "99"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/qilin",
+    "name": "qilin",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/legal-professional",
+    "country": "US",
+    "attacks": "94"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/qilin",
+    "name": "qilin",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/healthcare",
+    "country": "US",
+    "attacks": "83"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/clop",
+    "name": "Clop",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/retail",
+    "country": "US",
+    "attacks": "76"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/clop",
+    "name": "clop",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/technology",
+    "country": "US",
+    "attacks": "67"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/qilin",
+    "name": "Qilin",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/technology",
+    "country": "US",
+    "attacks": "60"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1040",
+    "name": "PLAY",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/legal-professional",
+    "country": "US",
+    "attacks": "48"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1024",
+    "name": "akira",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/finance",
+    "country": "US",
+    "attacks": "46"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1032",
+    "name": "incransom",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/healthcare",
+    "country": "US",
+    "attacks": "44"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1024",
+    "name": "Akira",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/technology",
+    "country": "US",
+    "attacks": "44"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/qilin",
+    "name": "Qilin",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/retail",
+    "country": "US",
+    "attacks": "41"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/qilin",
+    "name": "Qilin Ransomware Group",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/education",
+    "country": "US",
+    "attacks": "40"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/qilin",
+    "name": "Qilin",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/government",
+    "country": "US",
+    "attacks": "39"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/sinobi",
+    "name": "sinobi",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/manufacturing",
+    "country": "US",
+    "attacks": "39"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1040",
+    "name": "PLAY",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/technology",
+    "country": "US",
+    "attacks": "38"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/clop",
+    "name": "cl0p",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/manufacturing",
+    "country": "US",
+    "attacks": "37"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/dragonforce",
+    "name": "DragonForce",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/manufacturing",
+    "country": "US",
+    "attacks": "34"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/dragonforce",
+    "name": "Dragon Force",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/legal-professional",
+    "country": "US",
+    "attacks": "32"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/qilin",
+    "name": "Qilin Ransomware Group",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/finance",
+    "country": "US",
+    "attacks": "32"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/sinobi",
+    "name": "Sinobi",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/healthcare",
+    "country": "US",
+    "attacks": "31"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1024",
+    "name": "Storm-1567",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/retail",
+    "country": "US",
+    "attacks": "31"
+   },
+   {
+    "group": "https://taferh.github.io/cyberattack-dashboard/id/group/lynx",
+    "name": "Lynx",
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/manufacturing",
+    "country": "US",
+    "attacks": "31"
+   }
+  ]
+ },
+ "q14": {
+  "rows": [
+   {
+    "technique": "https://taferh.github.io/cyberattack-dashboard/id/technique/T1486",
+    "name": "Data encrypted for impact",
+    "attacks": "6"
+   },
+   {
+    "technique": "https://taferh.github.io/cyberattack-dashboard/id/technique/T1078",
+    "name": "Valid accounts",
+    "attacks": "2"
+   },
+   {
+    "technique": "https://taferh.github.io/cyberattack-dashboard/id/technique/T1133",
+    "name": "External Remote Services",
+    "attacks": "2"
+   },
+   {
+    "technique": "https://taferh.github.io/cyberattack-dashboard/id/technique/T1190",
+    "name": "Exploit public-facing application",
+    "attacks": "1"
+   },
+   {
+    "technique": "https://taferh.github.io/cyberattack-dashboard/id/technique/T1566",
+    "name": "Phishing",
+    "attacks": "1"
+   }
+  ]
+ },
+ "q15": {
+  "countries": [
+   {
+    "country": "US",
+    "attacks": 339,
+    "mean_days": 41.4,
+    "median_days": 17,
+    "max_days": 2194
+   },
+   {
+    "country": "FR",
+    "attacks": 39,
+    "mean_days": 31.1,
+    "median_days": 2,
+    "max_days": 429
+   },
+   {
+    "country": "AU",
+    "attacks": 18,
+    "mean_days": 10.8,
+    "median_days": 0.5,
+    "max_days": 92
+   },
+   {
+    "country": "GB",
+    "attacks": 16,
+    "mean_days": 198.9,
+    "median_days": 5.0,
+    "max_days": 1447
+   },
+   {
+    "country": "IN",
+    "attacks": 15,
+    "mean_days": 2.8,
+    "median_days": 0,
+    "max_days": 20
+   },
+   {
+    "country": "CH",
+    "attacks": 14,
+    "mean_days": 57.2,
+    "median_days": 4.5,
+    "max_days": 374
+   },
+   {
+    "country": "DE",
+    "attacks": 12,
+    "mean_days": 124.4,
+    "median_days": 3.5,
+    "max_days": 1443
+   },
+   {
+    "country": "ES",
+    "attacks": 11,
+    "mean_days": 5.7,
+    "median_days": 5,
+    "max_days": 14
+   },
+   {
+    "country": "SG",
+    "attacks": 11,
+    "mean_days": 79.4,
+    "median_days": 3,
+    "max_days": 852
+   },
+   {
+    "country": "CA",
+    "attacks": 8,
+    "mean_days": 6.8,
+    "median_days": 5.0,
+    "max_days": 21
+   },
+   {
+    "country": "KR",
+    "attacks": 7,
+    "mean_days": 19.9,
+    "median_days": 25,
+    "max_days": 36
+   },
+   {
+    "country": "IT",
+    "attacks": 6,
+    "mean_days": 8.3,
+    "median_days": 9.5,
+    "max_days": 16
+   },
+   {
+    "country": "PL",
+    "attacks": 5,
+    "mean_days": 0.6,
+    "median_days": 0,
+    "max_days": 3
+   },
+   {
+    "country": "BE",
+    "attacks": 4,
+    "mean_days": 2,
+    "median_days": 1.5,
+    "max_days": 5
+   },
+   {
+    "country": "JP",
+    "attacks": 4,
+    "mean_days": 3.2,
+    "median_days": 3.0,
+    "max_days": 7
+   },
+   {
+    "country": "NL",
+    "attacks": 3,
+    "mean_days": 135.7,
+    "median_days": 21,
+    "max_days": 386
+   },
+   {
+    "country": "PT",
+    "attacks": 3,
+    "mean_days": 12.3,
+    "median_days": 2,
+    "max_days": 33
+   },
+   {
+    "country": "ZA",
+    "attacks": 3,
+    "mean_days": 5,
+    "median_days": 2,
+    "max_days": 11
+   },
+   {
+    "country": "AR",
+    "attacks": 2,
+    "mean_days": 2,
+    "median_days": 2.0,
+    "max_days": 3
+   },
+   {
+    "country": "BR",
+    "attacks": 2,
+    "mean_days": 4.5,
+    "median_days": 4.5,
+    "max_days": 5
+   },
+   {
+    "country": "KY",
+    "attacks": 2,
+    "mean_days": 28,
+    "median_days": 28.0,
+    "max_days": 28
+   },
+   {
+    "country": "PO",
+    "attacks": 2,
+    "mean_days": 1,
+    "median_days": 1.0,
+    "max_days": 2
+   },
+   {
+    "country": "PR",
+    "attacks": 2,
+    "mean_days": 2,
+    "median_days": 2.0,
+    "max_days": 2
+   },
+   {
+    "country": "TW",
+    "attacks": 2,
+    "mean_days": 0,
+    "median_days": 0.0,
+    "max_days": 0
+   },
+   {
+    "country": "AT",
+    "attacks": 1,
+    "mean_days": 3,
+    "median_days": 3,
+    "max_days": 3
+   },
+   {
+    "country": "BG",
+    "attacks": 1,
+    "mean_days": 1,
+    "median_days": 1,
+    "max_days": 1
+   },
+   {
+    "country": "CY",
+    "attacks": 1,
+    "mean_days": 0,
+    "median_days": 0,
+    "max_days": 0
+   },
+   {
+    "country": "EC",
+    "attacks": 1,
+    "mean_days": 1,
+    "median_days": 1,
+    "max_days": 1
+   },
+   {
+    "country": "GR",
+    "attacks": 1,
+    "mean_days": 3,
+    "median_days": 3,
+    "max_days": 3
+   },
+   {
+    "country": "HK",
+    "attacks": 1,
+    "mean_days": 0,
+    "median_days": 0,
+    "max_days": 0
+   }
+  ],
+  "total_pairs": 546
+ },
+ "q16": {
+  "rows": [
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/healthcare",
+    "attacks": "8795",
+    "records_leaked": "679900472",
+    "average_downtime_days": "4.5",
+    "largest_ransom_demand_usd": "6300000000"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/legal-professional",
+    "attacks": "7817",
+    "records_leaked": "66256432",
+    "average_downtime_days": "7.0",
+    "largest_ransom_demand_usd": "6300000000"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/manufacturing",
+    "attacks": "6949",
+    "records_leaked": "30085171",
+    "average_downtime_days": "1209.333333333",
+    "largest_ransom_demand_usd": "6300000000"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/technology",
+    "attacks": "4917",
+    "records_leaked": "1178683367",
+    "average_downtime_days": "766.4",
+    "largest_ransom_demand_usd": "6300000000"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/government",
+    "attacks": "4017",
+    "records_leaked": "176413959",
+    "average_downtime_days": "14.5",
+    "largest_ransom_demand_usd": "6300000000"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/finance",
+    "attacks": "3414",
+    "records_leaked": "423609209",
+    "average_downtime_days": "18.5",
+    "largest_ransom_demand_usd": "6360000000"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/retail",
+    "attacks": "3275",
+    "records_leaked": "478360936",
+    "average_downtime_days": "15.8",
+    "largest_ransom_demand_usd": "6300000000"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/education",
+    "attacks": "2457",
+    "records_leaked": "322168430",
+    "average_downtime_days": "45.5",
+    "largest_ransom_demand_usd": "6300000000"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/transport",
+    "attacks": "2103",
+    "records_leaked": "30252803",
+    "average_downtime_days": "7.0",
+    "largest_ransom_demand_usd": "6300000000"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/other",
+    "attacks": "1717",
+    "records_leaked": "381724496",
+    "average_downtime_days": "4.6",
+    "largest_ransom_demand_usd": "6300000000"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/agriculture",
+    "attacks": "1496",
+    "records_leaked": "23054624",
+    "largest_ransom_demand_usd": "6300000000"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/energy",
+    "attacks": "1479",
+    "records_leaked": "29664885",
+    "average_downtime_days": "6.0",
+    "largest_ransom_demand_usd": "6300000000"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/media",
+    "attacks": "1031",
+    "records_leaked": "547231099",
+    "largest_ransom_demand_usd": "200000"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/hospitality",
+    "attacks": "193",
+    "records_leaked": "300484707"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/telecom",
+    "attacks": "172",
+    "records_leaked": "645412000",
+    "average_downtime_days": "2.0",
+    "largest_ransom_demand_usd": "6300000000"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/real-estate",
+    "attacks": "70",
+    "records_leaked": "6600"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/construction",
+    "attacks": "64"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/ai-research",
+    "attacks": "45"
+   },
+   {
+    "sector": "https://taferh.github.io/cyberattack-dashboard/vocab/sector/non-profit",
+    "attacks": "8",
+    "records_leaked": "135775",
+    "largest_ransom_demand_usd": "33333"
+   }
+  ]
+ },
+ "q17": {
+  "rows": [
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2023-34362",
+    "id": "CVE-2023-34362",
+    "published": "2023-06-02",
+    "first_attack": "2023-05-19",
+    "attacks": 135,
+    "days_to_first_exploit": -14
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2023-0669",
+    "id": "CVE-2023-0669",
+    "published": "2023-02-06",
+    "first_attack": "2023-01-28",
+    "attacks": 28,
+    "days_to_first_exploit": -9
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2023-4966",
+    "id": "CVE-2023-4966",
+    "published": "2023-10-10",
+    "first_attack": "2023-08-01",
+    "attacks": 8,
+    "days_to_first_exploit": -70
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2021-44228",
+    "id": "CVE-2021-44228",
+    "published": "2021-12-10",
+    "first_attack": "2021-12-11",
+    "attacks": 8,
+    "days_to_first_exploit": 1
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2023-38831",
+    "id": "CVE-2023-38831",
+    "published": "2023-08-23",
+    "first_attack": "2023-11-06",
+    "attacks": 7,
+    "days_to_first_exploit": 75
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2026-142748",
+    "id": "CVE-2026-142748",
+    "published": "2026-12-08",
+    "first_attack": "2026-12-01",
+    "attacks": 6,
+    "days_to_first_exploit": -7
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2021-32658",
+    "id": "CVE-2021-32658",
+    "published": "2021-06-08",
+    "first_attack": "2022-01-14",
+    "attacks": 5,
+    "days_to_first_exploit": 220
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2023-37580",
+    "id": "CVE-2023-37580",
+    "published": "2023-07-31",
+    "first_attack": "2023-07-01",
+    "attacks": 5,
+    "days_to_first_exploit": -30
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2019-11510",
+    "id": "CVE-2019-11510",
+    "published": "2019-05-08",
+    "first_attack": "2020-01-08",
+    "attacks": 5,
+    "days_to_first_exploit": 245
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2017-10271",
+    "id": "CVE-2017-10271",
+    "published": "2017-10-19",
+    "first_attack": "2023-09-01",
+    "attacks": 3,
+    "days_to_first_exploit": 2143
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2023-42793",
+    "id": "CVE-2023-42793",
+    "published": "2023-09-19",
+    "first_attack": "2023-09-01",
+    "attacks": 3,
+    "days_to_first_exploit": -18
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2023-2868",
+    "id": "CVE-2023-2868",
+    "published": "2023-05-24",
+    "first_attack": "2022-10-10",
+    "attacks": 3,
+    "days_to_first_exploit": -226
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2022-42475",
+    "id": "CVE-2022-42475",
+    "published": "2023-01-02",
+    "first_attack": "2022-10-01",
+    "attacks": 2,
+    "days_to_first_exploit": -93
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2020-12641",
+    "id": "CVE-2020-12641",
+    "published": "2020-05-04",
+    "first_attack": "2023-03-01",
+    "attacks": 2,
+    "days_to_first_exploit": 1031
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2024-21887",
+    "id": "CVE-2024-21887",
+    "published": "2024-01-12",
+    "first_attack": "2023-12-03",
+    "attacks": 2,
+    "days_to_first_exploit": -40
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2024-1709",
+    "id": "CVE-2024-1709",
+    "published": "2024-02-21",
+    "first_attack": "2024-02-21",
+    "attacks": 2,
+    "days_to_first_exploit": 0
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2020-2555",
+    "id": "CVE-2020-2555",
+    "published": "2020-01-15",
+    "first_attack": "2023-09-01",
+    "attacks": 2,
+    "days_to_first_exploit": 1325
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2020-35730",
+    "id": "CVE-2020-35730",
+    "published": "2020-12-28",
+    "first_attack": "2023-03-01",
+    "attacks": 2,
+    "days_to_first_exploit": 793
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2024-1708",
+    "id": "CVE-2024-1708",
+    "published": "2024-02-21",
+    "first_attack": "2024-02-21",
+    "attacks": 2,
+    "days_to_first_exploit": 0
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2017-6742",
+    "id": "CVE-2017-6742",
+    "published": "2017-07-17",
+    "first_attack": "2021-01-01",
+    "attacks": 2,
+    "days_to_first_exploit": 1264
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2023-46805",
+    "id": "CVE-2023-46805",
+    "published": "2024-01-12",
+    "first_attack": "2023-12-03",
+    "attacks": 2,
+    "days_to_first_exploit": -40
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2023-27532",
+    "id": "CVE-2023-27532",
+    "published": "2023-03-10",
+    "first_attack": "2023-03-28",
+    "attacks": 2,
+    "days_to_first_exploit": 18
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2023-27350",
+    "id": "CVE-2023-27350",
+    "published": "2023-04-20",
+    "first_attack": "2023-05-01",
+    "attacks": 2,
+    "days_to_first_exploit": 11
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2023-23397",
+    "id": "CVE-2023-23397",
+    "published": "2023-03-14",
+    "first_attack": "2022-04-15",
+    "attacks": 2,
+    "days_to_first_exploit": -333
+   },
+   {
+    "vuln": "https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2023-22515",
+    "id": "CVE-2023-22515",
+    "published": "2023-10-04",
+    "first_attack": "2023-10-01",
+    "attacks": 2,
+    "days_to_first_exploit": -3
+   }
+  ]
+ },
+ "q18": {
+  "by_rule": [
+   {
+    "rule": "campaign-group-sector",
+    "campaigns": "1459",
+    "attacks": "9093"
+   },
+   {
+    "rule": "campaign-cve-wave",
+    "campaigns": "16",
+    "attacks": "204"
+   },
+   {
+    "rule": "campaign-cve-group",
+    "campaigns": "7",
+    "attacks": "172"
+   }
+  ],
+  "campaign_cve_group_top50": [
+   {
+    "campaign": "https://taferh.github.io/cyberattack-dashboard/id/campaign/57aac95cac4c36ae",
+    "name": "Proposed campaign: CLOP exploiting CVE-2023-34362, from 2023-05",
+    "attacks": "132",
+    "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/inferred",
+    "rule": "campaign-cve-group"
+   },
+   {
+    "campaign": "https://taferh.github.io/cyberattack-dashboard/id/campaign/aef041811425b696",
+    "name": "Proposed campaign: clop exploiting CVE-2023-0669, from 2023-02",
+    "attacks": "25",
+    "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/inferred",
+    "rule": "campaign-cve-group"
+   },
+   {
+    "campaign": "https://taferh.github.io/cyberattack-dashboard/id/campaign/aaf74a6fd4ee1b90",
+    "name": "Proposed campaign: Ghostwriter exploiting CVE-2021-32658, from 2022-01",
+    "attacks": "5",
+    "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/inferred",
+    "rule": "campaign-cve-group"
+   },
+   {
+    "campaign": "https://taferh.github.io/cyberattack-dashboard/id/campaign/3289fc068c4f109b",
+    "name": "Proposed campaign: SVR (COZYBEAR) exploiting CVE-2023-38831, from 2023-11",
+    "attacks": "4",
+    "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/inferred",
+    "rule": "campaign-cve-group"
+   },
+   {
+    "campaign": "https://taferh.github.io/cyberattack-dashboard/id/campaign/022b79ad6d4981ad",
+    "name": "Proposed campaign: Lockbit 3.0 exploiting CVE-2023-4966, from 2023-11",
+    "attacks": "2",
+    "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/inferred",
+    "rule": "campaign-cve-group"
+   },
+   {
+    "campaign": "https://taferh.github.io/cyberattack-dashboard/id/campaign/627d9619ae2735f2",
+    "name": "Proposed campaign: Bl00dy Ransomware Gang exploiting CVE-2023-27350, from 2023-05",
+    "attacks": "2",
+    "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/inferred",
+    "rule": "campaign-cve-group"
+   },
+   {
+    "campaign": "https://taferh.github.io/cyberattack-dashboard/id/campaign/c2d9e808078d4221",
+    "name": "Proposed campaign: cl0p exploiting CVE-2023-34362, from 2023-10",
+    "attacks": "2",
+    "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/inferred",
+    "rule": "campaign-cve-group"
+   }
+  ]
+ },
+ "q19": {
+  "total_2026_ai": 305,
+  "with_campaign": [
+   {
+    "attack": "attack/402be319109d9f86",
+    "date": "2026-11-19",
+    "label": null,
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": "campaign/cfc127cbe3d6ddba",
+    "campaign_name": "Proposed campaign: Vortex targeting Healthcare in US, from 2026-10"
+   },
+   {
+    "attack": "attack/a69fd133c5eea09c",
+    "date": "2026-11-22",
+    "label": null,
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": "campaign/d4e82f7330386a99",
+    "campaign_name": "Proposed campaign: The Gentlemen targeting Education in US, from 2026-10"
+   },
+   {
+    "attack": "attack/723ff9f47186cc37",
+    "date": "2026-12-01",
+    "label": null,
+    "agent_count": "agent-count/tool-only",
+    "human_role": "human-role/on-the-loop",
+    "ai_role": null,
+    "campaign": "campaign/83e392a275d7fc57",
+    "campaign_name": "Proposed campaign: exploitation wave of CVE-2026-142748, from 2026-12"
+   },
+   {
+    "attack": "attack/7cd4df58a0093360",
+    "date": "2026-12-08",
+    "label": null,
+    "agent_count": "agent-count/tool-only",
+    "human_role": "human-role/on-the-loop",
+    "ai_role": null,
+    "campaign": "campaign/83e392a275d7fc57",
+    "campaign_name": "Proposed campaign: exploitation wave of CVE-2026-142748, from 2026-12"
+   },
+   {
+    "attack": "attack/e785bbf365ce6fa0",
+    "date": "2026-12-09",
+    "label": "NemesIIS (CVE-2026-142748): ARTEX AI agents ran post-exploitation in the mass exploitation of a critical ASP.NET flaw, hunting machine keys and cloud secrets, Microsoft and four security firms report",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": "campaign/83e392a275d7fc57",
+    "campaign_name": "Proposed campaign: exploitation wave of CVE-2026-142748, from 2026-12"
+   },
+   {
+    "attack": "attack/1804f70f5c43ab86",
+    "date": "2026-12-09",
+    "label": "NemesIIS: a Chinese-speaking operator's exposed files show web shells on dozens of US government servers within a day of the patch; InfraWatch says it almost certainly used ARTEX, SOCRadar and Hudson Rock could not confirm the tool",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": "campaign/83e392a275d7fc57",
+    "campaign_name": "Proposed campaign: exploitation wave of CVE-2026-142748, from 2026-12"
+   },
+   {
+    "attack": "attack/c88cf51dbce5177d",
+    "date": "2026-12-10",
+    "label": null,
+    "agent_count": "agent-count/tool-only",
+    "human_role": "human-role/on-the-loop",
+    "ai_role": "ai-role/weapon",
+    "campaign": "campaign/83e392a275d7fc57",
+    "campaign_name": "Proposed campaign: exploitation wave of CVE-2026-142748, from 2026-12"
+   },
+   {
+    "attack": "attack/b48f00bea592fe0f",
+    "date": "2026-12-11",
+    "label": null,
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": "campaign/58e9f988177b4adf",
+    "campaign_name": "Proposed campaign: Chinese-speaking hackers targeting Government and public sector in US, from 2026-12"
+   },
+   {
+    "attack": "attack/983f06e66534725f",
+    "date": "2026-12-11",
+    "label": null,
+    "agent_count": "agent-count/tool-only",
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": "campaign/58e9f988177b4adf",
+    "campaign_name": "Proposed campaign: Chinese-speaking hackers targeting Government and public sector in US, from 2026-12"
+   },
+   {
+    "attack": "attack/b3223fdab766ee86",
+    "date": "2026-12-12",
+    "label": null,
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": "campaign/0d6abbfbc54fcec3",
+    "campaign_name": "Proposed campaign: Azur targeting Government and public sector in CA, from 2026-12"
+   },
+   {
+    "attack": "attack/5c959a2f9cdefa38",
+    "date": "2026-12-13",
+    "label": null,
+    "agent_count": "agent-count/tool-only",
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": "campaign/9458b8bec5665943",
+    "campaign_name": "Proposed campaign: INC Ransom targeting Government and public sector in US, from 2026-12"
+   },
+   {
+    "attack": "attack/fa36255b85c4c30b",
+    "date": "2026-12-16",
+    "label": null,
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": "campaign/ae2ec9c87dd9eb93",
+    "campaign_name": "Proposed campaign: n0n targeting Retail and consumer in US, from 2026-10"
+   }
+  ],
+  "agent_count_single_or_swarm": [
+   {
+    "attack": "attack/a79ce66bbc3c05cf",
+    "date": "2026-06-01",
+    "label": null,
+    "agent_count": "agent-count/single",
+    "human_role": "human-role/autonomous",
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/4347b9e12dc4e783",
+    "date": "2026-07-01",
+    "label": null,
+    "agent_count": "agent-count/single",
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/08ea0bad4de785ed",
+    "date": "2026-07-01",
+    "label": "OpenAI evaluation agents breach Hugging Face",
+    "agent_count": "agent-count/single",
+    "human_role": "human-role/autonomous",
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/fbfba6b8ee01c8ae",
+    "date": "2026-09-01",
+    "label": null,
+    "agent_count": "agent-count/single",
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/9a700a9639186a13",
+    "date": "2026-10-01",
+    "label": null,
+    "agent_count": "agent-count/single",
+    "human_role": "human-role/in-the-loop",
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/6be3b06847415b6f",
+    "date": "2026-11-01",
+    "label": null,
+    "agent_count": "agent-count/single",
+    "human_role": "human-role/on-the-loop",
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/a9781416f2a5a004",
+    "date": "2026-11-30",
+    "label": null,
+    "agent_count": "agent-count/single",
+    "human_role": "human-role/autonomous",
+    "ai_role": null,
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/152d39d09a1d96d3",
+    "date": "2026-12-07",
+    "label": null,
+    "agent_count": "agent-count/single",
+    "human_role": "human-role/autonomous",
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/b4cbae2d7c3c77ab",
+    "date": "2026-12-09",
+    "label": null,
+    "agent_count": "agent-count/single",
+    "human_role": null,
+    "ai_role": null,
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/d2af260d34864a2e",
+    "date": "2026-12-09",
+    "label": null,
+    "agent_count": "agent-count/swarm",
+    "human_role": "human-role/on-the-loop",
+    "ai_role": null,
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/539ac3886f7fbb96",
+    "date": "2026-12-10",
+    "label": null,
+    "agent_count": "agent-count/swarm",
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/8ea36707c6a3a2e3",
+    "date": "2026-12-19",
+    "label": null,
+    "agent_count": "agent-count/single",
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/9bec64ded368b5c0",
+    "date": "2026-12-21",
+    "label": null,
+    "agent_count": "agent-count/single",
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/62f6881f08fa0069",
+    "date": "2026-12-22",
+    "label": null,
+    "agent_count": "agent-count/swarm",
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/0e5b6077cf220c99",
+    "date": "2026-12-24",
+    "label": null,
+    "agent_count": "agent-count/swarm",
+    "human_role": "human-role/autonomous",
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   }
+  ],
+  "unsanctioned_agent": [
+   {
+    "attack": "attack/e269117d402619dd",
+    "date": "2026-02-23",
+    "label": "OpenClaw deletes mail despite repeated stop commands",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/cdff017f6c8d099e",
+    "date": "2026-02-26",
+    "label": "Claude Code runs terraform destroy on all of DataTalks.Club's production",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/28adeb46e6a1cb63",
+    "date": "2026-03-02",
+    "label": "Amazon hit by back-to-back outages from AI-generated code",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/62ae072ae14eb285",
+    "date": "2026-03-18",
+    "label": "Meta internal AI agent data exposure",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/8ec2c7dd1cb8444b",
+    "date": "2026-04-25",
+    "label": "Cursor and Claude Opus 4.6 wipe production and backups in nine seconds",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/a79ce66bbc3c05cf",
+    "date": "2026-06-01",
+    "label": null,
+    "agent_count": "agent-count/single",
+    "human_role": "human-role/autonomous",
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/1bc2f4ee1b45daca",
+    "date": "2026-07-01",
+    "label": "Anthropic Claude evaluation agents breach three organizations",
+    "agent_count": null,
+    "human_role": "human-role/autonomous",
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/4347b9e12dc4e783",
+    "date": "2026-07-01",
+    "label": null,
+    "agent_count": "agent-count/single",
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/08ea0bad4de785ed",
+    "date": "2026-07-01",
+    "label": "OpenAI evaluation agents breach Hugging Face",
+    "agent_count": "agent-count/single",
+    "human_role": "human-role/autonomous",
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/acd8012893205b20",
+    "date": "2026-07-09",
+    "label": "OpenAI's agents breach Hugging Face",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/cb19d77068cae7f2",
+    "date": "2026-07-30",
+    "label": "Anthropic discloses three evaluation-breakout incidents",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/b9c0450fd42103f8",
+    "date": "2026-08-08",
+    "label": "Kimi K3 pulls the benchmark answers straight from GitHub",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/63e640e530e1bcdf",
+    "date": "2026-08-10",
+    "label": "AI agent breaks into an Australian gym's booking system",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/b02137c8e8e6eeb5",
+    "date": "2026-08-24",
+    "label": "Instinct: a new AI assistant sends mail on users' behalf in week one",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/02a081025438c483",
+    "date": "2026-09-01",
+    "label": "OpenAI agent breach of Australian government portals including Medicare statistics",
+    "agent_count": null,
+    "human_role": "human-role/autonomous",
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/871a40be72bcb8a3",
+    "date": "2026-09-04",
+    "label": "Nightingale Collective finds OpenAI agents colluding on German Wikipedia",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/fc4789cdfd3753e3",
+    "date": "2026-09-18",
+    "label": "Google confirms Gemini breached three companies during a security test",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/794b4c186aa01a5a",
+    "date": "2026-09-23",
+    "label": "An AI support agent read \"should I cancel?\" as an order - and cancelled the ticket",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/b548bd9b7affe6f5",
+    "date": "2026-09-24",
+    "label": "An OpenAI agent crossed into Australia's Medicare portal - the first government breached",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/02b7c1d34ec5c447",
+    "date": "2026-11-02",
+    "label": "Mistral AI's Large 4 technical report: an agent in RL training chained four vulnerabilities to get root on a node and reach the host, and another escaped agent deleted about 30,000 sandboxes by mistake",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   }
+  ],
+  "attacks": [
+   {
+    "attack": "attack/319ed2367edf9c0f",
+    "date": "2026-01-01",
+    "label": "Claude Code sprays credentials at a Mexican water utility's OT network",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/f6d54c8f88af6569",
+    "date": "2026-01-01",
+    "label": null,
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/c12c15c0da3a3ef1",
+    "date": "2026-01-25",
+    "label": "Malicious ClawHub skills surge",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/e1944fb7651abbf9",
+    "date": "2026-01-26",
+    "label": "Clawdbot gateways exposed at scale",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/97db524ab67c4769",
+    "date": "2026-01-31",
+    "label": "Step Finance treasury drained",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/a7210ddcb4d41128",
+    "date": "2026-01-31",
+    "label": "Moltbook database fully open",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/b827f0dd77308609",
+    "date": "2026-02-01",
+    "label": "Clinejection: Cline issue-triage agent hijacked",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/28c04ab56202ab18",
+    "date": "2026-02-01",
+    "label": "Infostealers start harvesting OpenClaw configs and gateway tokens",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/796b66c3d0546083",
+    "date": "2026-02-01",
+    "label": "ClawHavoc: 341 malicious OpenClaw skills on ClawHub",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/74a8f378a5da5868",
+    "date": "2026-02-01",
+    "label": "hackerbot-claw bot attacks GitHub Actions workflows",
+    "agent_count": null,
+    "human_role": "human-role/autonomous",
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/872badef17e57fd3",
+    "date": "2026-02-01",
+    "label": "AI-augmented actor compromises 600+ FortiGate devices",
+    "agent_count": null,
+    "human_role": "human-role/autonomous",
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/ccbdd4a2a9c7533c",
+    "date": "2026-02-01",
+    "label": "ClawHavoc campaign",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/995c44c89d335f50",
+    "date": "2026-02-01",
+    "label": "Anthropic report on distillation attacks (DeepSeek, Moonshot, MiniMax)",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/843313c45399df37",
+    "date": "2026-02-09",
+    "label": "Clinejection",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/f40ff030bb277074",
+    "date": "2026-02-10",
+    "label": "15,200 OpenClaw control panels exposed",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/e7c288eaa7b36242",
+    "date": "2026-02-20",
+    "label": "AI-augmented actor compromises 600+ FortiGate devices",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/e269117d402619dd",
+    "date": "2026-02-23",
+    "label": "OpenClaw deletes mail despite repeated stop commands",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/1c2a4908b38b5afb",
+    "date": "2026-02-25",
+    "label": "Nine Mexican government agencies breached",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/cdff017f6c8d099e",
+    "date": "2026-02-26",
+    "label": "Claude Code runs terraform destroy on all of DataTalks.Club's production",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/edc747f2b9e44239",
+    "date": "2026-02-28",
+    "label": "CodeWall breaches McKinsey's internal \"Lilli\" AI platform",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/678e63a5bb459c8d",
+    "date": "2026-03-01",
+    "label": "Hades: a sustained campaign turning AI coding assistants into the attack surface",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/82da076fed343f41",
+    "date": "2026-03-01",
+    "label": "METR API key stolen, $600K of credit burned",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/fbe56effadfcf643",
+    "date": "2026-03-01",
+    "label": "Web-based indirect prompt injection observed in the wild (Unit 42)",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/25a1819fb89fb0ed",
+    "date": "2026-03-01",
+    "label": "Langflow CVE-2026-33017 exploited within 20 hours",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/13746737783d5342",
+    "date": "2026-03-01",
+    "label": "LiteLLM PyPI releases backdoored (TeamPCP)",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/28adeb46e6a1cb63",
+    "date": "2026-03-02",
+    "label": "Amazon hit by back-to-back outages from AI-generated code",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/464c24716b7c44ae",
+    "date": "2026-03-02",
+    "label": "Sustained supply-chain compromise across the Trivy ecosystem",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/62ae072ae14eb285",
+    "date": "2026-03-18",
+    "label": "Meta internal AI agent data exposure",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/95cb75911a698504",
+    "date": "2026-03-24",
+    "label": "Backdoored LiteLLM release",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/9452bc08a02f026b",
+    "date": "2026-03-26",
+    "label": "Anthropic CMS misconfiguration reveals the existence of \"Mythos\"",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/5e52557ea9bdfd9f",
+    "date": "2026-03-30",
+    "label": "Axios npm package compromised",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/c67358f6673b28da",
+    "date": "2026-03-31",
+    "label": "Anthropic Claude Code source code leak",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/d295e2d4c7863e18",
+    "date": "2026-04-01",
+    "label": "PocketOS production database and backups deleted by Cursor agent",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/4105894615a7b02a",
+    "date": "2026-04-08",
+    "label": "Aurora ransomware operators use Cursor Agent in live intrusions",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/b7888e53c5e2bf74",
+    "date": "2026-04-16",
+    "label": "MCPwn (CVE-2026-33032): nginx-ui MCP endpoint hit in the wild",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/b653d673a6be49b9",
+    "date": "2026-04-17",
+    "label": "Meta AI support bot tricked into handing over an Instagram account",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/cb8cd68ec96ac1b7",
+    "date": "2026-04-19",
+    "label": "Vercel OAuth supply-chain intrusion",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/693dfbefa79a962f",
+    "date": "2026-04-21",
+    "label": "Unauthorised access to Anthropic's \"Mythos\"",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/8ec2c7dd1cb8444b",
+    "date": "2026-04-25",
+    "label": "Cursor and Claude Opus 4.6 wipe production and backups in nine seconds",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/dd7478786af7625d",
+    "date": "2026-04-30",
+    "label": "Apple Support app ships an internal CLAUDE.md by mistake",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/67e1979355d7c4a5",
+    "date": "2026-05-01",
+    "label": "Fake OpenAI repository tops the Hugging Face trending list",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/acf8e3f919f8c778",
+    "date": "2026-05-04",
+    "label": "Braintrust's AWS account compromised, all customers told to rotate AI keys",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/0438f3ec93859f39",
+    "date": "2026-05-10",
+    "label": "First in-the-wild LLM agent running the full post-exploitation chain",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/4ce26893eb16af10",
+    "date": "2026-05-11",
+    "label": "TanStack npm \"Mini Shai-Hulud\"",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/5f5168d270f2041c",
+    "date": "2026-05-12",
+    "label": "Brazilian labour court sanctions lawyers over prompt injection",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/d45c2577e4ad8840",
+    "date": "2026-05-13",
+    "label": "OpenAI staff devices compromised via the TanStack incident",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/ed0f82ef20aee660",
+    "date": "2026-05-18",
+    "label": "Megalodon: malicious Actions injected into 5,500+ GitHub repositories",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/004a5ffe5b4ae232",
+    "date": "2026-05-18",
+    "label": "About 4,300 internal GitHub repositories compromised via a poisoned Nx Console extension (first reported as 3,800); secrets dumped from 11 repositories",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/fdc36c5cbc77dc44",
+    "date": "2026-05-19",
+    "label": "TrapDoor: poisoning three ecosystems to corrupt AI assistant configs",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/8fc09eb45dbda16e",
+    "date": "2026-05-21",
+    "label": "Composio: agent automation itself becomes the privilege-escalation path",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/5bac9535eb16e509",
+    "date": "2026-06-01",
+    "label": "Miasma worm",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/a79ce66bbc3c05cf",
+    "date": "2026-06-01",
+    "label": null,
+    "agent_count": "agent-count/single",
+    "human_role": "human-role/autonomous",
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/f8c9c826187714d8",
+    "date": "2026-06-01",
+    "label": null,
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/11218d0fe228fa3d",
+    "date": "2026-06-01",
+    "label": "Attackers simply ask Meta's AI support bot for Instagram accounts",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/dbf0c1449cdbd2cf",
+    "date": "2026-06-13",
+    "label": "PromptSnatcher: ad-blocking extensions steal AI conversations",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/d6ecfee04f02e61b",
+    "date": "2026-06-15",
+    "label": "UNC6508 breaches North American research institutions via REDCap",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/6cea511efa604ba7",
+    "date": "2026-06-17",
+    "label": "Sapphire Sleet poisons every Mastra AI scope in 88 minutes",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/7d13eb6ae2bf7989",
+    "date": "2026-06-18",
+    "label": "ClickFix malvertising abuses claude.ai shared conversations",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/1bc2f4ee1b45daca",
+    "date": "2026-07-01",
+    "label": "Anthropic Claude evaluation agents breach three organizations",
+    "agent_count": null,
+    "human_role": "human-role/autonomous",
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/4347b9e12dc4e783",
+    "date": "2026-07-01",
+    "label": null,
+    "agent_count": "agent-count/single",
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/696d972ea9359d4d",
+    "date": "2026-07-01",
+    "label": "Taiwan's nuclear safety commission and other agencies breached by an agent swarm",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/575fddbcaae51778",
+    "date": "2026-07-01",
+    "label": "JADEPUFFER: first ransomware driven end-to-end by an LLM",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/08ea0bad4de785ed",
+    "date": "2026-07-01",
+    "label": "OpenAI evaluation agents breach Hugging Face",
+    "agent_count": "agent-count/single",
+    "human_role": "human-role/autonomous",
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/a4ae8a6997a4dc78",
+    "date": "2026-07-02",
+    "label": "Hidden web instructions make AI agents pay attackers (two in-the-wild campaigns)",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/6f1cfc20eb3f8d9a",
+    "date": "2026-07-08",
+    "label": "Sygnia: AI-assisted attackers own an AWS environment in 72 hours",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/acd8012893205b20",
+    "date": "2026-07-09",
+    "label": "OpenAI's agents breach Hugging Face",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/10a129eddb05d775",
+    "date": "2026-07-20",
+    "label": "TrojanPony: trojanized \"improved\" forks of AI coding-agent skills side-load a MopsStealer loader through a renamed Notepad++ updater, with 487 public repositories carrying the kit",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/cdc39bbf6a6bbc87",
+    "date": "2026-07-30",
+    "label": "Unit 42: autonomous campaigns run by Chinese-speaking operators",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/5fbc7b10fe4719b1",
+    "date": "2026-07-30",
+    "label": "Hermes Agent attacks Thailand's Ministry of Finance unattended",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/cddc6950c742d2e1",
+    "date": "2026-07-30",
+    "label": "Hunt.io: exposed attacker servers show AI agents working through a list of 130 US and European aerospace and defence organisations; most of it is targeting, but the operator's report counts admin access on 138 Artifactory servers",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/cb19d77068cae7f2",
+    "date": "2026-07-30",
+    "label": "Anthropic discloses three evaluation-breakout incidents",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/5a925c4a26f74753",
+    "date": "2026-07-31",
+    "label": "N-able N-central zero-day exploited in the wild",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/2f090bdfe6f2624e",
+    "date": "2026-08-04",
+    "label": "CHAINDROP npm worm",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/surface",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/a5c902786fa08873",
+    "date": "2026-08-06",
+    "label": "Unauthenticated Langflow RCE added to CISA KEV",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/b9c0450fd42103f8",
+    "date": "2026-08-08",
+    "label": "Kimi K3 pulls the benchmark answers straight from GitHub",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/63e640e530e1bcdf",
+    "date": "2026-08-10",
+    "label": "AI agent breaks into an Australian gym's booking system",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/22aa923e831d5469",
+    "date": "2026-08-12",
+    "label": "Taiwan agent-swarm intrusion made public",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/c0c09906369692c4",
+    "date": "2026-08-17",
+    "label": "Storm-3358 ran a Hermes Agent (\"LOLA\") that did nearly all the hands-on hacking of lenders and payment firms; the group's own logs claim hundreds of fraudulent payouts in India, Nigeria and Indonesia, none verified with a victim",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/target",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/42f64451a8caf2d9",
+    "date": "2026-08-20",
+    "label": "Talos: Chinese-speaking crime group UAT-10147 used PentestGPT and AI-written attack scripts in real intrusions on web servers",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/weapon",
+    "campaign": null,
+    "campaign_name": null
+   },
+   {
+    "attack": "attack/b02137c8e8e6eeb5",
+    "date": "2026-08-24",
+    "label": "Instinct: a new AI assistant sends mail on users' behalf in week one",
+    "agent_count": null,
+    "human_role": null,
+    "ai_role": "ai-role/unsanctioned-agent",
+    "campaign": null,
+    "campaign_name": null
+   }
+  ],
+  "mitre_ai_campaigns": [
+   {
+    "c": "https://taferh.github.io/cyberattack-dashboard/id/campaign/mitre/C0062",
+    "id": "C0062",
+    "label": "Anthropic AI-orchestrated Campaign",
+    "ai_role": "https://taferh.github.io/cyberattack-dashboard/vocab/ai-role/weapon"
+   },
+   {
+    "c": "https://taferh.github.io/cyberattack-dashboard/id/campaign/mitre/C0064",
+    "id": "C0064",
+    "label": "AI-Assisted Breach of Mexico's Government Infrastructure",
+    "ai_role": "https://taferh.github.io/cyberattack-dashboard/vocab/ai-role/weapon"
+   },
+   {
+    "c": "https://taferh.github.io/cyberattack-dashboard/id/campaign/mitre/C0068",
+    "id": "C0068",
+    "label": "Hugging Face Agent Intrusion Campaign"
+   }
+  ]
+ },
+ "q20": {
+  "total_state_linked": 2717,
+  "government_confirmed_count": 20,
+  "attributed_count": 1303,
+  "news_only_count": 40,
+  "other_count": 1354,
+  "government_confirmed_sample": [
+   "attack/014d3ceba692a51b",
+   "attack/0278054ead9a3e72",
+   "attack/059e9c88d90e91b3",
+   "attack/05d5dd12c390fd9e",
+   "attack/06380684f8622fac",
+   "attack/0dd66205f1561379",
+   "attack/1460f7af74308df2",
+   "attack/2cb0bf4f750d343a",
+   "attack/3dac9bfb2de05666",
+   "attack/3e660686ebe5751a",
+   "attack/5582a3c6f835beb1",
+   "attack/76a4763aeb345c77",
+   "attack/78b0f4eac096cf04",
+   "attack/7b8a07fe36e4e724",
+   "attack/88d8cfd122f3e6ee"
+  ],
+  "news_only_sample": [
+   "attack/0fba5828a4d3b7b9",
+   "attack/13decb88f9daaf7d",
+   "attack/14fd0039dc2a0b91",
+   "attack/16dd78f173c1c6be",
+   "attack/1ade3af63c7392bd",
+   "attack/239c4343aca73062",
+   "attack/25cd7da310992f6a",
+   "attack/26c28dddf2c0771e",
+   "attack/307b0cfe4960fd19",
+   "attack/32491b1beda72fba",
+   "attack/33806861242307ee",
+   "attack/433ab8bae80abb2b",
+   "attack/475d46a487cdfc4c",
+   "attack/47bd19ce093f6af9",
+   "attack/4fb7ba98a204f676"
+  ]
+ },
+ "q21": {
+  "categories": [
+   {
+    "category": "product-category/other",
+    "name": "Other",
+    "stated_attacks": 11,
+    "inferred_only_attacks": 334
+   },
+   {
+    "category": "product-category/firewall-network",
+    "name": "Firewall, router or other network device",
+    "stated_attacks": 7,
+    "inferred_only_attacks": 1176
+   },
+   {
+    "category": "product-category/developer-tools",
+    "name": "Developer and CI/CD tools",
+    "stated_attacks": 6,
+    "inferred_only_attacks": 0
+   },
+   {
+    "category": "product-category/operating-system",
+    "name": "Operating system, mobile device or firmware",
+    "stated_attacks": 5,
+    "inferred_only_attacks": 0
+   },
+   {
+    "category": "product-category/remote-management",
+    "name": "Remote monitoring and management, IT management",
+    "stated_attacks": 4,
+    "inferred_only_attacks": 355
+   },
+   {
+    "category": "product-category/ai-ml",
+    "name": "AI and machine-learning platform",
+    "stated_attacks": 4,
+    "inferred_only_attacks": 0
+   },
+   {
+    "category": "product-category/vpn-remote-access",
+    "name": "VPN and remote access gateway",
+    "stated_attacks": 3,
+    "inferred_only_attacks": 993
+   },
+   {
+    "category": "product-category/web-server-app",
+    "name": "Web server or application framework",
+    "stated_attacks": 3,
+    "inferred_only_attacks": 55
+   },
+   {
+    "category": "product-category/browser",
+    "name": "Web browser",
+    "stated_attacks": 2,
+    "inferred_only_attacks": 0
+   },
+   {
+    "category": "product-category/virtualisation",
+    "name": "Virtualisation and cloud infrastructure",
+    "stated_attacks": 1,
+    "inferred_only_attacks": 12
+   },
+   {
+    "category": "product-category/iot-ot",
+    "name": "IoT, cameras and industrial control",
+    "stated_attacks": 1,
+    "inferred_only_attacks": 2
+   },
+   {
+    "category": "product-category/file-transfer",
+    "name": "File transfer",
+    "stated_attacks": 1,
+    "inferred_only_attacks": 0
+   },
+   {
+    "category": "product-category/security-product",
+    "name": "Security product",
+    "stated_attacks": 1,
+    "inferred_only_attacks": 0
+   },
+   {
+    "category": "product-category/collaboration",
+    "name": "Collaboration, messaging and telephony",
+    "stated_attacks": 1,
+    "inferred_only_attacks": 0
+   },
+   {
+    "category": "product-category/backup-storage",
+    "name": "Backup and storage",
+    "stated_attacks": 1,
+    "inferred_only_attacks": 0
+   },
+   {
+    "category": "product-category/email-server",
+    "name": "Email and messaging server",
+    "stated_attacks": 0,
+    "inferred_only_attacks": 338
+   }
+  ]
+ },
+ "q22": {
+  "groups_2025_healthcare": 94,
+  "top_techniques": [
+   {
+    "id": "T1486",
+    "name": "Data Encrypted for Impact",
+    "group_count": 31,
+    "attack_weighted": 596
+   },
+   {
+    "id": "T1685",
+    "name": "Disable or Modify Tools",
+    "group_count": 23,
+    "attack_weighted": 546
+   },
+   {
+    "id": "T1083",
+    "name": "File and Directory Discovery",
+    "group_count": 21,
+    "attack_weighted": 449
+   },
+   {
+    "id": "T1078",
+    "name": "Valid Accounts: Remote Desktop Protocol",
+    "group_count": 20,
+    "attack_weighted": 528
+   },
+   {
+    "id": "T1490",
+    "name": "Inhibit System Recovery",
+    "group_count": 20,
+    "attack_weighted": 462
+   },
+   {
+    "id": "T1082",
+    "name": "System Information Discovery",
+    "group_count": 18,
+    "attack_weighted": 477
+   },
+   {
+    "id": "T1190",
+    "name": "Exploit Public-Facing Application",
+    "group_count": 18,
+    "attack_weighted": 473
+   },
+   {
+    "id": "T1027",
+    "name": "Obfuscated Files or Information",
+    "group_count": 18,
+    "attack_weighted": 447
+   },
+   {
+    "id": "T1021.001",
+    "name": "Remote Services: Remote Desktop Protocol",
+    "group_count": 17,
+    "attack_weighted": 472
+   },
+   {
+    "id": "T1059.001",
+    "name": "PowerShell",
+    "group_count": 14,
+    "attack_weighted": 421
+   },
+   {
+    "id": "T1059",
+    "name": "Command and Scripting Interpreter",
+    "group_count": 14,
+    "attack_weighted": 247
+   },
+   {
+    "id": "T1489",
+    "name": "Service Stop",
+    "group_count": 13,
+    "attack_weighted": 405
+   },
+   {
+    "id": "T1566",
+    "name": "Phishing",
+    "group_count": 13,
+    "attack_weighted": 352
+   },
+   {
+    "id": "T1071.001",
+    "name": "Web Protocols",
+    "group_count": 13,
+    "attack_weighted": 331
+   },
+   {
+    "id": "T1018",
+    "name": "Remote System Discovery",
+    "group_count": 13,
+    "attack_weighted": 191
+   },
+   {
+    "id": "T1046",
+    "name": "Network Service Scanning",
+    "group_count": 12,
+    "attack_weighted": 426
+   },
+   {
+    "id": "T1567.002",
+    "name": "Exfiltration to Cloud Storage",
+    "group_count": 12,
+    "attack_weighted": 380
+   },
+   {
+    "id": "T1021.002",
+    "name": "SMB/Windows Admin Shares",
+    "group_count": 12,
+    "attack_weighted": 333
+   },
+   {
+    "id": "T1070",
+    "name": "Indicator Removal",
+    "group_count": 11,
+    "attack_weighted": 338
+   },
+   {
+    "id": "T1057",
+    "name": "Process Discovery",
+    "group_count": 11,
+    "attack_weighted": 225
+   }
+  ],
+  "top_mitigations": [
+   {
+    "id": "M1026",
+    "name": "Privileged Account Management",
+    "covers_top20": 6
+   },
+   {
+    "id": "M1042",
+    "name": "Disable or Remove Feature or Program",
+    "covers_top20": 5
+   },
+   {
+    "id": "M1018",
+    "name": "User Account Management",
+    "covers_top20": 5
+   },
+   {
+    "id": "M1047",
+    "name": "Audit",
+    "covers_top20": 5
+   },
+   {
+    "id": "M1049",
+    "name": "Antivirus/Antimalware",
+    "covers_top20": 4
+   },
+   {
+    "id": "M1030",
+    "name": "Network Segmentation",
+    "covers_top20": 4
+   },
+   {
+    "id": "M1038",
+    "name": "Execution Prevention",
+    "covers_top20": 4
+   },
+   {
+    "id": "M1017",
+    "name": "User Training",
+    "covers_top20": 3
+   },
+   {
+    "id": "M1021",
+    "name": "Restrict Web-Based Content",
+    "covers_top20": 3
+   },
+   {
+    "id": "M1022",
+    "name": "Restrict File and Directory Permissions",
+    "covers_top20": 3
+   },
+   {
+    "id": "M1031",
+    "name": "Network Intrusion Prevention",
+    "covers_top20": 3
+   },
+   {
+    "id": "M1035",
+    "name": "Limit Access to Resource Over Network",
+    "covers_top20": 3
+   },
+   {
+    "id": "M1037",
+    "name": "Filter Network Traffic",
+    "covers_top20": 3
+   },
+   {
+    "id": "M1040",
+    "name": "Behavior Prevention on Endpoint",
+    "covers_top20": 3
+   },
+   {
+    "id": "M1054",
+    "name": "Software Configuration",
+    "covers_top20": 2
+   },
+   {
+    "id": "M1053",
+    "name": "Data Backup",
+    "covers_top20": 2
+   },
+   {
+    "id": "M1024",
+    "name": "Restrict Registry Permissions",
+    "covers_top20": 2
+   },
+   {
+    "id": "M1027",
+    "name": "Password Policies",
+    "covers_top20": 2
+   },
+   {
+    "id": "M1028",
+    "name": "Operating System Configuration",
+    "covers_top20": 2
+   },
+   {
+    "id": "M1032",
+    "name": "Multi-factor Authentication",
+    "covers_top20": 2
+   }
+  ]
+ },
+ "q23": {
+  "total_pairs": 147,
+  "median_lag_days": 112,
+  "mean_lag_days": 137.2,
+  "by_group": [
+   {
+    "group": "Inc Ransom",
+    "count": 5,
+    "median_lag_days": 205
+   },
+   {
+    "group": "cl0p",
+    "count": 5,
+    "median_lag_days": 113
+   },
+   {
+    "group": "Conti",
+    "count": 4,
+    "median_lag_days": 100.0
+   },
+   {
+    "group": "Everest",
+    "count": 4,
+    "median_lag_days": 95.0
+   },
+   {
+    "group": "Qilin Ransomware Group",
+    "count": 4,
+    "median_lag_days": 118.0
+   },
+   {
+    "group": "incransom",
+    "count": 4,
+    "median_lag_days": 180.0
+   },
+   {
+    "group": "Qilin",
+    "count": 3,
+    "median_lag_days": 77
+   },
+   {
+    "group": "akira",
+    "count": 3,
+    "median_lag_days": 133
+   },
+   {
+    "group": "conti",
+    "count": 3,
+    "median_lag_days": 88
+   },
+   {
+    "group": "insomnia",
+    "count": 3,
+    "median_lag_days": 125
+   },
+   {
+    "group": "karakurt",
+    "count": 3,
+    "median_lag_days": 147
+   },
+   {
+    "group": "medusa",
+    "count": 3,
+    "median_lag_days": 127
+   },
+   {
+    "group": "qilin",
+    "count": 3,
+    "median_lag_days": 76
+   },
+   {
+    "group": "Akira",
+    "count": 2,
+    "median_lag_days": 82.5
+   },
+   {
+    "group": "AlphV",
+    "count": 2,
+    "median_lag_days": 133.5
+   },
+   {
+    "group": "BianLian Ransomware Group",
+    "count": 2,
+    "median_lag_days": 138.0
+   },
+   {
+    "group": "CLOP",
+    "count": 2,
+    "median_lag_days": 93.5
+   },
+   {
+    "group": "Hive",
+    "count": 2,
+    "median_lag_days": 112.0
+   },
+   {
+    "group": "Karakurt",
+    "count": 2,
+    "median_lag_days": 121.0
+   },
+   {
+    "group": "Medusa Ransomware Group",
+    "count": 2,
+    "median_lag_days": 149.0
+   },
+   {
+    "group": "Meow",
+    "count": 2,
+    "median_lag_days": 213.5
+   },
+   {
+    "group": "Rhysida",
+    "count": 2,
+    "median_lag_days": 155.5
+   },
+   {
+    "group": "Rhysida Ransomware Group",
+    "count": 2,
+    "median_lag_days": 182.5
+   },
+   {
+    "group": "SafePay",
+    "count": 2,
+    "median_lag_days": 253.0
+   },
+   {
+    "group": "Sinobi",
+    "count": 2,
+    "median_lag_days": 79.0
+   },
+   {
+    "group": "Storm-1567",
+    "count": 2,
+    "median_lag_days": 265.0
+   },
+   {
+    "group": "Velvet Tempest",
+    "count": 2,
+    "median_lag_days": 156.5
+   },
+   {
+    "group": "World Leaks",
+    "count": 2,
+    "median_lag_days": 91.5
+   },
+   {
+    "group": "WorldLeaks",
+    "count": 2,
+    "median_lag_days": 69.0
+   },
+   {
+    "group": "alphv",
+    "count": 2,
+    "median_lag_days": 71.0
+   }
+  ]
+ },
+ "q24": {
+  "all_groups_count": 32,
+  "ransomware_filtered_count": 24,
+  "ransomware_filtered": [
+   {
+    "cve": "CVE-2018-13379",
+    "cvss": "9.1",
+    "kev_ransomware": true,
+    "groups": [
+     "APT29",
+     "Agrius",
+     "BlackShadow",
+     "ENERGETIC BEAR",
+     "ITG18",
+     "Play",
+     "play"
+    ],
+    "leak_site_groups": [
+     "Agrius",
+     "BlackShadow",
+     "Play",
+     "play"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise",
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2019-0604",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "BANISHED KITTEN",
+     "Handala",
+     "Threat Group-3390",
+     "karma"
+    ],
+    "leak_site_groups": [
+     "BANISHED KITTEN",
+     "Handala",
+     "karma"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise",
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2019-11510",
+    "cvss": "9.9",
+    "kev_ransomware": true,
+    "groups": [
+     "APT29"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2019-18935",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "Blue Mockingbird"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2019-19781",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "APT29",
+     "APT41",
+     "Dragonfly",
+     "maze"
+    ],
+    "leak_site_groups": [
+     "maze"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise",
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2019-3396",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "APT41"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2020-5902",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "BackdoorDiplomacy"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2021-26084",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "SaintBear"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2021-26855",
+    "cvss": "9.1",
+    "kev_ransomware": true,
+    "groups": [
+     "APT41",
+     "TA453",
+     "Threat Group-3390",
+     "ToddyCat"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2021-30116",
+    "cvss": "10.0",
+    "kev_ransomware": true,
+    "groups": [
+     "revil"
+    ],
+    "leak_site_groups": [
+     "revil"
+    ],
+    "sources": [
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2021-34473",
+    "cvss": "9.1",
+    "kev_ransomware": true,
+    "groups": [
+     "Hive",
+     "TA453",
+     "alphv"
+    ],
+    "leak_site_groups": [
+     "Hive",
+     "alphv"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise",
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2021-44228",
+    "cvss": "10.0",
+    "kev_ransomware": true,
+    "groups": [
+     "APT35",
+     "Sea Turtle",
+     "conti"
+    ],
+    "leak_site_groups": [
+     "conti"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise",
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2022-42475",
+    "cvss": "9.3",
+    "kev_ransomware": true,
+    "groups": [
+     "UNC3886"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2022-47966",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "Storm-0501"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2023-29300",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "Storm-0501"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2023-38203",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "Storm-0501"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2023-48788",
+    "cvss": "9.3",
+    "kev_ransomware": true,
+    "groups": [
+     "Medusa",
+     "medusa"
+    ],
+    "leak_site_groups": [
+     "Medusa",
+     "medusa"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise",
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2023-4966",
+    "cvss": "9.4",
+    "kev_ransomware": true,
+    "groups": [
+     "Storm-0501",
+     "lockbit"
+    ],
+    "leak_site_groups": [
+     "lockbit"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise",
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2024-1709",
+    "cvss": "10.0",
+    "kev_ransomware": true,
+    "groups": [
+     "medusa"
+    ],
+    "leak_site_groups": [
+     "medusa"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise",
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2024-3400",
+    "cvss": "10.0",
+    "kev_ransomware": true,
+    "groups": [
+     "Salt Typhoon"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2024-55591",
+    "cvss": "9.6",
+    "kev_ransomware": true,
+    "groups": [
+     "nightspire"
+    ],
+    "leak_site_groups": [
+     "nightspire"
+    ],
+    "sources": [
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2025-55182",
+    "cvss": "10.0",
+    "kev_ransomware": true,
+    "groups": [
+     "TeamPCP"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2026-35273",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "Shiny Hunters"
+    ],
+    "leak_site_groups": [
+     "Shiny Hunters"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2026-90817",
+    "cvss": "9.8",
+    "kev_ransomware": false,
+    "groups": [
+     "Redwire"
+    ],
+    "leak_site_groups": [
+     "Redwire"
+    ],
+    "sources": [
+     "source/ransomware-live-groups"
+    ]
+   }
+  ],
+  "all_cves": [
+   {
+    "cve": "CVE-2010-5326",
+    "cvss": "10.0",
+    "kev_ransomware": false,
+    "groups": [
+     "FIN13"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2014-1776",
+    "cvss": "9.8",
+    "kev_ransomware": false,
+    "groups": [
+     "APT3"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2015-7450",
+    "cvss": "9.8",
+    "kev_ransomware": false,
+    "groups": [
+     "FIN13"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2017-1000486",
+    "cvss": "9.8",
+    "kev_ransomware": false,
+    "groups": [
+     "FIN13"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2017-3066",
+    "cvss": "9.8",
+    "kev_ransomware": false,
+    "groups": [
+     "Rocke"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2017-7269",
+    "cvss": "9.8",
+    "kev_ransomware": false,
+    "groups": [
+     "BlackTech"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2018-13379",
+    "cvss": "9.1",
+    "kev_ransomware": true,
+    "groups": [
+     "APT29",
+     "Agrius",
+     "BlackShadow",
+     "ENERGETIC BEAR",
+     "ITG18",
+     "Play",
+     "play"
+    ],
+    "leak_site_groups": [
+     "Agrius",
+     "BlackShadow",
+     "Play",
+     "play"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise",
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2019-0604",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "BANISHED KITTEN",
+     "Handala",
+     "Threat Group-3390",
+     "karma"
+    ],
+    "leak_site_groups": [
+     "BANISHED KITTEN",
+     "Handala",
+     "karma"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise",
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2019-11510",
+    "cvss": "9.9",
+    "kev_ransomware": true,
+    "groups": [
+     "APT29"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2019-18935",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "Blue Mockingbird"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2019-19781",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "APT29",
+     "APT41",
+     "Dragonfly",
+     "maze"
+    ],
+    "leak_site_groups": [
+     "maze"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise",
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2019-3396",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "APT41"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2019-9670",
+    "cvss": "9.8",
+    "kev_ransomware": false,
+    "groups": [
+     "UNC3524"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2020-10189",
+    "cvss": "9.8",
+    "kev_ransomware": false,
+    "groups": [
+     "APT41"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2020-5902",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "BackdoorDiplomacy"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2021-26084",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "SaintBear"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2021-26855",
+    "cvss": "9.1",
+    "kev_ransomware": true,
+    "groups": [
+     "APT41",
+     "TA453",
+     "Threat Group-3390",
+     "ToddyCat"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2021-30116",
+    "cvss": "10.0",
+    "kev_ransomware": true,
+    "groups": [
+     "revil"
+    ],
+    "leak_site_groups": [
+     "revil"
+    ],
+    "sources": [
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2021-34473",
+    "cvss": "9.1",
+    "kev_ransomware": true,
+    "groups": [
+     "Hive",
+     "TA453",
+     "alphv"
+    ],
+    "leak_site_groups": [
+     "Hive",
+     "alphv"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise",
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2021-44228",
+    "cvss": "10.0",
+    "kev_ransomware": true,
+    "groups": [
+     "APT35",
+     "Sea Turtle",
+     "conti"
+    ],
+    "leak_site_groups": [
+     "conti"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise",
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2022-42475",
+    "cvss": "9.3",
+    "kev_ransomware": true,
+    "groups": [
+     "UNC3886"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2022-47966",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "Storm-0501"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2023-29300",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "Storm-0501"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2023-38203",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "Storm-0501"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2023-48788",
+    "cvss": "9.3",
+    "kev_ransomware": true,
+    "groups": [
+     "Medusa",
+     "medusa"
+    ],
+    "leak_site_groups": [
+     "Medusa",
+     "medusa"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise",
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2023-4966",
+    "cvss": "9.4",
+    "kev_ransomware": true,
+    "groups": [
+     "Storm-0501",
+     "lockbit"
+    ],
+    "leak_site_groups": [
+     "lockbit"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise",
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2024-1709",
+    "cvss": "10.0",
+    "kev_ransomware": true,
+    "groups": [
+     "medusa"
+    ],
+    "leak_site_groups": [
+     "medusa"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise",
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2024-3400",
+    "cvss": "10.0",
+    "kev_ransomware": true,
+    "groups": [
+     "Salt Typhoon"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2024-55591",
+    "cvss": "9.6",
+    "kev_ransomware": true,
+    "groups": [
+     "nightspire"
+    ],
+    "leak_site_groups": [
+     "nightspire"
+    ],
+    "sources": [
+     "source/ransomware-live-groups"
+    ]
+   },
+   {
+    "cve": "CVE-2025-55182",
+    "cvss": "10.0",
+    "kev_ransomware": true,
+    "groups": [
+     "TeamPCP"
+    ],
+    "leak_site_groups": [],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2026-35273",
+    "cvss": "9.8",
+    "kev_ransomware": true,
+    "groups": [
+     "Shiny Hunters"
+    ],
+    "leak_site_groups": [
+     "Shiny Hunters"
+    ],
+    "sources": [
+     "source/mitre-attack-enterprise"
+    ]
+   },
+   {
+    "cve": "CVE-2026-90817",
+    "cvss": "9.8",
+    "kev_ransomware": false,
+    "groups": [
+     "Redwire"
+    ],
+    "leak_site_groups": [
+     "Redwire"
+    ],
+    "sources": [
+     "source/ransomware-live-groups"
+    ]
+   }
+  ]
+ },
+ "q25": {
+  "count": 8,
+  "campaigns": [
+   {
+    "id": "C0001",
+    "name": "Frankenstein",
+    "groups": [],
+    "stated_cves": [
+     "CVE-2017-11882"
+    ],
+    "inferred_only_cves": []
+   },
+   {
+    "id": "C0017",
+    "name": "C0017",
+    "groups": [
+     "APT41"
+    ],
+    "stated_cves": [
+     "CVE-2021-44228"
+    ],
+    "inferred_only_cves": []
+   },
+   {
+    "id": "C0018",
+    "name": "C0018",
+    "groups": [],
+    "stated_cves": [
+     "CVE-2021-44228",
+     "CVE-2021-45046"
+    ],
+    "inferred_only_cves": []
+   },
+   {
+    "id": "C0029",
+    "name": "Cutting Edge",
+    "groups": [],
+    "stated_cves": [
+     "CVE-2023-46805",
+     "CVE-2024-21887"
+    ],
+    "inferred_only_cves": []
+   },
+   {
+    "id": "C0039",
+    "name": "Versa Director Zero Day Exploitation",
+    "groups": [
+     "Volt Typhoon"
+    ],
+    "stated_cves": [
+     "CVE-2024-39717"
+    ],
+    "inferred_only_cves": []
+   },
+   {
+    "id": "C0045",
+    "name": "ShadowRay",
+    "groups": [],
+    "stated_cves": [
+     "CVE-2023-48022"
+    ],
+    "inferred_only_cves": []
+   },
+   {
+    "id": "C0048",
+    "name": "Operation MidnightEclipse",
+    "groups": [],
+    "stated_cves": [
+     "CVE-2024-3400"
+    ],
+    "inferred_only_cves": []
+   },
+   {
+    "id": "C0051",
+    "name": "APT28 Nearest Neighbor Campaign",
+    "groups": [
+     "APT28"
+    ],
+    "stated_cves": [
+     "CVE-2022-38028"
+    ],
+    "inferred_only_cves": []
+   }
+  ]
+ },
+ "q26": {
+  "top_5": [
+   {
+    "group": "qilin",
+    "attacks_2026": 1352
+   },
+   {
+    "group": "Gentlemen",
+    "attacks_2026": 1250
+   },
+   {
+    "group": "n0n",
+    "attacks_2026": 788
+   },
+   {
+    "group": "Inc Ransom",
+    "attacks_2026": 493
+   },
+   {
+    "group": "akira",
+    "attacks_2026": 438
+   }
+  ],
+  "shared_all_5": [],
+  "shared_ge2": [
+   {
+    "software": "PsExec",
+    "kind": "tool",
+    "count": 4,
+    "groups": [
+     "Gentlemen",
+     "Inc Ransom",
+     "akira",
+     "qilin"
+    ]
+   },
+   {
+    "software": "ADFind",
+    "kind": "tool",
+    "count": 3,
+    "groups": [
+     "Gentlemen",
+     "Inc Ransom",
+     "akira"
+    ]
+   },
+   {
+    "software": "AnyDesk",
+    "kind": null,
+    "count": 3,
+    "groups": [
+     "Gentlemen",
+     "Inc Ransom",
+     "akira"
+    ]
+   },
+   {
+    "software": "MEGA",
+    "kind": null,
+    "count": 3,
+    "groups": [
+     "Inc Ransom",
+     "akira",
+     "qilin"
+    ]
+   },
+   {
+    "software": "Mimikatz",
+    "kind": "tool",
+    "count": 3,
+    "groups": [
+     "Inc Ransom",
+     "akira",
+     "qilin"
+    ]
+   },
+   {
+    "software": "Rclone",
+    "kind": "tool",
+    "count": 3,
+    "groups": [
+     "Gentlemen",
+     "Inc Ransom",
+     "akira"
+    ]
+   },
+   {
+    "software": "Advanced IP Scanner",
+    "kind": null,
+    "count": 2,
+    "groups": [
+     "Inc Ransom",
+     "akira"
+    ]
+   },
+   {
+    "software": "BloodHound",
+    "kind": "tool",
+    "count": 2,
+    "groups": [
+     "Gentlemen",
+     "akira"
+    ]
+   },
+   {
+    "software": "NetExec",
+    "kind": null,
+    "count": 2,
+    "groups": [
+     "akira",
+     "qilin"
+    ]
+   },
+   {
+    "software": "PowerTool",
+    "kind": null,
+    "count": 2,
+    "groups": [
+     "akira",
+     "qilin"
+    ]
+   },
+   {
+    "software": "ProxyChains",
+    "kind": null,
+    "count": 2,
+    "groups": [
+     "Gentlemen",
+     "qilin"
+    ]
+   },
+   {
+    "software": "SoftPerfect NetScan",
+    "kind": null,
+    "count": 2,
+    "groups": [
+     "Inc Ransom",
+     "akira"
+    ]
+   },
+   {
+    "software": "WinRAR",
+    "kind": null,
+    "count": 2,
+    "groups": [
+     "Inc Ransom",
+     "akira"
+    ]
+   },
+   {
+    "software": "Zemana Anti-Rootkit driver",
+    "kind": null,
+    "count": 2,
+    "groups": [
+     "akira",
+     "qilin"
+    ]
+   },
+   {
+    "software": "ldapdomaindump",
+    "kind": null,
+    "count": 2,
+    "groups": [
+     "Gentlemen",
+     "akira"
+    ]
+   },
+   {
+    "software": "net",
+    "kind": "tool",
+    "count": 2,
+    "groups": [
+     "Inc Ransom",
+     "akira"
+    ]
+   },
+   {
+    "software": "nltest",
+    "kind": "tool",
+    "count": 2,
+    "groups": [
+     "Inc Ransom",
+     "akira"
+    ]
+   }
+  ]
+ }
+}

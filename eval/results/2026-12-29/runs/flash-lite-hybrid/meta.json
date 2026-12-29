@@ -1,0 +1,48 @@
+{
+ "timestamp": "2026-12-29T14:05:31+00:00",
+ "model": "gemini-3.5-flash-lite",
+ "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+ "graph_mode": "hybrid",
+ "reasoning_effort": null,
+ "setups": [
+  "2-database-alone",
+  "3-graph-plus-ai"
+ ],
+ "question_ids": [
+  "q01",
+  "q02",
+  "q03",
+  "q04",
+  "q05",
+  "q06",
+  "q07",
+  "q08",
+  "q09",
+  "q10",
+  "q11",
+  "q12",
+  "q13",
+  "q14",
+  "q15",
+  "q16",
+  "q17",
+  "q18",
+  "q19",
+  "q20",
+  "q21",
+  "q22",
+  "q23",
+  "q24",
+  "q25",
+  "q26"
+ ],
+ "articles_count": 0,
+ "article_date_range": null,
+ "usage": {
+  "calls": 266,
+  "prompt_tokens": 1410859,
+  "completion_tokens": 29349
+ },
+ "github_run_id": 52535606118,
+ "note": "Small-model hybrid ablation after impact_by_sector fix; legacy run-level usage ($0.50 uncached)."
+}

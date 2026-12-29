@@ -1,0 +1,473 @@
+{
+ "note": "Hand-scored against eval/questions.json and ground-truth.json on the frozen 2026-12-29 snapshot (ADR 0014).",
+ "scores": [
+  {
+   "id": "q01",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q01",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q02",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q02",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q03",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q03",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q04",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q04",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q05",
+   "setup": "1-ai-alone",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q05",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q06",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q06",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q07",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q07",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q08",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q08",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q09",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": 0,
+   "comment": ""
+  },
+  {
+   "id": "q09",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": ""
+  },
+  {
+   "id": "q10",
+   "setup": "1-ai-alone",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q10",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q11",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q11",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q12",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 1,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q12",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q13",
+   "setup": "1-ai-alone",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q13",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q14",
+   "setup": "1-ai-alone",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q14",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q15",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q15",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q16",
+   "setup": "1-ai-alone",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q16",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q17",
+   "setup": "1-ai-alone",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q17",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q18",
+   "setup": "1-ai-alone",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q18",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q19",
+   "setup": "1-ai-alone",
+   "correct": 2,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q19",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q20",
+   "setup": "1-ai-alone",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": ""
+  },
+  {
+   "id": "q20",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": ""
+  },
+  {
+   "id": "q21",
+   "setup": "1-ai-alone",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q21",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q22",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q22",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q23",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": 0,
+   "comment": ""
+  },
+  {
+   "id": "q23",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": "129 US healthcare pairs of 147 total across 49 groups; full per-group table cut by step cap."
+  },
+  {
+   "id": "q24",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q24",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q25",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q25",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q26",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q26",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  }
+ ]
+}

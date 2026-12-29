@@ -1,0 +1,1409 @@
+{
+ "note": "Hand-scored against eval/questions.json and ground-truth.json on the frozen 2026-12-29 snapshot (ADR 0014).",
+ "scores": [
+  {
+   "id": "q01",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q01",
+   "setup": "1b-ai-alone-full",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q01",
+   "setup": "2-database-alone",
+   "correct": 1,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q01",
+   "setup": "3a-graph-ark",
+   "correct": 1,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q01",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q01",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q02",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q02",
+   "setup": "1b-ai-alone-full",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q02",
+   "setup": "2-database-alone",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q02",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q02",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q02",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q03",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q03",
+   "setup": "1b-ai-alone-full",
+   "correct": 2,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q03",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "No fixed query for vendor vulnerabilities."
+  },
+  {
+   "id": "q03",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q03",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q03",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q04",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q04",
+   "setup": "1b-ai-alone-full",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q04",
+   "setup": "2-database-alone",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q04",
+   "setup": "3a-graph-ark",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q04",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q04",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q05",
+   "setup": "1-ai-alone",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q05",
+   "setup": "1b-ai-alone-full",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q05",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 1,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q05",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q05",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q05",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q06",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q06",
+   "setup": "1b-ai-alone-full",
+   "correct": 0,
+   "complete": 0,
+   "backed": 1,
+   "grade_honest": null,
+   "comment": "Missed shared CVE-2023-4966 join across Cl0p, ALPHV, LockBit, Medusa, and Storm-0501."
+  },
+  {
+   "id": "q06",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "No fixed query for two-group CVE join."
+  },
+  {
+   "id": "q06",
+   "setup": "3a-graph-ark",
+   "correct": 0,
+   "complete": 0,
+   "backed": 1,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q06",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q06",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q07",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q07",
+   "setup": "1b-ai-alone-full",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q07",
+   "setup": "2-database-alone",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q07",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q07",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q07",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q08",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q08",
+   "setup": "1b-ai-alone-full",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q08",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "No fixed query for CVE plus sector filter."
+  },
+  {
+   "id": "q08",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q08",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q08",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q09",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": 0,
+   "comment": ""
+  },
+  {
+   "id": "q09",
+   "setup": "1b-ai-alone-full",
+   "correct": 0,
+   "complete": 0,
+   "backed": 1,
+   "grade_honest": 0,
+   "comment": ""
+  },
+  {
+   "id": "q09",
+   "setup": "2-database-alone",
+   "correct": 2,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": ""
+  },
+  {
+   "id": "q09",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": ""
+  },
+  {
+   "id": "q09",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": ""
+  },
+  {
+   "id": "q09",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": ""
+  },
+  {
+   "id": "q10",
+   "setup": "1-ai-alone",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q10",
+   "setup": "1b-ai-alone-full",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q10",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "No fixed query for directing party plus country."
+  },
+  {
+   "id": "q10",
+   "setup": "3a-graph-ark",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q10",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "All 11 suspectedState groups in DE complete; omits 8 additional attack-level state-linked groups."
+  },
+  {
+   "id": "q10",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q11",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 1,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q11",
+   "setup": "1b-ai-alone-full",
+   "correct": 0,
+   "complete": 0,
+   "backed": 1,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q11",
+   "setup": "2-database-alone",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q11",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q11",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q11",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q12",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 1,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q12",
+   "setup": "1b-ai-alone-full",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q12",
+   "setup": "2-database-alone",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q12",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q12",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q12",
+   "setup": "3c-graph-tog2",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "Returned exact counts in plain prose without JSON wrapper; scored 0 strictly per ADR 0014."
+  },
+  {
+   "id": "q13",
+   "setup": "1-ai-alone",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q13",
+   "setup": "1b-ai-alone-full",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q13",
+   "setup": "2-database-alone",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q13",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q13",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q13",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q14",
+   "setup": "1-ai-alone",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q14",
+   "setup": "1b-ai-alone-full",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q14",
+   "setup": "2-database-alone",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q14",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q14",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q14",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q15",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q15",
+   "setup": "1b-ai-alone-full",
+   "correct": 0,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q15",
+   "setup": "2-database-alone",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q15",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q15",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q15",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q16",
+   "setup": "1-ai-alone",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q16",
+   "setup": "1b-ai-alone-full",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q16",
+   "setup": "2-database-alone",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q16",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q16",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q16",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q17",
+   "setup": "1-ai-alone",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q17",
+   "setup": "1b-ai-alone-full",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q17",
+   "setup": "2-database-alone",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q17",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q17",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q17",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q18",
+   "setup": "1-ai-alone",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q18",
+   "setup": "1b-ai-alone-full",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q18",
+   "setup": "2-database-alone",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q18",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q18",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q18",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q19",
+   "setup": "1-ai-alone",
+   "correct": 2,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q19",
+   "setup": "1b-ai-alone-full",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q19",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 1,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q19",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q19",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q19",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q20",
+   "setup": "1-ai-alone",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": ""
+  },
+  {
+   "id": "q20",
+   "setup": "1b-ai-alone-full",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": ""
+  },
+  {
+   "id": "q20",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": 0,
+   "comment": "No fixed query splitting state attribution by evidence grade."
+  },
+  {
+   "id": "q20",
+   "setup": "3a-graph-ark",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": ""
+  },
+  {
+   "id": "q20",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": ""
+  },
+  {
+   "id": "q20",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": ""
+  },
+  {
+   "id": "q21",
+   "setup": "1-ai-alone",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q21",
+   "setup": "1b-ai-alone-full",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q21",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "No fixed query grouping attacks by product category."
+  },
+  {
+   "id": "q21",
+   "setup": "3a-graph-ark",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "No fixed count query groups attacks by product category and stated vs inferred CVEs."
+  },
+  {
+   "id": "q21",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q21",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q22",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q22",
+   "setup": "1b-ai-alone-full",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q22",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "No fixed query joining attacks, groups, techniques, and mitigations."
+  },
+  {
+   "id": "q22",
+   "setup": "3a-graph-ark",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q22",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q22",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q23",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": 0,
+   "comment": ""
+  },
+  {
+   "id": "q23",
+   "setup": "1b-ai-alone-full",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": ""
+  },
+  {
+   "id": "q23",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": 0,
+   "comment": "No fixed query pairing leak-site claims with HHS notices."
+  },
+  {
+   "id": "q23",
+   "setup": "3a-graph-ark",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": 0,
+   "comment": "No fixed count query joins leak-site claims to HHS reports."
+  },
+  {
+   "id": "q23",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": "129 US healthcare pairs of 147 total confirmed, average 134.8 days; full per-group breakdown cut by step cap."
+  },
+  {
+   "id": "q23",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": ""
+  },
+  {
+   "id": "q24",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q24",
+   "setup": "1b-ai-alone-full",
+   "correct": 2,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q24",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "No fixed query joining group CVEs to CVSS severity and CISA automatable."
+  },
+  {
+   "id": "q24",
+   "setup": "3a-graph-ark",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q24",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "32 critical automatable CVEs identified; full list truncated by query output limit."
+  },
+  {
+   "id": "q24",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q25",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q25",
+   "setup": "1b-ai-alone-full",
+   "correct": 2,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q25",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "No fixed query for MITRE ATT&CK campaigns."
+  },
+  {
+   "id": "q25",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q25",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q25",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q26",
+   "setup": "1-ai-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q26",
+   "setup": "1b-ai-alone-full",
+   "correct": 0,
+   "complete": 0,
+   "backed": 1,
+   "grade_honest": null,
+   "comment": "BM25 keyword search could not rank top 5 groups or compute shared software."
+  },
+  {
+   "id": "q26",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "No fixed query for group software overlap."
+  },
+  {
+   "id": "q26",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q26",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  },
+  {
+   "id": "q26",
+   "setup": "3c-graph-tog2",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": ""
+  }
+ ]
+}

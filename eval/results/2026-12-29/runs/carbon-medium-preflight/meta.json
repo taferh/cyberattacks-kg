@@ -1,0 +1,70 @@
+{
+ "timestamp": "2026-12-29T15:11:18+00:00",
+ "model": "gemini-4-carbon",
+ "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+ "graph_mode": "hybrid",
+ "max_steps": 20,
+ "reasoning_effort": "medium",
+ "setups": [
+  "1-ai-alone",
+  "1b-ai-alone-full",
+  "3a-graph-ark",
+  "3b-graph-hybrid",
+  "3c-graph-tog2"
+ ],
+ "question_ids": [
+  "q05",
+  "q22"
+ ],
+ "articles_count": 7459,
+ "structured_docs_count": 63069,
+ "article_date_range": [
+  "2002-01-01",
+  "2026-12-29"
+ ],
+ "usage": {
+  "calls": 113,
+  "prompt_tokens": 5404075,
+  "completion_tokens": 46679
+ },
+ "usage_by_setup": {
+  "1-ai-alone": {
+   "calls": 16,
+   "prompt_tokens": 332070,
+   "completion_tokens": 1495
+  },
+  "1b-ai-alone-full": {
+   "calls": 32,
+   "prompt_tokens": 2944032,
+   "completion_tokens": 10060
+  },
+  "3a-graph-ark": {
+   "calls": 20,
+   "prompt_tokens": 1207939,
+   "completion_tokens": 14378
+  },
+  "3b-graph-hybrid": {
+   "calls": 24,
+   "prompt_tokens": 474888,
+   "completion_tokens": 9233
+  },
+  "3c-graph-tog2": {
+   "calls": 21,
+   "prompt_tokens": 445146,
+   "completion_tokens": 11513
+  }
+ },
+ "chat_usage": {
+  "calls": 113,
+  "prompt_tokens": 5404075,
+  "completion_tokens": 46679
+ },
+ "github_run_id": 52547961574,
+ "max_calls_per_step": null,
+ "pricing_per_1m_usd": {
+  "input": 4.0,
+  "cached_input": 1.0,
+  "output": 20.0
+ },
+ "note": "Two-question (q05, q22) calibration run with unlimited parallel tool calls per step; cached_tokens not yet logged. On q22, 1b-ai-alone-full used 2,664,755 prompt tokens ($10.84 uncached, 26/94 groups partial) vs 181,892 prompt tokens ($0.86 uncached, exact 94/33/885/293) on 3b-graph-hybrid."
+}

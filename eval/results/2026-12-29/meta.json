@@ -1,0 +1,82 @@
+{
+ "snapshot_date": "2026-12-29",
+ "model": "gemini-4-helium",
+ "reasoning_effort": "medium",
+ "max_steps": 12,
+ "max_calls_per_step": 3,
+ "github_run_ids": {
+  "1a_1b_2": 52557409850,
+  "3a_3b_3c": 52560508920
+ },
+ "articles_count": 7459,
+ "structured_docs_count": 63069,
+ "setups": [
+  "1-ai-alone",
+  "1b-ai-alone-full",
+  "2-database-alone",
+  "3a-graph-ark",
+  "3b-graph-hybrid",
+  "3c-graph-tog2"
+ ],
+ "pricing_per_1m_usd": {
+  "input": 1.5,
+  "cached_input": 0.375,
+  "output": 7.5
+ },
+ "usage_by_setup": {
+  "1-ai-alone": {
+   "calls": 165,
+   "prompt_tokens": 3033187,
+   "cached_tokens": 2159262,
+   "completion_tokens": 24574,
+   "reasoning_tokens": 0,
+   "uncached_usd": 4.7341,
+   "cache_adjusted_usd": 2.3049
+  },
+  "1b-ai-alone-full": {
+   "calls": 189,
+   "prompt_tokens": 5243071,
+   "cached_tokens": 4020960,
+   "completion_tokens": 41631,
+   "reasoning_tokens": 0,
+   "uncached_usd": 8.1768,
+   "cache_adjusted_usd": 3.6533
+  },
+  "2-database-alone": {
+   "calls": 0,
+   "prompt_tokens": 0,
+   "cached_tokens": 0,
+   "completion_tokens": 0,
+   "reasoning_tokens": 0,
+   "uncached_usd": 0.0,
+   "cache_adjusted_usd": 0.0
+  },
+  "3a-graph-ark": {
+   "calls": 153,
+   "prompt_tokens": 1996062,
+   "cached_tokens": 1417917,
+   "completion_tokens": 34412,
+   "reasoning_tokens": 0,
+   "uncached_usd": 3.2522,
+   "cache_adjusted_usd": 1.657
+  },
+  "3b-graph-hybrid": {
+   "calls": 179,
+   "prompt_tokens": 1400463,
+   "cached_tokens": 874541,
+   "completion_tokens": 51580,
+   "reasoning_tokens": 0,
+   "uncached_usd": 2.4875,
+   "cache_adjusted_usd": 1.5037
+  },
+  "3c-graph-tog2": {
+   "calls": 191,
+   "prompt_tokens": 1687323,
+   "cached_tokens": 1115804,
+   "completion_tokens": 54852,
+   "reasoning_tokens": 0,
+   "uncached_usd": 2.9424,
+   "cache_adjusted_usd": 1.6871
+  }
+ }
+}

@@ -1,0 +1,155 @@
+{
+ "generated": "2026-12-29T14:03:28+00:00",
+ "raw_articles": {
+  "files": 5,
+  "unique_articles": 7459,
+  "min_published": "2002-01-01",
+  "max_published": "2026-12-29",
+  "languages": {
+   "en": 2811,
+   "ru": 484,
+   "es": 451,
+   "fr": 438,
+   "de": 367,
+   "unknown": 340,
+   "pt": 278,
+   "zh": 261,
+   "ko": 223,
+   "tr": 219,
+   "it": 202,
+   "pl": 193,
+   "el": 157,
+   "vi": 92,
+   "ro": 83
+  }
+ },
+ "graph": {
+  "total_attacks": 51139,
+  "attacks_by_source_kind": [
+   {
+    "kind": "https://taferh.github.io/cyberattack-dashboard/vocab/source-kind/leak-site-tracker",
+    "attacks": "36213"
+   },
+   {
+    "kind": "https://taferh.github.io/cyberattack-dashboard/vocab/source-kind/pipeline-rule",
+    "attacks": "13368"
+   },
+   {
+    "kind": "https://taferh.github.io/cyberattack-dashboard/vocab/source-kind/incident-dataset",
+    "attacks": "10557"
+   },
+   {
+    "kind": "https://taferh.github.io/cyberattack-dashboard/vocab/source-kind/regulator-notice",
+    "attacks": "3790"
+   },
+   {
+    "kind": "https://taferh.github.io/cyberattack-dashboard/vocab/source-kind/news",
+    "attacks": "2002"
+   }
+  ],
+  "claims_by_grade": [
+   {
+    "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+    "claims": "310365"
+   },
+   {
+    "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+    "claims": "102864"
+   },
+   {
+    "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/confirmed",
+    "claims": "49432"
+   },
+   {
+    "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/inferred",
+    "claims": "20876"
+   },
+   {
+    "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/speculative",
+    "claims": "2272"
+   }
+  ],
+  "inferred_claims_by_rule": [
+   {
+    "rule": "campaign-group-sector",
+    "claims": "9398"
+   },
+   {
+    "rule": "group-exploits-cve",
+    "claims": "9389"
+   },
+   {
+    "rule": "product-category",
+    "claims": "1470"
+   },
+   {
+    "rule": "campaign-cve-wave",
+    "claims": "206"
+   },
+   {
+    "rule": "campaign-cve-group",
+    "claims": "172"
+   },
+   {
+    "rule": "claim-later-reported",
+    "claims": "147"
+   },
+   {
+    "rule": "rollup-parent",
+    "claims": "94"
+   }
+  ],
+  "top_ransom_demands": [
+   {
+    "attack": "attack/bcdc88970a28c90e",
+    "victim_label": "Binance",
+    "ransom": "6360000000",
+    "source_label": "North Korea hacked 83% of all cryptocurrency stolen in 2026 — How can it be stopped?",
+    "quote": "Experts point out that this year's total is skewed by the record $6.36 billion theft from Binance in October."
+   },
+   {
+    "attack": "attack/dea984342d86f263",
+    "victim_label": "Км Профиль",
+    "ransom": "6300000000",
+    "source_label": "AI加速網路攻擊 專家警告2027年破壞恐怕只增不減 - 自由財經",
+    "quote": "其他網路攻擊事件，例如幣安63億美元（約新台幣2086.24億元）的加密貨幣竊盜案，以及新加坡樟宜機場170萬名旅客護照資料被盜案，也曾佔據新聞頭條，雖然目前尚未證實這些攻擊事件中使用了AI。"
+   },
+   {
+    "attack": "attack/0dd66205f1561379",
+    "victim_label": "Binance",
+    "ransom": "6300000000",
+    "source_label": "WSJ раскрыла детали атак хакеров КНДР по схеме «Похититель лиц»",
+    "quote": "По предварительной оценке биржи, злоумышленники похитили криптовалюту примерно на $6,3 млрд, что стало крупнейшей кражей в истории криптобирж."
+   },
+   {
+    "attack": "attack/889d4770739b0660",
+    "victim_label": "Binance Holdings",
+    "ransom": "6000000000",
+    "source_label": "COMMENT | AI cyberattacks – how they work and what can be done",
+    "quote": "Cyberattackers stole more than US$6 billion (RM25.1 billion) of cryptocurrency from the Binance exchange."
+   },
+   {
+    "attack": "attack/15b3dc46c6d43d57",
+    "victim_label": "Crédit Mutuel Arkéa group",
+    "ransom": "220000000",
+    "source_label": "No se salva ni la NASA: por qué ninguna organización está a salvo en la nueva era del cibercrimen",
+    "quote": "A este se suma el de Crédit Mutuel Arkéa, que a principios de noviembre dio a conocer el mayor ciberataque registrado hasta la fecha contra un banco francés, con el robo de unos 220 millones de euros,"
+   }
+  ]
+ },
+ "merges": {
+  "renamed_by_type": {
+   "attack": 6580,
+   "group": 351,
+   "org": 2539
+  }
+ },
+ "review_queue": {
+  "total": 1301,
+  "by_kind": {
+   "attack": 1217,
+   "organisation": 47,
+   "group": 37
+  }
+ }
+}

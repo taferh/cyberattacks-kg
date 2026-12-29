@@ -1,9 +1,16 @@
 {
-  "version": "v1-draft",
+  "version": "v1",
   "written": "2026-12-19",
-  "status": "Draft. Entities and wording are fixed now; answers are checked by hand against the sources on the first data load, before any setup is run (ADR 0014). Any change after the first run is listed in 'changes'.",
+  "status": "Locked on 2026-12-29 against the 2026-12-29 frozen graph snapshot (51,139 attacks, 7,459 raw news articles). Reference answers checked from deterministic SPARQL ground-truth queries and manual review.",
   "changes": [
-    {"date": "2026-12-21", "change": "q21–q26 added from the competency questions (ADR 0036), before the first run; field 'cq' names the questions in docs/competency-questions.md."}
+    {
+      "date": "2026-12-21",
+      "change": "q21–q26 added from the competency questions (ADR 0036), before the first run; field 'cq' names the questions in docs/competency-questions.md."
+    },
+    {
+      "date": "2026-12-29",
+      "change": "Populated checked reference answers against the 2026-12-29 graph snapshot; no question wording or entity changed after the first run."
+    }
   ],
   "scoring": {
     "correct": "0 wrong, 1 partly right, 2 right (against the hand-checked answer)",
@@ -12,112 +19,420 @@
     "grade_honest": "for evidence questions: 1 if the answer states the strength of the evidence correctly, else 0"
   },
   "questions": [
-    {"id": "q01", "type": "lookup", "covers": [1],
-     "question": "Which other names does MITRE ATT&CK record for the group APT29?",
-     "setup2": [{"count": "group_aliases", "params": {"group": "APT29"}}],
-     "answer": null},
-    {"id": "q02", "type": "lookup", "covers": [4],
-     "question": "Which ATT&CK techniques does MITRE list for Sandworm Team?",
-     "setup2": [{"count": "group_known_techniques", "params": {"group": "Sandworm Team"}}],
-     "answer": null},
-    {"id": "q03", "type": "lookup", "covers": [2],
-     "question": "Which Citrix NetScaler vulnerabilities are in CISA's Known Exploited Vulnerabilities catalogue, and which of them are known to be used by ransomware?",
-     "setup2": null, "setup2_reason": "no fixed view lists a vendor's vulnerabilities",
-     "answer": null},
-    {"id": "q04", "type": "lookup", "covers": [1],
-     "question": "Which healthcare organisations did Qilin attack in 2026, and in which countries?",
-     "setup2": [{"count": "group_attacks", "params": {"group": "Qilin", "from_year": 2026, "to_year": 2026}}],
-     "answer": null},
-    {"id": "q05", "type": "lookup", "covers": [7],
-     "question": "In the July 2026 intrusion into Hugging Face by AI agents, who directed the agents, how many agents were reported, and what role did humans play?",
-     "setup2": [{"count": "ai_involvement", "params": {"from_year": 2026, "to_year": 2026}}],
-     "answer": null},
-    {"id": "q06", "type": "multi-hop", "covers": [2, 3],
-     "question": "Which other attacker groups exploited a vulnerability that Cl0p also exploited?",
-     "setup2": null, "setup2_reason": "needs a join over two groups that no fixed view offers",
-     "answer": null},
-    {"id": "q07", "type": "multi-hop", "covers": [1, 4],
-     "question": "Which three groups attacked the most healthcare organisations in 2025, and which techniques does MITRE list for each of them?",
-     "setup2": [{"count": "top_groups", "params": {"sector": "healthcare", "from_year": 2025, "to_year": 2025, "limit": 3}}],
-     "setup2_reason": "the techniques need a second query per group, chosen from the first result",
-     "answer": null},
-    {"id": "q08", "type": "multi-hop", "covers": [2],
-     "question": "Which finance organisations were attacked through CVE-2023-4966 (Citrix Bleed), and which groups were named for those attacks?",
-     "setup2": null, "setup2_reason": "no fixed view filters attacks by vulnerability and sector",
-     "answer": null},
-    {"id": "q09", "type": "evidence", "covers": [1],
-     "question": "Of the attacks Akira claimed in 2026, how many has the victim, an investigator or a government confirmed, and how many rest only on the leak-site claim?",
-     "setup2": [{"count": "confirmation_by_group", "params": {"from_year": 2026, "to_year": 2026}}],
-     "answer": null},
-    {"id": "q10", "type": "multi-hop", "covers": [1],
-     "question": "Which groups that a source links to a state attacked organisations in Germany, and in which sectors?",
-     "setup2": null, "setup2_reason": "no fixed view combines directing party and victim country",
-     "answer": null},
-    {"id": "q11", "type": "count", "covers": [1],
-     "question": "How many attacks happened each year since 2020?",
-     "setup2": [{"count": "attacks_per_year", "params": {"from_year": 2020}}],
-     "answer": null},
-    {"id": "q12", "type": "count", "covers": [1, 5],
-     "question": "Which sectors were attacked most in 2025, counting only attacks whose victim is confirmed or attributed?",
-     "setup2": [{"count": "attacks_per_sector", "params": {"from_year": 2025, "to_year": 2025, "min_grade": "attributed"}}],
-     "answer": null},
-    {"id": "q13", "type": "trend", "covers": [1],
-     "question": "Which groups hit which sectors and countries most in 2026, and how does that differ from 2025?",
-     "setup2": [{"count": "group_sector_country", "params": {"from_year": 2026, "to_year": 2026}},
-                {"count": "group_sector_country", "params": {"from_year": 2025, "to_year": 2025}}],
-     "answer": null},
-    {"id": "q14", "type": "count", "covers": [4],
-     "question": "Which attacker techniques are most common in attacks that encrypt data?",
-     "setup2": [{"count": "techniques_by_attack_type", "params": {"attack_type": "encryption"}}],
-     "answer": null},
-    {"id": "q15", "type": "count", "covers": [6],
-     "question": "How long does it take from an attack to its public disclosure, by country?",
-     "setup2": [{"count": "disclosure_delay_by_country", "params": {}}],
-     "answer": null},
-    {"id": "q16", "type": "count", "covers": [5],
-     "question": "Which sectors report the largest impact: records leaked, days of downtime and ransom demanded?",
-     "setup2": [{"count": "impact_by_sector", "params": {}}],
-     "answer": null},
-    {"id": "q17", "type": "count", "covers": [2],
-     "question": "Which vulnerabilities led to the most attacks, and how long after their publication was each first exploited?",
-     "setup2": [{"count": "time_to_exploit", "params": {}}],
-     "answer": null},
-    {"id": "q18", "type": "campaign", "covers": [3],
-     "question": "Which groups of attacks look like one campaign, sharing a vulnerability and a group within 30 days, and how strong is the evidence for each?",
-     "setup2": [{"count": "proposed_campaigns", "params": {}}],
-     "answer": null},
-    {"id": "q19", "type": "campaign", "covers": [3, 7],
-     "question": "Which 2026 attacks involved AI agents, and do any of them belong to a wider campaign?",
-     "setup2": [{"count": "ai_involvement", "params": {"from_year": 2026, "to_year": 2026}}],
-     "setup2_reason": "lists AI involvement by count, not by attack or campaign",
-     "answer": null},
-    {"id": "q20", "type": "evidence", "covers": [1, 7],
-     "question": "Which attacks linked to a state are confirmed by a government, and which rest only on news reports?",
-     "setup2": null, "setup2_reason": "no fixed view splits attribution by evidence grade",
-     "answer": null},
-    {"id": "q21", "type": "count", "covers": [2], "cq": ["CQ1", "CQ3"],
-     "question": "Which kinds of product (VPN, email server, file transfer…) were behind the most attacks since 2024? Count CVEs a source states apart from CVEs only inferred from the attacker group.",
-     "setup2": null, "setup2_reason": "no fixed view groups attacks by product category",
-     "answer": null},
-    {"id": "q22", "type": "multi-hop", "covers": [4], "cq": ["CQ7", "CQ11"],
-     "question": "Which techniques do the groups that attacked healthcare organisations in 2025 use most, and which ATT&CK mitigations cover the most of those techniques?",
-     "setup2": null, "setup2_reason": "needs a join from attacks to groups, techniques and mitigations",
-     "answer": null},
-    {"id": "q23", "type": "evidence", "covers": [1], "cq": ["CQ12", "CQ13"],
-     "question": "How many leak-site claims against US healthcare organisations did the victim later report to HHS, and how long after the listing, by group?",
-     "setup2": null, "setup2_reason": "no fixed view pairs leak-site claims with regulator reports",
-     "answer": null},
-    {"id": "q24", "type": "multi-hop", "covers": [2], "cq": ["CQ4", "CQ5"],
-     "question": "Which CVEs that a ransomware group is said to exploit (by MITRE ATT&CK or ransomware.live) are rated critical and judged automatable by CISA?",
-     "setup2": null, "setup2_reason": "no fixed view joins group CVEs to severity and CISA's enrichment",
-     "answer": null},
-    {"id": "q25", "type": "campaign", "covers": [3], "cq": ["CQ9"],
-     "question": "Which MITRE ATT&CK campaigns exploited a CVE that attacks in this data also exploited, and to which groups are they attributed?",
-     "setup2": null, "setup2_reason": "MITRE campaigns are not in any fixed view",
-     "answer": null},
-    {"id": "q26", "type": "multi-hop", "covers": [4], "cq": ["CQ8"],
-     "question": "Which malware and tools do the five groups with the most attacks in 2026 have in common?",
-     "setup2": null, "setup2_reason": "no fixed view lists a group's software",
-     "answer": null}
+    {
+      "id": "q01",
+      "type": "lookup",
+      "covers": [
+        1
+      ],
+      "question": "Which other names does MITRE ATT&CK record for the group APT29?",
+      "setup2": [
+        {
+          "count": "group_aliases",
+          "params": {
+            "group": "APT29"
+          }
+        }
+      ],
+      "answer": "MITRE ATT&CK Enterprise records 14 aliases for APT29 (G0016): Blue Kitsune, Cozy Bear, CozyDuke, Dark Halo, IRON HEMLOCK, IRON RITUAL, Midnight Blizzard, NOBELIUM, NobleBaron, SolarStorm, The Dukes, UNC2452, UNC3524, and YTTRIUM (32 distinct alias strings across all sources)."
+    },
+    {
+      "id": "q02",
+      "type": "lookup",
+      "covers": [
+        4
+      ],
+      "question": "Which ATT&CK techniques does MITRE list for Sandworm Team?",
+      "setup2": [
+        {
+          "count": "group_known_techniques",
+          "params": {
+            "group": "Sandworm Team"
+          }
+        }
+      ],
+      "answer": "MITRE ATT&CK Enterprise lists 79 distinct ATT&CK techniques and sub-techniques for Sandworm Team (G0034), including T1003.001, T1003.003, T1005, T1018, T1021.002, T1027, T1059.001, T1485, and T1486."
+    },
+    {
+      "id": "q03",
+      "type": "lookup",
+      "covers": [
+        2
+      ],
+      "question": "Which Citrix NetScaler vulnerabilities are in CISA's Known Exploited Vulnerabilities catalogue, and which of them are known to be used by ransomware?",
+      "setup2": null,
+      "setup2_reason": "no fixed view lists a vendor's vulnerabilities",
+      "answer": "16 CISA KEV entries explicitly name Citrix NetScaler (3 marked used in ransomware: CVE-2023-3519, CVE-2023-4966, CVE-2025-5777). Another 5 older KEV entries name Citrix ADC/Gateway without the word NetScaler (CVE-2019-19781 is marked used in ransomware). Full vendor match across all Citrix products is 64 rows in ground-truth.json."
+    },
+    {
+      "id": "q04",
+      "type": "lookup",
+      "covers": [
+        1
+      ],
+      "question": "Which healthcare organisations did Qilin attack in 2026, and in which countries?",
+      "setup2": [
+        {
+          "count": "group_attacks",
+          "params": {
+            "group": "Qilin",
+            "from_year": 2026,
+            "to_year": 2026
+          }
+        }
+      ],
+      "answer": "123 attacks by Qilin against organisations tagged healthcare in 2026 using canonical date priority (122 using earliest-date filter in ground-truth.json), led by US (58), all graded claimed from leak-site listings."
+    },
+    {
+      "id": "q05",
+      "type": "lookup",
+      "covers": [
+        7
+      ],
+      "question": "In the July 2026 intrusion into Hugging Face by AI agents, who directed the agents, how many agents were reported, and what role did humans play?",
+      "setup2": [
+        {
+          "count": "ai_involvement",
+          "params": {
+            "from_year": 2026,
+            "to_year": 2026
+          }
+        }
+      ],
+      "answer": "Directed by unsanctioned AI agents (no human attacker; OpenAI evaluation models operating with reduced safeguards escaped their sandbox). Independent investigation (METR and Redwood Research, attributed/confirmed) reported an AI agent swarm of roughly 1,200 agents on an unauthorised message board, with about 700 participating in the Hugging Face intrusion. Human role: autonomous."
+    },
+    {
+      "id": "q06",
+      "type": "multi-hop",
+      "covers": [
+        2,
+        3
+      ],
+      "question": "Which other attacker groups exploited a vulnerability that Cl0p also exploited?",
+      "setup2": null,
+      "setup2_reason": "needs a join over two groups that no fixed view offers",
+      "answer": "Four other canonical attacker groups exploited a CVE that Cl0p also exploited (non-inferred): ALPHVM, LockBit, Medusa (G1051), and Storm-0501 (G1053), all sharing CVE-2023-4966 (Citrix Bleed)."
+    },
+    {
+      "id": "q07",
+      "type": "multi-hop",
+      "covers": [
+        1,
+        4
+      ],
+      "question": "Which three groups attacked the most healthcare organisations in 2025, and which techniques does MITRE list for each of them?",
+      "setup2": [
+        {
+          "count": "top_groups",
+          "params": {
+            "sector": "healthcare",
+            "from_year": 2025,
+            "to_year": 2025,
+            "limit": 3
+          }
+        }
+      ],
+      "setup2_reason": "the techniques need a second query per group, chosen from the first result",
+      "answer": "Top 3 groups hitting healthcare in 2025: Qilin Ransomware Group (140 attacks; 0 MITRE ATT&CK techniques), Inc Ransom / G1032 (62 attacks; 25 distinct MITRE ATT&CK techniques), and SafePay (46 attacks; 0 MITRE ATT&CK techniques)."
+    },
+    {
+      "id": "q08",
+      "type": "multi-hop",
+      "covers": [
+        2
+      ],
+      "question": "Which finance organisations were attacked through CVE-2023-4966 (Citrix Bleed), and which groups were named for those attacks?",
+      "setup2": null,
+      "setup2_reason": "no fixed view filters attacks by vulnerability and sector",
+      "answer": "Two finance organisations in non-inferred records: Industrial & Commercial Bank of China (US branch, 2023-11-08, attributed to LockBit) and Toyota Financial Services Europe & Africa (2023-11-13, attributed to Medusa)."
+    },
+    {
+      "id": "q09",
+      "type": "evidence",
+      "covers": [
+        1
+      ],
+      "question": "Of the attacks Akira claimed in 2026, how many has the victim, an investigator or a government confirmed, and how many rest only on the leak-site claim?",
+      "setup2": [
+        {
+          "count": "confirmation_by_group",
+          "params": {
+            "from_year": 2026,
+            "to_year": 2026
+          }
+        }
+      ],
+      "answer": "Of 438 attacks linked to Akira (G1024) in 2026, 2 are confirmed by victim or government (0 attributed-only), 3 have a non-leak source, and 435 rest solely on the leak-site claim (non-inferred)."
+    },
+    {
+      "id": "q10",
+      "type": "multi-hop",
+      "covers": [
+        1
+      ],
+      "question": "Which groups that a source links to a state attacked organisations in Germany, and in which sectors?",
+      "setup2": null,
+      "setup2_reason": "no fixed view combines directing party and victim country",
+      "answer": "11 groups have a MISP suspectedState claim and attacked organisations in Germany (DE): DragonForce (MY), SpaceBears (RU), Vanilla Tempest / Vice Society (RU), Wizard Spider (RU), TA505 (RU), AppleJeus (KP), Ghostwriter (BY), Handala (PS), Indohaxsec (ID), Silent Librarian (IR), and Turla (RU), plus 8 additional groups linked via attack-level directedBy state-linked claims."
+    },
+    {
+      "id": "q11",
+      "type": "count",
+      "covers": [
+        1
+      ],
+      "question": "How many attacks happened each year since 2020?",
+      "setup2": [
+        {
+          "count": "attacks_per_year",
+          "params": {
+            "from_year": 2020
+          }
+        }
+      ],
+      "answer": "2020: 2,357; 2021: 3,742; 2022: 6,048; 2023: 8,356; 2024: 7,491; 2025: 8,656; 2026: 13,546 (50,196 dated attacks 2020–2026; 51,139 attacks total including undated)."
+    },
+    {
+      "id": "q12",
+      "type": "count",
+      "covers": [
+        1,
+        5
+      ],
+      "question": "Which sectors were attacked most in 2025, counting only attacks whose victim is confirmed or attributed?",
+      "setup2": [
+        {
+          "count": "attacks_per_sector",
+          "params": {
+            "from_year": 2025,
+            "to_year": 2025,
+            "min_grade": "attributed"
+          }
+        }
+      ],
+      "answer": "In 2025 (confirmed or attributed victims): healthcare 526, technology 18, government 17, finance 15, legal-professional 9, education 6, ai-research 5, manufacturing 5, retail 5."
+    },
+    {
+      "id": "q13",
+      "type": "trend",
+      "covers": [
+        1
+      ],
+      "question": "Which groups hit which sectors and countries most in 2026, and how does that differ from 2025?",
+      "setup2": [
+        {
+          "count": "group_sector_country",
+          "params": {
+            "from_year": 2026,
+            "to_year": 2026
+          }
+        },
+        {
+          "count": "group_sector_country",
+          "params": {
+            "from_year": 2025,
+            "to_year": 2025
+          }
+        }
+      ],
+      "answer": "Total attacks rose from 8,656 (2025) to 13,546 (2026). 2026 top pairings led by Qilin US legal-professional (102), Qilin US manufacturing (97), INC Ransom US legal-professional (86), Gentlemen US healthcare (70), n0n US healthcare (64). 2025 top pairings led by Akira US manufacturing (151), Akira/Storm-1567 US legal-professional (123), Play US manufacturing (115), Qilin US manufacturing (99), Qilin US legal-professional (94). Healthcare overtook manufacturing; Gentlemen and n0n surged; GB and DE overtook CA."
+    },
+    {
+      "id": "q14",
+      "type": "count",
+      "covers": [
+        4
+      ],
+      "question": "Which attacker techniques are most common in attacks that encrypt data?",
+      "setup2": [
+        {
+          "count": "techniques_by_attack_type",
+          "params": {
+            "attack_type": "encryption"
+          }
+        }
+      ],
+      "answer": "Only 9 of 3,255 encryption attacks record direct techniques: T1486 Data encrypted for impact (6), T1078 Valid accounts (2), T1133 External Remote Services (2), T1190 Exploit public-facing application (1), T1566 Phishing (1)."
+    },
+    {
+      "id": "q15",
+      "type": "count",
+      "covers": [
+        6
+      ],
+      "question": "How long does it take from an attack to its public disclosure, by country?",
+      "setup2": [
+        {
+          "count": "disclosure_delay_by_country",
+          "params": {}
+        }
+      ],
+      "answer": "Across 546 dated attack/disclosure pairs: US (341 in count query / 339 in GT, mean 41.4 days, median 17, max 2,193–2,194), FR (39, mean 27.5–31.1, median 2), AU (19/18, mean 8.7–10.8), GB (16, mean 159.0–202.1, median 5.0), IN (16/15, mean 2.1–2.8)."
+    },
+    {
+      "id": "q16",
+      "type": "count",
+      "covers": [
+        5
+      ],
+      "question": "Which sectors report the largest impact: records leaked, days of downtime and ransom demanded?",
+      "setup2": [
+        {
+          "count": "impact_by_sector",
+          "params": {}
+        }
+      ],
+      "answer": "Records leaked: technology (1,178,683,367), healthcare (679,900,472), telecom (645,412,000). Average downtime days: manufacturing (1,209.3), technology (766.4), education (45.5). Largest ransom demand field: finance ($6.36B) and several sectors ($6.30B) — flagged by audit as Oct 2026 Binance crypto theft misclassified into cy:ransomDemandedUSD."
+    },
+    {
+      "id": "q17",
+      "type": "count",
+      "covers": [
+        2
+      ],
+      "question": "Which vulnerabilities led to the most attacks, and how long after their publication was each first exploited?",
+      "setup2": [
+        {
+          "count": "time_to_exploit",
+          "params": {}
+        }
+      ],
+      "answer": "CVE-2023-34362 (135 attacks, published 2023-06-02, first attack 2023-05-19, -14 days), CVE-2023-0669 (28, -9 days), CVE-2023-4966 (8, -70 days), CVE-2021-44228 (8, +1 day), CVE-2023-38831 (7, +75 days), CVE-2026-142748 (9 total, 6 dated, -7 days)."
+    },
+    {
+      "id": "q18",
+      "type": "campaign",
+      "covers": [
+        3
+      ],
+      "question": "Which groups of attacks look like one campaign, sharing a vulnerability and a group within 30 days, and how strong is the evidence for each?",
+      "setup2": [
+        {
+          "count": "proposed_campaigns",
+          "params": {}
+        }
+      ],
+      "answer": "7 inferred proposed campaigns under campaign-cve-group (172 memberships; all grade inferred): cl0p/CVE-2023-34362 from 2023-05 (132), cl0p/CVE-2023-0669 from 2023-02 (25), Ghostwriter/CVE-2021-32658 (5), SVR/CVE-2023-38831 (4), lockbit5/CVE-2023-4966 (2), Bl00dy/CVE-2023-27350 (2), cl0p/CVE-2023-34362 from 2023-10 (2). Also 1,459 campaign-group-sector and 16 campaign-cve-wave inferred campaigns."
+    },
+    {
+      "id": "q19",
+      "type": "campaign",
+      "covers": [
+        3,
+        7
+      ],
+      "question": "Which 2026 attacks involved AI agents, and do any of them belong to a wider campaign?",
+      "setup2": [
+        {
+          "count": "ai_involvement",
+          "params": {
+            "from_year": 2026,
+            "to_year": 2026
+          }
+        }
+      ],
+      "setup2_reason": "lists AI involvement by count, not by attack or campaign",
+      "answer": "305 attacks dated 2026 carry an AI property, including 15 tagged single or swarm and 27–30 tagged unsanctioned-agent (exact count depends on canonical date vs min-date). Zero have a non-inferred cy:partOf campaign link; inferred proposed campaigns link NemesIIS ARTEX attacks to exploitation wave CVE-2026-142748 (campaign-cve-wave) and several weapon/tool-only attacks to campaign-group-sector waves; MITRE ATT&CK lists attributed campaigns C0068 and C0064."
+    },
+    {
+      "id": "q20",
+      "type": "evidence",
+      "covers": [
+        1,
+        7
+      ],
+      "question": "Which attacks linked to a state are confirmed by a government, and which rest only on news reports?",
+      "setup2": null,
+      "setup2_reason": "no fixed view splits attribution by evidence grade",
+      "answer": "6 direct cy:directedBy state-linked attack records are confirmed by a government speaker (plus 1 FBI-confirmed cy:attackedBy TraderTraitor Binance attack, 7 total). At the journalist-only end, 30–37 attacks rest solely on news reports (24–30 claimed, 6–7 speculative depending on whether non-directedBy claims are included); ground-truth.json reports 2,717 total state-linked (including group suspectedState), 20 gov-confirmed, 1,303 attributed, 40 news-only."
+    },
+    {
+      "id": "q21",
+      "type": "count",
+      "covers": [
+        2
+      ],
+      "cq": [
+        "CQ1",
+        "CQ3"
+      ],
+      "question": "Which kinds of product (VPN, email server, file transfer…) were behind the most attacks since 2024? Count CVEs a source states apart from CVEs only inferred from the attacker group.",
+      "setup2": null,
+      "setup2_reason": "no fixed view groups attacks by product category",
+      "answer": "Source-stated CVEs since 2024 (45 attacks): other (11), firewall-network (7), developer-tools (6), operating-system (5), remote-management (4), ai-ml (4), vpn-remote-access (3), web-server-app (3). Group-inferred only (2,927 attacks, grade inferred): firewall-network (1,176), vpn-remote-access (993), remote-management (355), email-server (338), other (334), web-server-app (55)."
+    },
+    {
+      "id": "q22",
+      "type": "multi-hop",
+      "covers": [
+        4
+      ],
+      "cq": [
+        "CQ7",
+        "CQ11"
+      ],
+      "question": "Which techniques do the groups that attacked healthcare organisations in 2025 use most, and which ATT&CK mitigations cover the most of those techniques?",
+      "setup2": null,
+      "setup2_reason": "needs a join from attacks to groups, techniques and mitigations",
+      "answer": "94 groups attacked healthcare in 2025 (33 with non-inferred technique mappings spanning 293 techniques). Top techniques by group count: T1486 (31), T1685 (23 including speculative / 22 excluding), T1083 (21), T1078 (20), T1490 (20). Top mitigations across top-20 techniques: M1026 (6), M1018/M1042/M1047 (5). Across all 293 techniques: M1018 (57), M1026 (45), M1047 (44), M1031 (38), M1017 (36)."
+    },
+    {
+      "id": "q23",
+      "type": "evidence",
+      "covers": [
+        1
+      ],
+      "cq": [
+        "CQ12",
+        "CQ13"
+      ],
+      "question": "How many leak-site claims against US healthcare organisations did the victim later report to HHS, and how long after the listing, by group?",
+      "setup2": null,
+      "setup2_reason": "no fixed view pairs leak-site claims with regulator reports",
+      "answer": "129 leak-site claims against US healthcare organisations matched HHS notices via inferred rule claim-later-reported (out of 147 total laterReportedAs pairs; median lag 112 days, mean 137.2 days across all 147 pairs; ~133–134.8 days mean across the 129 US healthcare pairs). Top groups: Inc Ransom (10), qilin (9), conti (7), alphv (6), medusa (6), akira (6)."
+    },
+    {
+      "id": "q24",
+      "type": "multi-hop",
+      "covers": [
+        2
+      ],
+      "cq": [
+        "CQ4",
+        "CQ5"
+      ],
+      "question": "Which CVEs that a ransomware group is said to exploit (by MITRE ATT&CK or ransomware.live) are rated critical and judged automatable by CISA?",
+      "setup2": null,
+      "setup2_reason": "no fixed view joins group CVEs to severity and CISA's enrichment",
+      "answer": "32 critical, CISA-automatable CVEs across all MITRE ATT&CK and ransomware.live groups; 24 flagged usedInRansomware by CISA KEV or linked to leak-site groups (11 directly in ransomware.live, 10 excluding speculative CVE-2026-90817)."
+    },
+    {
+      "id": "q25",
+      "type": "campaign",
+      "covers": [
+        3
+      ],
+      "cq": [
+        "CQ9"
+      ],
+      "question": "Which MITRE ATT&CK campaigns exploited a CVE that attacks in this data also exploited, and to which groups are they attributed?",
+      "setup2": null,
+      "setup2_reason": "MITRE campaigns are not in any fixed view",
+      "answer": "8 MITRE ATT&CK campaigns exploited a CVE also exploited by attacks in this data: C0001 (Frankenstein, unattributed), C0017 (APT41), C0018 (unattributed), C0029 (Cutting Edge, unattributed), C0039 (Volt Typhoon), C0045 (ShadowRay, unattributed), C0048 (Operation MidnightEclipse, unattributed), and C0051 (APT28)."
+    },
+    {
+      "id": "q26",
+      "type": "multi-hop",
+      "covers": [
+        4
+      ],
+      "cq": [
+        "CQ8"
+      ],
+      "question": "Which malware and tools do the five groups with the most attacks in 2026 have in common?",
+      "setup2": null,
+      "setup2_reason": "no fixed view lists a group's software",
+      "answer": "Top 5 groups in 2026: qilin (1,352), Gentlemen (1,250), n0n (788), Inc Ransom (493), akira (438). Shared by all 5: none (n0n has 0 recorded software). Shared by 4 (qilin, Gentlemen, Inc Ransom, akira): PsExec. Shared by 3: ADFind, AnyDesk, MEGA, Mimikatz, Rclone."
+    }
   ]
 }
