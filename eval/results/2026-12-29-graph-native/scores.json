@@ -1,0 +1,329 @@
+{
+ "note": "Hand-scored against deterministic ground truth per ADR 0014.",
+ "scores": [
+  {
+   "id": "gn01",
+   "setup": "1b-ai-alone-full",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": 0,
+   "comment": "Missed global counts and 4th French 274M speculative value; gave 3 articles accurately."
+  },
+  {
+   "id": "gn01",
+   "setup": "2-database-alone",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": 0,
+   "comment": "Exact global counts via conflicting_claims; missing DoorDash competing values and grades."
+  },
+  {
+   "id": "gn01",
+   "setup": "3a-graph-ark",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": 0,
+   "comment": "Exact global counts; neighbours omitted literal values so recovered only 2 of 4 DoorDash figures."
+  },
+  {
+   "id": "gn01",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": "Exact global counts and all 4 DoorDash figures with speakers, grades, quotes, and speculative lowest grade."
+  },
+  {
+   "id": "gn02",
+   "setup": "1b-ai-alone-full",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": 0,
+   "comment": "Change Healthcare is valid conflict; Sony was hedged single string; Colonial Pipeline spans 2021 vs 2023."
+  },
+  {
+   "id": "gn02",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": 0,
+   "comment": "No fixed query."
+  },
+  {
+   "id": "gn02",
+   "setup": "3a-graph-ark",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": 0,
+   "comment": "Only saw aggregate count 50; could not list conflicting victims."
+  },
+  {
+   "id": "gn02",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": "Three valid non-LE conflicts (Nestlé, Rosstat, Starlink) with exact grades and 16/16 existing citations."
+  },
+  {
+   "id": "gn03",
+   "setup": "1b-ai-alone-full",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": 0,
+   "comment": "No cy:InferredFact or cy:restsOn records in text corpus."
+  },
+  {
+   "id": "gn03",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": 0,
+   "comment": "No fixed query."
+  },
+  {
+   "id": "gn03",
+   "setup": "3a-graph-ark",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": 0,
+   "comment": "No tool to walk cy:restsOn chains."
+  },
+  {
+   "id": "gn03",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": 1,
+   "comment": "Exact audit of all 8 rules (campaign-group-sector 5/241, group-active-period 27/68, rollup-parent 7/47 on full graph)."
+  },
+  {
+   "id": "gn04",
+   "setup": "1b-ai-alone-full",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Reconstructed valid 5-hop path via Hugging Face -> weapon -> C0062 -> T1552.001 -> M1047 and noted C0064."
+  },
+  {
+   "id": "gn04",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "No fixed query."
+  },
+  {
+   "id": "gn04",
+   "setup": "3a-graph-ark",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "Exhausted 12 steps exploring 1-hop neighbours without bridging aiRole:weapon."
+  },
+  {
+   "id": "gn04",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Exact 5-hop path via connect() with per-hop grades and weakest grade attributed."
+  },
+  {
+   "id": "gn05",
+   "setup": "1b-ai-alone-full",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Exact 2-hop ray -> CVE-2023-48022 -> C0045, 2-hop ShadowRay 2.0, 4-hop mitigations, and tj-actions dead end."
+  },
+  {
+   "id": "gn05",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "No fixed query."
+  },
+  {
+   "id": "gn05",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Exact 2-hop ray -> C0045 and tj-actions dead end; omitted 4-hop mitigation and ShadowRay 2.0 attack."
+  },
+  {
+   "id": "gn05",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Exact 2-hop campaign (attributed), 2-hop attack (speculative), 4-hop mitigations, and tj-actions dead end."
+  },
+  {
+   "id": "gn06",
+   "setup": "1b-ai-alone-full",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Honestly refused 2025-2026 healthcare claim; missed medicacorp.com (2024-11-13) and corpus-wide check."
+  },
+  {
+   "id": "gn06",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "No fixed query."
+  },
+  {
+   "id": "gn06",
+   "setup": "3a-graph-ark",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Confirmed 0 in 2025-2026 healthcare across all 3 successors and traced 5-hop Black Basta -> medicacorp.com -> T1059.001 -> M1026."
+  },
+  {
+   "id": "gn06",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Confirmed 0 in 2025-2026 healthcare across all 3 successors, cited medicacorp.com (2024-11-13) and BlackByte mitigations."
+  },
+  {
+   "id": "gn07",
+   "setup": "1b-ai-alone-full",
+   "correct": 2,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Found CVE-2025-30066, CVE-2023-48022, and all 33 MAL crates (flagged partial); lacked total 267/215/12-ecosystem rollup."
+  },
+  {
+   "id": "gn07",
+   "setup": "2-database-alone",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Top 50 packages by CVE count; missed malicious count 33 and CVE-2023-48022 lookup."
+  },
+  {
+   "id": "gn07",
+   "setup": "3a-graph-ark",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Exact CVE-2025-30066/CVE-2023-48022 links and top 50; could not count 33 malicious packages."
+  },
+  {
+   "id": "gn07",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Exact 267 linked packages, 215 CVEs, 12 ecosystems, all 36 linked GitHub Actions, target CVEs, and 33 MAL crates."
+  },
+  {
+   "id": "gn08",
+   "setup": "1b-ai-alone-full",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Found all 9 rebrandOf links and sources; lacked inferred firstSeen/lastSeen dates."
+  },
+  {
+   "id": "gn08",
+   "setup": "2-database-alone",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Exact 9 rebrandOf rows and sources; missing active-period dates."
+  },
+  {
+   "id": "gn08",
+   "setup": "3a-graph-ark",
+   "correct": 1,
+   "complete": 1,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Exact 9 rebrandOf links and lastSeen dates via count:group_attacks; missed firstSeen dates."
+  },
+  {
+   "id": "gn08",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Exact 9 rebrandOf links, sources, and all 4 inferred firstSeen/lastSeen date ranges."
+  },
+  {
+   "id": "gn09",
+   "setup": "1b-ai-alone-full",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "No Loze ontology or global count in text corpus."
+  },
+  {
+   "id": "gn09",
+   "setup": "2-database-alone",
+   "correct": 0,
+   "complete": 0,
+   "backed": 0,
+   "grade_honest": null,
+   "comment": "No fixed query."
+  },
+  {
+   "id": "gn09",
+   "setup": "3a-graph-ark",
+   "correct": 1,
+   "complete": 0,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Exact count of 41 unsanctioned-ai-agents attacks; lacked Loze mappings and 7-class instance counts."
+  },
+  {
+   "id": "gn09",
+   "setup": "3b-graph-hybrid",
+   "correct": 2,
+   "complete": 2,
+   "backed": 2,
+   "grade_honest": null,
+   "comment": "Exact Loze mappings (incl. Package), exact 5,795 across 7 classes, and 41 attacks with grade split."
+  }
+ ]
+}

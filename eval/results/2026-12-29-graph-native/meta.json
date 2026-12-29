@@ -1,0 +1,76 @@
+{
+ "timestamp": "2026-12-29T20:16:52+00:00",
+ "model": "gemini-4-helium",
+ "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+ "graph_mode": "hybrid",
+ "max_steps": 12,
+ "max_calls_per_step": 3,
+ "reasoning_effort": "medium",
+ "setups": [
+  "1b-ai-alone-full",
+  "2-database-alone",
+  "3a-graph-ark",
+  "3b-graph-hybrid"
+ ],
+ "question_ids": [
+  "gn01",
+  "gn02",
+  "gn03",
+  "gn04",
+  "gn05",
+  "gn06",
+  "gn07",
+  "gn08",
+  "gn09"
+ ],
+ "articles_count": 7459,
+ "structured_docs_count": 65885,
+ "article_date_range": [
+  "2002-01-01",
+  "2026-12-29"
+ ],
+ "usage": {
+  "calls": 199,
+  "prompt_tokens": 3167314,
+  "cached_tokens": 2337447,
+  "completion_tokens": 39444,
+  "reasoning_tokens": 0
+ },
+ "usage_by_setup": {
+  "1b-ai-alone-full": {
+   "calls": 75,
+   "prompt_tokens": 1975582,
+   "cached_tokens": 1561229,
+   "completion_tokens": 12510,
+   "reasoning_tokens": 0
+  },
+  "2-database-alone": {
+   "calls": 0,
+   "prompt_tokens": 0,
+   "cached_tokens": 0,
+   "completion_tokens": 0,
+   "reasoning_tokens": 0
+  },
+  "3a-graph-ark": {
+   "calls": 68,
+   "prompt_tokens": 693684,
+   "cached_tokens": 473235,
+   "completion_tokens": 11644,
+   "reasoning_tokens": 0
+  },
+  "3b-graph-hybrid": {
+   "calls": 56,
+   "prompt_tokens": 498048,
+   "cached_tokens": 302983,
+   "completion_tokens": 15290,
+   "reasoning_tokens": 0
+  }
+ },
+ "chat_usage": {
+  "calls": 199,
+  "prompt_tokens": 3167314,
+  "cached_tokens": 2337447,
+  "completion_tokens": 39444,
+  "reasoning_tokens": 0
+ }
+}

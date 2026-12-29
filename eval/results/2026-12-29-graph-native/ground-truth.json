@@ -1,0 +1,824 @@
+{
+ "packages_total": [
+  {
+   "n": "316"
+  }
+ ],
+ "packages_malicious": [
+  {
+   "n": "33"
+  }
+ ],
+ "packages_ecosystems": [
+  {
+   "eco": "npm",
+   "n": "68"
+  },
+  {
+   "eco": "Maven",
+   "n": "67"
+  },
+  {
+   "eco": "GitHub Actions",
+   "n": "51"
+  },
+  {
+   "eco": "NuGet",
+   "n": "38"
+  },
+  {
+   "eco": "crates.io",
+   "n": "36"
+  },
+  {
+   "eco": "Packagist",
+   "n": "18"
+  },
+  {
+   "eco": "PyPI",
+   "n": "17"
+  },
+  {
+   "eco": "Go",
+   "n": "15"
+  },
+  {
+   "eco": "RubyGems",
+   "n": "3"
+  },
+  {
+   "eco": "Linux",
+   "n": "1"
+  },
+  {
+   "eco": "SwiftURL",
+   "n": "1"
+  },
+  {
+   "eco": "WordPress:Core",
+   "n": "1"
+  }
+ ],
+ "packages_key_cves": [
+  {
+   "cve": "CVE-2023-48022",
+   "purl": "pkg:pypi/ray",
+   "eco": "PyPI",
+   "adv": "GHSA-6wgj-66m2-xxp2"
+  },
+  {
+   "cve": "CVE-2023-48022",
+   "purl": "pkg:pypi/ray",
+   "eco": "PyPI",
+   "adv": "GHSA-q279-jhrf-cc6v"
+  },
+  {
+   "cve": "CVE-2023-48022",
+   "purl": "pkg:pypi/ray",
+   "eco": "PyPI",
+   "adv": "PYSEC-2026-517"
+  },
+  {
+   "cve": "CVE-2023-48022",
+   "purl": "pkg:pypi/ray",
+   "eco": "PyPI",
+   "adv": "PYSEC-2026-520"
+  },
+  {
+   "cve": "CVE-2025-30066",
+   "purl": "pkg:githubactions/tj-actions/changed-files",
+   "eco": "GitHub Actions",
+   "adv": "GHSA-mcph-m25j-8j63"
+  },
+  {
+   "cve": "CVE-2025-30066",
+   "purl": "pkg:githubactions/tj-actions/changed-files",
+   "eco": "GitHub Actions",
+   "adv": "GHSA-mrrh-fwg8-r2c3"
+  },
+  {
+   "cve": "CVE-2025-30154",
+   "purl": "pkg:githubactions/reviewdog/action-setup",
+   "eco": "GitHub Actions",
+   "adv": "GHSA-qmg3-hpqr-gqvc"
+  },
+  {
+   "cve": "CVE-2026-33634",
+   "purl": "pkg:githubactions/aquasecurity/setup-trivy",
+   "eco": "GitHub Actions",
+   "adv": "GHSA-69fq-xp46-6x23"
+  },
+  {
+   "cve": "CVE-2026-33634",
+   "purl": "pkg:githubactions/aquasecurity/trivy-action",
+   "eco": "GitHub Actions",
+   "adv": "GHSA-69fq-xp46-6x23"
+  },
+  {
+   "cve": "CVE-2026-33634",
+   "purl": "pkg:githubactions/aquasecurity/trivy-action",
+   "eco": "GitHub Actions",
+   "adv": "GHSA-9p44-j4g5-cfx5"
+  },
+  {
+   "cve": "CVE-2026-33634",
+   "purl": "pkg:golang/github.com/aquasecurity/trivy",
+   "eco": "Go",
+   "adv": "GHSA-69fq-xp46-6x23"
+  },
+  {
+   "cve": "CVE-2026-33634",
+   "purl": "pkg:golang/github.com/aquasecurity/trivy",
+   "eco": "Go",
+   "adv": "GO-2026-4919"
+  }
+ ],
+ "rebrands": [
+  {
+   "group": "https://taferh.github.io/cyberattack-dashboard/id/group/blackbasta",
+   "name": "Black Basta",
+   "predecessor": "https://taferh.github.io/cyberattack-dashboard/id/group/conti",
+   "predecessor_name": "conti",
+   "source": "https://taferh.github.io/cyberattack-dashboard/id/source/misp-galaxy-ransomware",
+   "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1043",
+   "name": "BlackByte",
+   "predecessor": "https://taferh.github.io/cyberattack-dashboard/id/group/conti",
+   "predecessor_name": "Conti",
+   "source": "https://taferh.github.io/cyberattack-dashboard/id/source/misp-galaxy-ransomware",
+   "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "group": "https://taferh.github.io/cyberattack-dashboard/id/group/cerberimposter",
+   "name": "cerberimposter",
+   "predecessor": "https://taferh.github.io/cyberattack-dashboard/id/group/cerber",
+   "predecessor_name": "Cerber",
+   "source": "https://taferh.github.io/cyberattack-dashboard/id/source/misp-galaxy-ransomware",
+   "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "group": "https://taferh.github.io/cyberattack-dashboard/id/group/dorra",
+   "name": "DORRA",
+   "predecessor": "https://taferh.github.io/cyberattack-dashboard/id/group/makop",
+   "predecessor_name": "Makop",
+   "source": "https://taferh.github.io/cyberattack-dashboard/id/source/misp-galaxy-ransomware",
+   "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "group": "https://taferh.github.io/cyberattack-dashboard/id/group/egregor",
+   "name": "Egregor",
+   "predecessor": "https://taferh.github.io/cyberattack-dashboard/id/group/ta2101",
+   "predecessor_name": "maze",
+   "source": "https://taferh.github.io/cyberattack-dashboard/id/source/misp-galaxy-ransomware",
+   "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "group": "https://taferh.github.io/cyberattack-dashboard/id/group/magniber-ransomware",
+   "name": "Magniber Ransomware",
+   "predecessor": "https://taferh.github.io/cyberattack-dashboard/id/group/cerber",
+   "predecessor_name": "Cerber",
+   "source": "https://taferh.github.io/cyberattack-dashboard/id/source/misp-galaxy-ransomware",
+   "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "group": "https://taferh.github.io/cyberattack-dashboard/id/group/mango",
+   "name": "Mango",
+   "predecessor": "https://taferh.github.io/cyberattack-dashboard/id/group/solar",
+   "predecessor_name": "Solar",
+   "source": "https://taferh.github.io/cyberattack-dashboard/id/source/mitre-attack-enterprise",
+   "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "group": "https://taferh.github.io/cyberattack-dashboard/id/group/quantumlocker",
+   "name": "quantum",
+   "predecessor": "https://taferh.github.io/cyberattack-dashboard/id/group/conti",
+   "predecessor_name": "Conti",
+   "source": "https://taferh.github.io/cyberattack-dashboard/id/source/misp-galaxy-ransomware",
+   "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "group": "https://taferh.github.io/cyberattack-dashboard/id/group/sekhmet",
+   "name": "sekhmet",
+   "predecessor": "https://taferh.github.io/cyberattack-dashboard/id/group/ta2101",
+   "predecessor_name": "maze",
+   "source": "https://taferh.github.io/cyberattack-dashboard/id/source/misp-galaxy-ransomware",
+   "grade": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  }
+ ],
+ "conti_lineage_dates": [
+  {
+   "g": "https://taferh.github.io/cyberattack-dashboard/id/group/blackbasta",
+   "name": "Black Basta",
+   "first_seen": "2022-04-01",
+   "last_seen": "2025-01-11"
+  },
+  {
+   "g": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G1043",
+   "name": "Black Byte",
+   "first_seen": "2021-10-04",
+   "last_seen": "2025-07-30"
+  },
+  {
+   "g": "https://taferh.github.io/cyberattack-dashboard/id/group/conti",
+   "name": "conti",
+   "first_seen": "2020-07-31",
+   "last_seen": "2022-06-07"
+  },
+  {
+   "g": "https://taferh.github.io/cyberattack-dashboard/id/software/conti",
+   "name": "Conti"
+  },
+  {
+   "g": "https://taferh.github.io/cyberattack-dashboard/id/group/quantumlocker",
+   "name": "dagonlocker",
+   "first_seen": "2020-11-04",
+   "last_seen": "2022-12-09"
+  }
+ ],
+ "conflicting_claims": [
+  {
+   "predicate": "https://taferh.github.io/cyberattack-dashboard/ns#attackDate",
+   "attacks_with_disagreement": "319"
+  },
+  {
+   "predicate": "https://taferh.github.io/cyberattack-dashboard/ns#recordsLeaked",
+   "attacks_with_disagreement": "99"
+  },
+  {
+   "predicate": "https://taferh.github.io/cyberattack-dashboard/ns#attackedBy",
+   "attacks_with_disagreement": "50"
+  },
+  {
+   "predicate": "https://taferh.github.io/cyberattack-dashboard/ns#directedBy",
+   "attacks_with_disagreement": "19"
+  },
+  {
+   "predicate": "https://taferh.github.io/cyberattack-dashboard/ns#ransomDemandedUSD",
+   "attacks_with_disagreement": "1"
+  }
+ ],
+ "doordash_records_leaked": {
+  "node": "https://taferh.github.io/cyberattack-dashboard/id/attack/44a619067af9f3ca",
+  "conflicts": [
+   {
+    "predicate": "recordsLeaked",
+    "distinct_values": 4,
+    "values": [
+     {
+      "value": "273900000",
+      "label": null,
+      "claims": [
+       {
+        "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/bd6f2568cea67123537f7396",
+        "grade": "claimed",
+        "speaker": "journalist",
+        "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-c9c42c5431511fcfb9d8",
+        "source_label": "Nassau County resident sues DoorDash over data breach, in possible class-action litigation",
+        "quote": "Cybersecurity website Have I Been Pwned ... estimates that the Cabal obtained 273.9 million unique email addresses.",
+        "record": null
+       }
+      ],
+      "best_grade": "claimed"
+     },
+     {
+      "value": "300000000",
+      "label": null,
+      "claims": [
+       {
+        "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/1212e718997b33ccd9185df3",
+        "grade": "claimed",
+        "speaker": "attacker",
+        "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-60ccbdc782e6464f88e4",
+        "source_label": "Hackers claim over 300 million rows of private data exposed in massive DoorDash breach",
+        "quote": "The group said that it stole more than 300 million rows of data",
+        "record": null
+       }
+      ],
+      "best_grade": "claimed"
+     },
+     {
+      "value": "6900000",
+      "label": null,
+      "claims": [
+       {
+        "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/1f354ebf65c361152f1d587b",
+        "grade": "claimed",
+        "speaker": "journalist",
+        "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-8bf94fb36c1cb91f7949",
+        "source_label": "USPS confirms cyberattack after criminals steal data — but don't worry, it'll keep working during Christmas",
+        "quote": "In the DoorDash attack, the group published a sample of 6.9 million customer records containing names, email addresses, phone numbers and physical addresses.",
+        "record": null
+       }
+      ],
+      "best_grade": "claimed"
+     },
+     {
+      "value": "274000000",
+      "label": null,
+      "claims": [
+       {
+        "claim": "https://taferh.github.io/cyberattack-dashboard/id/claim/3775d67ab641321cd3267059",
+        "grade": "speculative",
+        "speaker": "journalist",
+        "source": "https://taferh.github.io/cyberattack-dashboard/id/source/news-b9568ea8bd1afe031370",
+        "source_label": "USPS, La Poste américaine, confirme avoir subi une cyberattaque",
+        "quote": "Les piratages associés à ces deux entreprises auraient exposé respectivement environ 274 millions et un million d’adresses e-mail uniques.",
+        "record": null
+       }
+      ],
+      "best_grade": "speculative"
+     }
+    ]
+   }
+  ]
+ },
+ "attackedby_conflicts_named": [
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/0b71c0ba110d06b7",
+   "victim": "Ghost",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/australian-federal-police-afp",
+   "group1": "Australian Federal Police (AFP)",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/federal-bureau-of-investigation-fbi",
+   "group2": "Federal Bureau of Investigation (FBI)",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/0b71c0ba110d06b7",
+   "victim": "Ghost",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/australian-federal-police-afp",
+   "group1": "Australian Federal Police (AFP)",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/national-gendarmerie",
+   "group2": "National Gendarmerie",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/0b71c0ba110d06b7",
+   "victim": "Ghost",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/federal-bureau-of-investigation-fbi",
+   "group1": "Federal Bureau of Investigation (FBI)",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/national-gendarmerie",
+   "group2": "National Gendarmerie",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/0c3c17c38c61e0c8",
+   "victim": "The Intercept",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/mitre/G0143",
+   "group1": "Aquatic Panda",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/webworm",
+   "group2": "Webworm",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/14cf8ec4c3f143e2",
+   "victim": "Cisco",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/energyweaponuser",
+   "group1": "EnergyWeaponUser",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/intelbroker",
+   "group2": "IntelBroker",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/14cf8ec4c3f143e2",
+   "victim": "Cisco",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/energyweaponuser",
+   "group1": "EnergyWeaponUser",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/zjj",
+   "group2": "zjj",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/14cf8ec4c3f143e2",
+   "victim": "Cisco",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/intelbroker",
+   "group1": "IntelBroker",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/zjj",
+   "group2": "zjj",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/2707cae62529ed2e",
+   "victim": "Passaic County Police Department",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/lockbit",
+   "group1": "LockBit 3.2",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/mikhail-pavlovich-matveev",
+   "group2": "Mikhail Pavlovich Matveev",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/308600ad7fbd0f39",
+   "victim": "Nestle - Partial",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/emperador",
+   "group1": "emperador",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/the-cabal",
+   "group2": "The Cabal",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/308600ad7fbd0f39",
+   "victim": "Nestle - Partial",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/emperador",
+   "group1": "emperador",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/the-cabal",
+   "group2": "the cabal",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/308600ad7fbd0f39",
+   "victim": "Nestle - Partial",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/emperador",
+   "group1": "emperador",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/speculative",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/the-cabal",
+   "group2": "The Cabal",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/308600ad7fbd0f39",
+   "victim": "Nestle - Partial",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/emperador",
+   "group1": "emperador",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/speculative",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/the-cabal",
+   "group2": "Cabal",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/49cdadde8b88c208",
+   "victim": "Philippine Coast Guard (PCG)",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/fatima-hasan",
+   "group1": "Fatima Hasan",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/murat-kansu",
+   "group2": "Murat Kansu",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/49cdadde8b88c208",
+   "victim": "Philippine Coast Guard (PCG)",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/fatima-hasan",
+   "group1": "Fatima Hasan",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/vicky-bates",
+   "group2": "Vicky Bates",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/49cdadde8b88c208",
+   "victim": "Philippine Coast Guard (PCG)",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/murat-kansu",
+   "group1": "Murat Kansu",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/vicky-bates",
+   "group2": "Vicky Bates",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/5b26a29406dc9692",
+   "victim": "Lockbit",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/federal-bureau-of-investigation-fbi",
+   "group1": "Federal Bureau of Investigation (FBI)",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/national-crime-agency-nca",
+   "group2": "National Crime Agency (NCA)",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/5b26a29406dc9692",
+   "victim": "LockBit",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/federal-bureau-of-investigation-fbi",
+   "group1": "Federal Bureau of Investigation (FBI)",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/us-department-of-justice-doj",
+   "group2": "US Department of Justice (DOJ)",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/5b26a29406dc9692",
+   "victim": "Lockbit",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/national-crime-agency-nca",
+   "group1": "National Crime Agency (NCA)",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/us-department-of-justice-doj",
+   "group2": "US Department of Justice (DOJ)",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/5e45bac91d119d3f",
+   "victim": "Rosstat",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/cyber-partisans",
+   "group1": "Cyber Partisans",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/silent-crow",
+   "group2": "Silent Crow",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/69862ac6d61afdec",
+   "victim": "Nestlé",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/emperador",
+   "group1": "Emperador",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/the-cabal",
+   "group2": "The Cabal",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/8374ce7a3e9ed299",
+   "victim": "Microsoft",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/muddywater-temp-zagros-mango-sandstorm-fka-mercury-static-kitten-seedworm-g0069-",
+   "group1": "MuddyWater/TEMP.Zagros/Mango Sandstorm fka MERCURY/Static Kitten/Seedworm/G0069 (MOIS)",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/storm-1084-fka-dev-1084-darkbit-mois",
+   "group2": "Storm-1084 fka DEV-1084/DarkBit (MOIS)",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/8a7f94760156a524",
+   "victim": "Starlink",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/killmilk",
+   "group1": "KillMilk",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/killnet",
+   "group2": "Killnet",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/8a7f94760156a524",
+   "victim": "Starlink",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/killmilk",
+   "group1": "KillMilk",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/killnet",
+   "group2": "Killnet",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/8a7f94760156a524",
+   "victim": "Starlink",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/killmilk",
+   "group1": "KillMilk",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/msidstress",
+   "group2": "MSIDSTRESS",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/8a7f94760156a524",
+   "victim": "Starlink",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/killnet",
+   "group1": "Killnet",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/msidstress",
+   "group2": "MSIDSTRESS",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/8a7f94760156a524",
+   "victim": "Starlink",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/killnet",
+   "group1": "Killnet",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/msidstress",
+   "group2": "MSIDSTRESS",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/8be8835c22af98df",
+   "victim": "Central Bank (Russia)",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/anonymous",
+   "group1": "Anonymous",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/black-rabbit",
+   "group2": "Black Rabbit",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/9c378a8339060a9c",
+   "victim": "Eurocontrol Network Manager Operations Centre (NMOC)",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/anonymous-russia",
+   "group1": "Anonymous Russia",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/killnet",
+   "group2": "Killnet",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/bc196eb3cdb88ebc",
+   "victim": "Ekomobil",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/a-a",
+   "group1": "A.A.",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/a-d",
+   "group2": "A.D.",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  },
+  {
+   "a": "https://taferh.github.io/cyberattack-dashboard/id/attack/bc196eb3cdb88ebc",
+   "victim": "Ekomobil",
+   "g1": "https://taferh.github.io/cyberattack-dashboard/id/group/a-a",
+   "group1": "A.A.",
+   "gr1": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "g2": "https://taferh.github.io/cyberattack-dashboard/id/group/m-k-s",
+   "group2": "M.K.S.",
+   "gr2": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed"
+  }
+ ],
+ "audit_summary_by_rule": [
+  {
+   "rule": "campaign-cve-group",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "inferred_claims": "172"
+  },
+  {
+   "rule": "campaign-cve-group",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "inferred_claims": "21"
+  },
+  {
+   "rule": "campaign-cve-wave",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "inferred_claims": "200"
+  },
+  {
+   "rule": "campaign-cve-wave",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "inferred_claims": "6"
+  },
+  {
+   "rule": "campaign-group-sector",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "inferred_claims": "8503"
+  },
+  {
+   "rule": "campaign-group-sector",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "inferred_claims": "1254"
+  },
+  {
+   "rule": "campaign-group-sector",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/confirmed",
+   "inferred_claims": "241"
+  },
+  {
+   "rule": "campaign-group-sector",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/speculative",
+   "inferred_claims": "5"
+  },
+  {
+   "rule": "claim-later-reported",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "inferred_claims": "147"
+  },
+  {
+   "rule": "claim-later-reported",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/confirmed",
+   "inferred_claims": "147"
+  },
+  {
+   "rule": "group-active-period",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "inferred_claims": "1490"
+  },
+  {
+   "rule": "group-active-period",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "inferred_claims": "876"
+  },
+  {
+   "rule": "group-active-period",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/confirmed",
+   "inferred_claims": "68"
+  },
+  {
+   "rule": "group-active-period",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/speculative",
+   "inferred_claims": "27"
+  },
+  {
+   "rule": "group-exploits-cve",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "inferred_claims": "9215"
+  },
+  {
+   "rule": "group-exploits-cve",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "inferred_claims": "2557"
+  },
+  {
+   "rule": "group-exploits-cve",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/confirmed",
+   "inferred_claims": "1"
+  },
+  {
+   "rule": "product-category",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/confirmed",
+   "inferred_claims": "1478"
+  },
+  {
+   "rule": "rollup-parent",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed",
+   "inferred_claims": "74"
+  },
+  {
+   "rule": "rollup-parent",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/confirmed",
+   "inferred_claims": "47"
+  },
+  {
+   "rule": "rollup-parent",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/speculative",
+   "inferred_claims": "6"
+  },
+  {
+   "rule": "rollup-parent",
+   "pg": "https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/attributed",
+   "inferred_claims": "1"
+  }
+ ],
+ "loze_classes": [
+  {
+   "c": "https://taferh.github.io/cyberattack-dashboard/ns#Attack",
+   "sup": "https://loze-ontology.org/Eventuality"
+  },
+  {
+   "c": "https://taferh.github.io/cyberattack-dashboard/ns#Campaign",
+   "sup": "https://loze-ontology.org/Eventuality"
+  },
+  {
+   "c": "https://taferh.github.io/cyberattack-dashboard/ns#Technique",
+   "sup": "https://loze-ontology.org/Eventuality"
+  },
+  {
+   "c": "https://taferh.github.io/cyberattack-dashboard/ns#Mitigation",
+   "sup": "https://loze-ontology.org/SchematicParticular"
+  },
+  {
+   "c": "https://taferh.github.io/cyberattack-dashboard/ns#Product",
+   "sup": "https://loze-ontology.org/SchematicParticular"
+  },
+  {
+   "c": "https://taferh.github.io/cyberattack-dashboard/ns#Software",
+   "sup": "https://loze-ontology.org/SchematicParticular"
+  },
+  {
+   "c": "https://taferh.github.io/cyberattack-dashboard/ns#Technique",
+   "sup": "https://loze-ontology.org/SchematicParticular"
+  },
+  {
+   "c": "https://taferh.github.io/cyberattack-dashboard/ns#Vulnerability",
+   "sup": "https://loze-ontology.org/SchematicParticular"
+  },
+  {
+   "c": "https://taferh.github.io/cyberattack-dashboard/ns#Weakness",
+   "sup": "https://loze-ontology.org/SchematicParticular"
+  }
+ ],
+ "loze_sp_counts": [
+  {
+   "cls": "https://taferh.github.io/cyberattack-dashboard/ns#Vulnerability",
+   "n": "1961"
+  },
+  {
+   "cls": "https://taferh.github.io/cyberattack-dashboard/ns#Product",
+   "n": "1478"
+  },
+  {
+   "cls": "https://taferh.github.io/cyberattack-dashboard/ns#Software",
+   "n": "1095"
+  },
+  {
+   "cls": "https://taferh.github.io/cyberattack-dashboard/ns#Technique",
+   "n": "738"
+  },
+  {
+   "cls": "https://taferh.github.io/cyberattack-dashboard/ns#Package",
+   "n": "316"
+  },
+  {
+   "cls": "https://taferh.github.io/cyberattack-dashboard/ns#Weakness",
+   "n": "163"
+  },
+  {
+   "cls": "https://taferh.github.io/cyberattack-dashboard/ns#Mitigation",
+   "n": "44"
+  }
+ ],
+ "loze_unsanctioned_attacks": [
+  {
+   "n": "41"
+  }
+ ]
+}

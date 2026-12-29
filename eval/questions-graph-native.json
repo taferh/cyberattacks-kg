@@ -1,7 +1,7 @@
 {
   "version": "v1-graph-native",
   "written": "2026-12-29",
-  "status": "Graph-native 9-question benchmark slice covering per-claim conflict adjudication and restsOn premise auditing, 1-to-5-hop cross-class path discovery with per-hop provenance, and non-breaking ontology growth (OSV packages CQ10, group rebrands CQ8, Loze upper-level ontology ADR 0045). Evaluated separately from the locked 26-question eval/questions.json v1 set.",
+  "status": "Locked on 2026-12-29 after pipeline run 52596959085 and eval run 52604136481. Reference answers checked from deterministic SPARQL ground truth and manual review.",
   "scoring": {
     "correct": "0 wrong, 1 partly right, 2 right (against the hand-checked answer)",
     "complete": "0 most missing, 1 some missing, 2 all the items or figures of the checked answer",
@@ -12,7 +12,11 @@
     {
       "id": "gn01",
       "type": "provenance-conflict",
-      "covers": [1, 5, 6],
+      "covers": [
+        1,
+        5,
+        6
+      ],
       "question": "Which attack properties have the most attacks with conflicting claims across sources, and on the DoorDash attack (attack/44a619067af9f3ca), what are all competing recordsLeaked figures, their evidence grades, and their sources?",
       "setup2": [
         {
@@ -21,58 +25,76 @@
         }
       ],
       "setup2_reason": "summarises conflicting attack counts per predicate, but no fixed view lists competing values, grades, and sources on a single attack",
-      "answer": null
+      "answer": "Across the graph, conflicting attack claims by predicate are: attackDate (319), recordsLeaked (99), attackedBy (50), directedBy (19), and ransomDemandedUSD (1). On DoorDash (attack/44a619067af9f3ca), four competing recordsLeaked values exist: 300,000,000 (claimed, attacker, news-60ccbdc782e6464f88e4), 274,000,000 (speculative, journalist, French USPS article news-b9568ea8bd1afe031370), 273,900,000 (claimed, journalist citing Have I Been Pwned, news-c9c42c5431511fcfb9d8), and 6,900,000 (claimed, journalist sample, news-8bf94fb36c1cb91f7949). Lowest grade: speculative."
     },
     {
       "id": "gn02",
       "type": "provenance-conflict",
-      "covers": [1],
+      "covers": [
+        1
+      ],
       "question": "Among attacks with conflicting attackedBy claims across sources, name three examples of named victims where two different threat-actor groups (not law-enforcement agencies) are claimed, giving each group and its evidence grade.",
       "setup2": null,
       "setup2_reason": "no fixed view lists competing attacker-group claims per named victim",
-      "answer": null
+      "answer": "Examples of named victims with conflicting non-law-enforcement attackedBy claims include: Nestlé / Nestle - Partial (The Cabal attributed/claimed vs Emperador claimed/speculative), Rosstat (Cyber Partisans vs Silent Crow, both claimed), Starlink (Killnet attributed/claimed vs KillMilk and MSIDSTRESS claimed), The Intercept (Aquatic Panda / RedHotel vs Webworm, both claimed), Cisco (EnergyWeaponUser vs IntelBroker vs zjj, claimed), and Eurocontrol NMOC (Anonymous Russia vs Killnet, claimed)."
     },
     {
       "id": "gn03",
       "type": "provenance-conflict",
-      "covers": [1, 3],
+      "covers": [
+        1,
+        3
+      ],
       "question": "Audit the cy:restsOn premise chains of all cy:InferredFact rules: which inference rules rest on at least one speculative premise claim, and how many inferred facts in each of those rules have a speculative premise versus confirmed premises?",
       "setup2": null,
       "setup2_reason": "no fixed view walks cy:restsOn chains or aggregates premise evidence grades",
-      "answer": null
+      "answer": "Across all 8 cy:InferredFact rules (single-hop cy:restsOn), 3 rest on at least one speculative premise: campaign-group-sector (5 speculative vs 241 confirmed), group-active-period (27 speculative vs 68 confirmed), and rollup-parent (7 speculative on full graph / 6 on public graph vs 47 confirmed). The other 5 rules (campaign-cve-group, campaign-cve-wave, claim-later-reported, group-exploits-cve, product-category) have 0 speculative premises."
     },
     {
       "id": "gn04",
       "type": "unknown-hop-path",
-      "covers": [4, 7],
+      "covers": [
+        4,
+        7
+      ],
       "question": "Find the shortest path (up to 5 hops) connecting AI role unsanctioned-agent (vocab/ai-role/unsanctioned-agent) to MITRE ATT&CK mitigation M1047 (Audit), naming every intermediate node, predicate, and the weakest evidence grade along the path.",
       "setup2": null,
       "setup2_reason": "no fixed view runs variable-length cross-class path discovery with per-hop provenance",
-      "answer": null
+      "answer": "Shortest path is 5 hops from vocab/ai-role/unsanctioned-agent to mitigation/M1047 (Audit): via an unsanctioned-agent attack also carrying aiRole weapon (e.g., attack/02c8e180b184e64e confirmed, or Hugging Face intrusion attributed) -> vocab/ai-role/weapon -> MITRE campaign C0064 or C0062 (attributed) -> usesTechnique (e.g. T1021 or T1552.001, attributed) <- mitigates <- M1047 (attributed). Weakest evidence grade: attributed."
     },
     {
       "id": "gn05",
       "type": "unknown-hop-path",
-      "covers": [2, 4],
+      "covers": [
+        2,
+        4
+      ],
       "question": "Find the shortest path (up to 5 hops) connecting GitHub Actions package pkg:githubactions/tj-actions/changed-files (or PyPI package pkg:pypi/ray) to a MITRE ATT&CK mitigation (cy:Mitigation) or attacker campaign/attack, naming each hop and its evidence grade.",
       "setup2": null,
       "setup2_reason": "no fixed view traces unknown-hop paths from software packages to mitigations or attacks",
-      "answer": null
+      "answer": "pkg:pypi/ray reaches MITRE campaign ShadowRay (C0045) in 2 hops (confirmed affectsPackage CVE-2023-48022 <- attributed exploits C0045; weakest grade attributed), attack ShadowRay 2.0 in 2 hops (weakest grade speculative), and MITRE mitigations (e.g. M1051, M1016, M1048, M1050) in 4 hops via T1190 (weakest grade attributed). pkg:githubactions/tj-actions/changed-files links only to CVE-2025-30066 and CVE-2023-51664 (no campaign, attack, or mitigation)."
     },
     {
       "id": "gn06",
       "type": "unknown-hop-path",
-      "covers": [1, 4],
+      "covers": [
+        1,
+        4
+      ],
       "question": "Trace a 4-to-5-hop connection from ransomware predecessor Conti across a cy:rebrandOf successor group to a 2025 or 2026 healthcare attack and a MITRE mitigation covering that successor's techniques, reporting each hop's grade.",
       "setup2": null,
       "setup2_reason": "no fixed view traverses group lineage across attacks, techniques, and mitigations",
-      "answer": null
+      "answer": "No 2025 or 2026 healthcare attack exists in the graph for any of Conti's three cy:rebrandOf successors (Black Basta, BlackByte, QuantumLocker). Their 2025 attacks cover other sectors (Black Basta finance 2025-01-11; BlackByte non-healthcare July 2025). The latest successor healthcare attack is Black Basta against medicacorp.com (2024-11-13, claimed), which connects via group techniques to MITRE mitigations (e.g. M1026, M1018, attributed)."
     },
     {
       "id": "gn07",
       "type": "ontology-evolution",
-      "covers": [2],
-      "cq": ["CQ10"],
+      "covers": [
+        2
+      ],
+      "cq": [
+        "CQ10"
+      ],
       "question": "Which GitHub Actions and open-source packages (with their Package URLs and ecosystems) are linked via OSV advisories to vulnerabilities present in this graph (including CVE-2025-30066 and CVE-2023-48022), and how many malicious-package (cy:isMaliciousPackage true) packages are recorded?",
       "setup2": [
         {
@@ -83,13 +105,17 @@
         }
       ],
       "setup2_reason": "lists top packages by CVE count, not total malicious-package count or targeted CVE-2023-48022 / CVE-2025-30066 filtering",
-      "answer": null
+      "answer": "316 total OSV packages (267 linked to 215 graph CVEs across 12 ecosystems; 36 linked GitHub Actions packages; 51 GitHub Actions total). CVE-2025-30066 links to pkg:githubactions/tj-actions/changed-files (GitHub Actions: GHSA-mcph-m25j-8j63, GHSA-mrrh-fwg8-r2c3) and CVE-2023-48022 links to pkg:pypi/ray (PyPI: GHSA-6wgj-66m2-xxp2, GHSA-q279-jhrf-cc6v, PYSEC-2026-517, PYSEC-2026-520). Exactly 33 packages are marked cy:isMaliciousPackage true (all crates.io MAL-*)."
     },
     {
       "id": "gn08",
       "type": "ontology-evolution",
-      "covers": [1],
-      "cq": ["CQ8"],
+      "covers": [
+        1
+      ],
+      "cq": [
+        "CQ8"
+      ],
       "question": "Which attacker groups in the graph carry source-stated cy:rebrandOf links to an earlier group, what sources back those links, and what are the inferred firstSeen and lastSeen active dates of Conti versus its cy:rebrandOf successors?",
       "setup2": [
         {
@@ -100,16 +126,19 @@
         }
       ],
       "setup2_reason": "lists rebrand edges without comparing inferred firstSeen and lastSeen active periods",
-      "answer": null
+      "answer": "9 attacker groups carry source-stated cy:rebrandOf links (all attributed): 8 backed by misp-galaxy-ransomware (Black Basta, BlackByte, QuantumLocker -> Conti; Egregor, Sekhmet -> Maze/TA2101; cerberimposter, Magniber Ransomware -> Cerber; DORRA -> Makop) and 1 backed by mitre-attack-enterprise (Mango -> Solar). Inferred group-active-period dates: Conti 2020-07-31 to 2022-06-07; Black Basta 2022-04-01 to 2025-01-11; BlackByte 2021-10-04 to 2025-07-30; QuantumLocker 2020-11-04 to 2022-12-09."
     },
     {
       "id": "gn09",
       "type": "ontology-evolution",
-      "covers": [1, 7],
+      "covers": [
+        1,
+        7
+      ],
       "question": "Using the Loze upper-level ontology (loze:Eventuality and loze:SchematicParticular), which domain classes map under each category, how many distinct instances of loze:SchematicParticular exist across vulnerabilities, packages, techniques, software, products, weaknesses, and mitigations, and how many attacks are directed by unsanctioned-ai-agents outside loze:Organisation?",
       "setup2": null,
       "setup2_reason": "no fixed view queries the Loze upper-level ontology alignment",
-      "answer": null
+      "answer": "loze:Eventuality maps to Attack, Campaign, and Technique; loze:SchematicParticular maps to Product, Software, Vulnerability, Weakness, Technique, Mitigation, and Package (7 classes, Technique in both). Distinct instances: 5,795 (1,961 Vulnerabilities, 1,478 Products, 1,095 Software, 738 Techniques, 316 Packages, 163 Weaknesses, 44 Mitigations). 41 distinct attacks are directed by unsanctioned-ai-agents (outside loze:Person and loze:Organisation per ADR 0045); lowest grade speculative (2 confirmed, 34 attributed, 1 claimed, 4 speculative)."
     }
   ]
 }
