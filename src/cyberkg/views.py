@@ -81,7 +81,7 @@ SELECT ?a ?p ?o ?grade ?speaker ?src ?quote ?record ?date ?rule WHERE {
 
 ENTITY_CLAIMS = P + """
 SELECT ?x ?p ?o ?grade ?speaker ?src ?quote ?record ?date ?rule WHERE {
-  VALUES ?p { cy:exploits cy:usesTechnique cy:usesSoftware cy:attributedTo }
+  VALUES ?p { cy:exploits cy:usesTechnique cy:usesSoftware cy:attributedTo cy:aiRole }
   GRAPH ?c { ?x ?p ?o }
   FILTER NOT EXISTS { ?x a cy:Attack }
   ?c cy:evidenceGrade ?grade ; cy:source ?src .
@@ -271,29 +271,99 @@ def _claims_export(execute: tools.Execute, rows: dict[str, dict], labels: dict[s
     return out
 
 
+_AGENT_RANK = ["agent-count/swarm", "agent-count/single", "agent-count/tool-only", "agent-count/none", "agent-count/unknown"]
+_HUMAN_RANK = ["human-role/autonomous", "human-role/on-the-loop", "human-role/in-the-loop"]
+
+
+def _best_ranked(cur: str | None, cand: str | None, rank: list[str]) -> str | None:
+    if not cand:
+        return cur
+    if not cur:
+        return cand
+    ci = rank.index(cur) if cur in rank else len(rank)
+    ni = rank.index(cand) if cand in rank else len(rank)
+    if ni != ci:
+        return cand if ni < ci else cur
+    return min(cur, cand)
+
+
+def _best_directed(cur: str | None, cand: str | None) -> str | None:
+    if not cand:
+        return cur
+    if not cur:
+        return cand
+    if cur == "directing-party/unknown" and cand != "directing-party/unknown":
+        return cand
+    if cand == "directing-party/unknown" and cur != "directing-party/unknown":
+        return cur
+    return min(cur, cand)
+
+
+def _earliest(cur: str | None, cand: str | None) -> str | None:
+    if not cand:
+        return cur
+    return min(cur, cand) if cur else cand
+
+
+def _largest(cur, cand):
+    if cand is None:
+        return cur
+    return max(cur, cand) if cur is not None else cand
+
+
+def _pick_str(cur: str | None, cand: str | None) -> str | None:
+    if not cand:
+        return cur
+    return min(cur, cand) if cur else cand
+
+
 def build(execute: tools.Execute) -> dict[str, object]:
     rows: dict[str, dict] = {}
     names: dict[str, list[str]] = defaultdict(list)
+    dates_by_kind: dict[str, dict[str, str]] = defaultdict(dict)
     for r in execute(ATTACKS):
         a = r["a"]
         names[a] += [x for x in (r.get("vname"), r.get("vmention")) if x]
-        if a in rows:  # several values of a single-valued field: keep the first, deterministically
-            continue
-        date, kind = (r.get("date"), "attack") if r.get("date") else \
-                     (r.get("listed"), "listed") if r.get("listed") else \
-                     (r.get("disclosed"), "disclosed") if r.get("disclosed") else (r.get("discovered"), "discovered")
+        dk = dates_by_kind[a]
+        for kind, col in (("attack", "date"), ("listed", "listed"), ("disclosed", "disclosed"), ("discovered", "discovered")):
+            d = (r.get(col) or "")[:10]
+            if d:
+                dk[kind] = min(dk[kind], d) if kind in dk else d
         # publication (publish.py) already decided who is named: anonymous victims have /anon/ IRIs and no names
         named = "/anon/" not in (r.get("v") or "")
-        rows[a] = {  # keyed by full IRI; the row's id is short (attack/..., prefix ns.ID)
-            "id": _short(a), "date": (date or "")[:10] or None, "date_kind": kind if date else None,
-            "victim": None, "named": named and bool(r.get("v")),
-            "sector": _short(r.get("sector")), "country": r.get("country"), "size": _short(r.get("size")),
-            "logo": r.get("logo") if named else None, "disclosed": (r.get("disclosed") or "")[:10] or None,
-            "records": _num(r.get("records")), "downtime_days": _num(r.get("down")),
-            "ransom_usd": _num(r.get("ransom")), "ransom_paid_usd": _num(r.get("paid")),
-            "ai_agents": _short(r.get("agents")), "human_role": _short(r.get("human")),
-            "directed_by": _short(r.get("directed")),
-        }
+        if a not in rows:
+            rows[a] = {  # keyed by full IRI; the row's id is short (attack/..., prefix ns.ID)
+                "id": _short(a), "date": None, "date_kind": None,
+                "victim": None, "named": named and bool(r.get("v")),
+                "sector": _short(r.get("sector")), "country": r.get("country"), "size": _short(r.get("size")),
+                "logo": r.get("logo") if named else None, "disclosed": dk.get("disclosed"),
+                "records": _num(r.get("records")), "downtime_days": _num(r.get("down")),
+                "ransom_usd": _num(r.get("ransom")), "ransom_paid_usd": _num(r.get("paid")),
+                "ai_agents": _short(r.get("agents")), "human_role": _short(r.get("human")),
+                "directed_by": _short(r.get("directed")),
+            }
+        else:
+            row = rows[a]
+            row["named"] = row["named"] or (named and bool(r.get("v")))
+            row["sector"] = _pick_str(row["sector"], _short(r.get("sector")))
+            row["country"] = _pick_str(row["country"], r.get("country"))
+            row["size"] = _pick_str(row["size"], _short(r.get("size")))
+            if named:
+                row["logo"] = _pick_str(row["logo"], r.get("logo"))
+            row["disclosed"] = _earliest(row["disclosed"], dk.get("disclosed"))
+            row["records"] = _largest(row["records"], _num(r.get("records")))
+            row["downtime_days"] = _largest(row["downtime_days"], _num(r.get("down")))
+            row["ransom_usd"] = _largest(row["ransom_usd"], _num(r.get("ransom")))
+            row["ransom_paid_usd"] = _largest(row["ransom_paid_usd"], _num(r.get("paid")))
+            row["ai_agents"] = _best_ranked(row["ai_agents"], _short(r.get("agents")), _AGENT_RANK)
+            row["human_role"] = _best_ranked(row["human_role"], _short(r.get("human")), _HUMAN_RANK)
+            row["directed_by"] = _best_directed(row["directed_by"], _short(r.get("directed")))
+    for a, row in rows.items():
+        dk = dates_by_kind[a]
+        for kind in ("attack", "listed", "disclosed", "discovered"):
+            if kind in dk:
+                row["date"], row["date_kind"] = dk[kind], kind
+                break
     before = [a for a, row in rows.items() if row["date"] and row["date"] < SINCE]
     for a in before:
         del rows[a]
@@ -397,6 +467,9 @@ MITIGATIONS = P + """SELECT ?m ?name ?id ?t WHERE { ?m a cy:Mitigation .
 CAMPAIGN_REF = P + """SELECT ?c ?name ?id ?first ?last ?group WHERE { ?c a cy:Campaign ; cy:mitreId ?id .
   OPTIONAL { ?c rdfs:label ?name } OPTIONAL { ?c cy:firstSeen ?first } OPTIONAL { ?c cy:lastSeen ?last }
   OPTIONAL { ?c cy:attributedTo ?group } }"""
+CAMPAIGN_TECHNIQUES = P + "SELECT DISTINCT ?c ?t WHERE { ?c a cy:Campaign ; cy:mitreId ?id ; cy:usesTechnique ?t }"
+CAMPAIGN_SOFTWARE = P + "SELECT DISTINCT ?c ?s WHERE { ?c a cy:Campaign ; cy:mitreId ?id ; cy:usesSoftware ?s }"
+CAMPAIGN_AI_ROLES = P + "SELECT DISTINCT ?c ?r WHERE { ?c a cy:Campaign ; cy:mitreId ?id ; cy:aiRole ?r }"
 VULN_FACTS = P + """SELECT ?v ?cve ?name ?published ?kev ?ransomware ?cvss ?severity ?epss ?pct ?auto WHERE {
   ?v a cy:Vulnerability . OPTIONAL { ?v cy:cveId ?cve } OPTIONAL { ?v rdfs:label ?name }
   OPTIONAL { ?v cy:publishedDate ?published } OPTIONAL { ?v cy:knownExploitedSince ?kev }
@@ -451,13 +524,28 @@ def entities(execute: tools.Execute, rows) -> dict:
     for r in campaign_rows:
         k = _short(r["c"])
         c = campaigns.setdefault(k, {"name": r.get("name"), "id": r.get("id"), "first": (r.get("first") or "")[:10] or None,
-                                     "last": (r.get("last") or "")[:10] or None, "groups": set()})
+                                     "last": (r.get("last") or "")[:10] or None, "groups": set(),
+                                     "techniques": set(), "software": set(), "ai_roles": set()})
         if r.get("group"):
             c["groups"].add(_short(r["group"]))
+    for r in execute(CAMPAIGN_TECHNIQUES):
+        k = _short(r["c"])
+        if k in campaigns:
+            campaigns[k]["techniques"].add(_short(r["t"]))
+    for r in execute(CAMPAIGN_SOFTWARE):
+        k = _short(r["c"])
+        if k in campaigns:
+            campaigns[k]["software"].add(_short(r["s"]))
+    for r in execute(CAMPAIGN_AI_ROLES):
+        k = _short(r["c"])
+        if k in campaigns:
+            campaigns[k]["ai_roles"].add(_short(r["r"]))
     for k, c in campaigns.items():
         c["cves"] = dict(sorted(exploits.get(k, {}).items()))
 
-    wanted = {t for r in rows for t in r["techniques"]} | {t for g in groups.values() for t in g["techniques"]}
+    wanted = ({t for r in rows for t in r["techniques"]}
+              | {t for g in groups.values() for t in g["techniques"]}
+              | {t for c in campaigns.values() for t in c["techniques"]})
     techniques: dict[str, dict] = {}
     for r in execute(TECHNIQUES):
         k = _short(r["t"])
@@ -475,7 +563,8 @@ def entities(execute: tools.Execute, rows) -> dict:
         if r.get("t") and _short(r["t"]) in techniques:
             techniques[_short(r["t"])]["mitigations"].add(k)
 
-    soft_wanted = {s for g in groups.values() for s in g["software"]}
+    soft_wanted = ({s for g in groups.values() for s in g["software"]}
+                   | {s for c in campaigns.values() for s in c["software"]})
     software: dict[str, dict] = {}
     for r in execute(SOFTWARE):
         k = _short(r["s"])

@@ -116,8 +116,8 @@ cy:ransomDemandedUSD a owl:DatatypeProperty ; rdfs:domain cy:Attack ; rdfs:range
 cy:ransomPaidUSD a owl:DatatypeProperty ; rdfs:domain cy:Attack ; rdfs:range xsd:decimal ; rdfs:label "ransom paid (USD)"@en .
 
 # AI involvement (ADR 0004 question 7, ADR 0005, ADR 0044, CONTEXT.md)
-cy:aiRole a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range skos:Concept ; rdfs:label "AI role"@en ;
-    rdfs:comment "How AI, an LLM or an ML system was involved in the attack: weapon, unsanctioned-agent, target or surface. Value from vocab:ai-role (ADR 0044)."@en .
+cy:aiRole a owl:ObjectProperty ; rdfs:range skos:Concept ; rdfs:label "AI role"@en ;
+    rdfs:comment "How AI, an LLM or an ML system was involved in an attack or campaign: weapon, unsanctioned-agent, target or surface. Value from vocab:ai-role (ADR 0044)."@en .
 cy:aiAgentCount a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range skos:Concept ; rdfs:label "AI agent count"@en ;
     rdfs:comment "Value from vocab:agent-count."@en .
 cy:humanRole a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range skos:Concept ; rdfs:label "human role"@en ;

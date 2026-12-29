@@ -178,7 +178,7 @@ def convert_orca(data: Iterable[dict[str, Any]] | dict[str, Any], retrieved: str
         for role in roles:
             claim(atk, "aiRole", IRI(ns.vocab("ai-role", role)))
 
-        if "unsanctioned-agent" in roles and "weapon" not in roles:
+        if "unsanctioned-agent" in roles and (types & {"EVAL", "SANDBOX", "ROGUE"} or "weapon" not in roles):
             claim(atk, "directedBy", IRI(ns.vocab("directing-party", "unsanctioned-ai-agents")))
         if "EXFIL" in types or "CRED" in types:
             claim(atk, "attackType", IRI(ns.vocab("attack-type", "data-theft")))
@@ -242,7 +242,39 @@ def convert_ai_agent_incidents(data: Iterable[dict[str, Any]] | dict[str, Any], 
 
         affected = rec.get("affected") or {}
         vendors = [v.strip() for v in (affected.get("vendors") or []) if isinstance(v, str) and v.strip()]
-        vendor = next((v for v in vendors if not looks_like_person(v) and not _LEAK.search(v)), None)
+        clean_vendors = [v for v in vendors if not looks_like_person(v) and not _LEAK.search(v)]
+
+        lens = (rec.get("lens") or "").strip().lower()
+        vector = (rec.get("vector") or "").strip().lower()
+        tags = {str(t).strip().lower() for t in (rec.get("tags") or []) if t}
+        adversarial = rec.get("adversarial")
+        is_unsanctioned = (
+            bool(tags & {"sandbox-escape", "rogue-agent", "autonomous-escape", "evaluation-escape"})
+            or (adversarial is False and (vector == "autonomous-ops" or "no-adversary" in tags))
+        )
+        roles: set[str] = set()
+        if lens in _AGENT_LENS and not (is_unsanctioned and adversarial is False and lens == "weapon"):
+            roles.add(_AGENT_LENS[lens])
+        if is_unsanctioned:
+            roles.add("unsanctioned-agent")
+
+        operator_vendor: str | None = None
+        vendor: str | None = clean_vendors[0] if clean_vendors else None
+        if (
+            "unsanctioned-agent" in roles
+            and len(clean_vendors) >= 2
+            and title
+            and re.search(
+                re.escape(clean_vendors[0])
+                + r"\b.*\b(?:breach\w*|hack\w*|hit\w*|intrus\w*|compromis\w*|access\w*|attack\w*)\b.*"
+                + re.escape(clean_vendors[1]),
+                title,
+                re.I,
+            )
+        ):
+            operator_vendor = clean_vendors[0]
+            vendor = clean_vendors[1]
+
         org = IRI(ns.org_iri(name=vendor)) if vendor else IRI(ns.org_iri(name=f"ai-agent-incident-victim-{rid}"))
         atk = IRI(ns.attack_iri("ai-agent-incidents", rid))
 
@@ -260,24 +292,27 @@ def convert_ai_agent_incidents(data: Iterable[dict[str, Any]] | dict[str, Any], 
         claim(atk, "victim", org)
         claim(atk, "attackDate", date_lit(day.isoformat()))
 
-        lens = (rec.get("lens") or "").strip().lower()
-        tags = {str(t).strip().lower() for t in (rec.get("tags") or []) if t}
-        roles: set[str] = set()
-        if lens in _AGENT_LENS:
-            roles.add(_AGENT_LENS[lens])
-        if tags & {"sandbox-escape", "rogue-agent", "autonomous-escape"}:
-            roles.add("unsanctioned-agent")
+        if operator_vendor:
+            grp = IRI(ns.group_iri(operator_vendor))
+            batch.typed(grp, "AttackerGroup")
+            batch.label(grp, operator_vendor)
+            claim(atk, "attackedBy", grp)
+
         for role in sorted(roles):
             claim(atk, "aiRole", IRI(ns.vocab("ai-role", role)))
+        if "unsanctioned-agent" in roles and "weapon" not in roles:
+            claim(atk, "directedBy", IRI(ns.vocab("directing-party", "unsanctioned-ai-agents")))
         if not vendor and roles & {"target", "surface"}:
             claim(org, "sector", IRI(ns.vocab("sector", "ai-research")))
 
-        vector = (rec.get("vector") or "").strip().lower()
         if vector in _AGENT_ENTRY:
             claim(atk, "entryPoint", IRI(ns.vocab("entry-point", _AGENT_ENTRY[vector])))
         if vector == "autonomous-ops":
-            is_swarm = "swarm" in tags or bool(re.search(r"\bswarm\b", f"{title or ''} {summary or ''}", re.I))
-            claim(atk, "aiAgentCount", IRI(ns.vocab("agent-count", "swarm" if is_swarm else "single")))
+            blob = f"{title or ''} {summary or ''}"
+            if "swarm" in tags or re.search(r"\bswarm\b|\b\d{2,}\s+(?:ai\s+)?agents\b", blob, re.I):
+                claim(atk, "aiAgentCount", IRI(ns.vocab("agent-count", "swarm")))
+            elif re.search(r"\b(?:an|one|single)\s+(?:ai\s+)?agent\b", blob, re.I) and not re.search(r"\b(?:agents|models)\b", blob, re.I):
+                claim(atk, "aiAgentCount", IRI(ns.vocab("agent-count", "single")))
             claim(atk, "humanRole", IRI(ns.vocab("human-role", "autonomous")))
 
         if outcome in _AGENT_OUTCOME:

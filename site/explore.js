@@ -430,13 +430,14 @@ function downloadCsv(sel) {
 // ------------------------------------------------------------------ one thing and its neighbourhood
 
 const NEIGHBOURS = ["group", "victim", "sector", "country", "type", "technique", "vuln", "year"];
-const KG_KIND = { group: "group", technique: "technique", vuln: "vuln", possible: "vuln", vendor: "vendor", category: "category", ai_role: "ai_role" };
+const KG_KIND = { victim: "victim", group: "group", technique: "technique", vuln: "vuln", possible: "vuln", vendor: "vendor", category: "category", ai_role: "ai_role" };
 
 // Find attacks in the current selection associated with a graph entity, ranked with named & strongest evidence first
 function attacksForEntity(kind, key) {
   const rows = topSelection();
   let matched = [];
   if (kind === "group") matched = rows.filter((r) => r.groups.includes(key));
+  else if (kind === "victim") matched = rows.filter((r) => r.named && r.victim === key);
   else if (kind === "vuln") matched = rows.filter((r) => r.vulns.includes(key) || r.vulns_inferred.includes(key));
   else if (kind === "ai_role") matched = rows.filter((r) => (r.ai_roles || []).includes(key));
   else if (kind === "technique") matched = rows.filter((r) => r.techniques.includes(key));
@@ -455,7 +456,14 @@ function attacksForEntity(kind, key) {
   }
   else if (kind === "mcampaign") {
     const c = (D.ent.campaigns || {})[key] || {}, cves = new Set(Object.keys(c.cves || {})), grps = new Set(c.groups || []);
-    matched = rows.filter((r) => (r.vulns.some((v) => cves.has(v)) || r.vulns_inferred.some((v) => cves.has(v))) && (!grps.size || r.groups.some((g) => grps.has(g))));
+    const mv = KG.idx && KG.idx.mcampVictims ? KG.idx.mcampVictims.get(key) : null;
+    const lo = (c.first || c.last) ? Date.parse(c.first || c.last) - 60 * 864e5 : null;
+    const hi = (c.last || c.first) ? Date.parse(c.last || c.first) + 60 * 864e5 : null;
+    matched = rows.filter((r) => {
+      const inCve = (r.vulns.some((v) => cves.has(v)) || r.vulns_inferred.some((v) => cves.has(v))) && (!grps.size || r.groups.some((g) => grps.has(g)));
+      const inVictim = mv && r.named && mv.has(r.victim) && (!r.date || lo == null || hi == null || (Date.parse(r.date) >= lo && Date.parse(r.date) <= hi));
+      return inCve || inVictim;
+    });
     if (!matched.length && grps.size) matched = rows.filter((r) => r.groups.some((g) => grps.has(g)));
   }
   const rank = (r) => (r.named ? 0 : 10) + (r.victim_grade ? GRADES.indexOf(r.victim_grade) : 9);
@@ -1431,7 +1439,7 @@ function computeConnectionPresets(rows) {
   }
   if (p2) presets.push(p2);
 
-  // Preset 3: AI Weapon ↔ Top AI Sector (fallback: Top CVE ↔ Top Sector)
+  // Preset 3: AI role ↔ Top AI Sector (fallback: Top CVE ↔ Top Sector)
   const aiRoles = KG.all("ai_role");
   const weaponRole = aiRoles.find(([k]) => k === "ai-role/weapon")?.[0] || aiRoles[0]?.[0];
   let p3 = null;
@@ -1440,7 +1448,7 @@ function computeConnectionPresets(rows) {
     if (topAiSec) {
       const a = { kind: "ai_role", key: weaponRole }, b = { kind: "sector", key: topAiSec };
       if (KG.paths(a, b, 1, 5).length) {
-        p3 = { label: `AI ${KG.name("ai_role", weaponRole)} ↔ ${KG.name("sector", topAiSec)}`, from: a, to: b };
+        p3 = { label: `${KG.name("ai_role", weaponRole)} ↔ ${KG.name("sector", topAiSec)}`, from: a, to: b };
       }
     }
   }
@@ -1452,6 +1460,15 @@ function computeConnectionPresets(rows) {
     }
   }
   if (p3) presets.push(p3);
+
+  // Preset 4: Operator ↔ Victim for an unsanctioned AI agent incident when present
+  const opVicRow = rows.find((r) => (r.ai_roles || []).includes("ai-role/unsanctioned-agent") && r.named && r.victim && r.groups.length);
+  if (opVicRow) {
+    const a = { kind: "group", key: opVicRow.groups[0] }, b = { kind: "victim", key: opVicRow.victim };
+    if (KG.paths(a, b, 1, 5).length) {
+      presets.push({ label: `${KG.name("group", a.key)} ↔ ${b.key}`, from: a, to: b });
+    }
+  }
 
   return presets;
 }
@@ -1604,6 +1621,9 @@ function updateGraphHash() {
       p.set("cve", KG_UI.cve);
     } else if (KG_UI.playbook === "ai" && KG_UI.aiRole) {
       p.set("role", KG_UI.aiRole);
+    } else if (KG_UI.playbook === "connect") {
+      if (KG_UI.connectFrom) p.set("from", `${KG_UI.connectFrom.kind}:${KG_UI.connectFrom.key}`);
+      if (KG_UI.connectTo) p.set("to", `${KG_UI.connectTo.kind}:${KG_UI.connectTo.key}`);
     }
     history.replaceState(null, "", location.search + "#" + p.toString());
   } catch { /* sandboxed viewers */ }
@@ -1722,8 +1742,8 @@ function renderGraphTools() {
     controls.append(pills);
   } else if (KG_UI.playbook === "connect") {
     const presets = (CURRENT_PB && CURRENT_PB.presets) || computeConnectionPresets(rows);
-    const fromP = kgPicker("From entity (group, sector, CVE, AI role…)", (x) => { KG_UI.connectFrom = x; renderActionFlow(); });
-    const toP = kgPicker("To entity (mitigation, category, sector…)", (x) => { KG_UI.connectTo = x; renderActionFlow(); });
+    const fromP = kgPicker("From entity (group, victim, sector, CVE, AI role…)", (x) => { KG_UI.connectFrom = x; updateGraphHash(); renderActionFlow(); });
+    const toP = kgPicker("To entity (victim, campaign, mitigation, category…)", (x) => { KG_UI.connectTo = x; updateGraphHash(); renderActionFlow(); });
     if (KG_UI.connectFrom) fromP.input.value = KG.name(KG_UI.connectFrom.kind, KG_UI.connectFrom.key);
     if (KG_UI.connectTo) toP.input.value = KG.name(KG_UI.connectTo.kind, KG_UI.connectTo.key);
     const presetRow = el("div", { class: "gv-presets" },
@@ -1732,7 +1752,7 @@ function renderGraphTools() {
         type: "button",
         class: "gv-preset-btn" + (KG_UI.connectFrom && KG_UI.connectTo && KG_UI.connectFrom.key === pr.from.key && KG_UI.connectTo.key === pr.to.key ? " on" : ""),
         text: pr.label,
-        onclick: () => { KG_UI.connectFrom = pr.from; KG_UI.connectTo = pr.to; renderActionFlow(); },
+        onclick: () => { KG_UI.connectFrom = pr.from; KG_UI.connectTo = pr.to; updateGraphHash(); renderActionFlow(); },
       })));
     controls.append(fromP.box, el("span", { class: "ag-arrow-sep", "aria-hidden": "true", text: "→" }), toP.box, presetRow);
   }
@@ -1775,14 +1795,15 @@ function renderPlaybookBrief(pb) {
     onclick: () => AGVIEW && AGVIEW.selectNode(nd.id),
   }, el("span", { class: "glyph", text: agGlyph(nd) }), nd.label));
 
-  panel.replaceChildren(
+  panel.replaceChildren(...[
     el("p", { class: "sub", text: b.eyebrow }),
     el("h3", { text: b.title }),
     el("p", { text: b.text }),
     quickBtns.length ? el("div", { class: "ag-brief-quick" },
       el("h4", { text: "Jump to key items" }),
       el("p", { class: "tags" }, quickBtns)) : null,
-    el("p", { class: "note", text: "Hover any card to trace its multi-hop paths across all columns. Click a card for an Action Brief, or click any line for its static claim provenance." }));
+    el("p", { class: "note", text: "Hover any card to trace its multi-hop paths across all columns. Click a card for an Action Brief, or click any line for its static claim provenance." }),
+  ].filter(Boolean));
 }
 
 function inspectInFreeGraph(kind, key) {
@@ -2092,7 +2113,7 @@ function drawGraph() {
 }
 
 function syncGraph() {
-  KG.build(D.ent, topSelection());
+  KG.build(D.ent, topSelection(), D.entClaims);
   if (KG_UI.mode === "action") {
     if (AGVIEW) renderActionFlow();
     return;
@@ -2181,7 +2202,17 @@ async function edgePanel(link, nodeA, nodeB) {
   const gs = both("group", "sector"), gc = both("group", "country"), ga = both("group", "ai_role"), sa = both("sector", "ai_role"), gv = both("group", "vuln");
   const ge = both("group", "entry"), gr = both("group", "region"), at = both("ai_role", "technique"), ae = both("ai_role", "entry"), ay = both("ai_role", "type");
   const ts = both("technique", "sector"), es = both("entry", "sector"), ys = both("type", "sector");
-  if (gs) backed = attacksForEntity("group", gs[0]).filter((r) => r.sector === gs[1]);
+  const gvi = both("group", "victim"), avi = both("ai_role", "victim"), vvi = both("vuln", "victim"), tvi = both("technique", "victim");
+  const svi = both("sector", "victim"), cvi = both("country", "victim"), mvi = both("mcampaign", "victim"), ma = both("mcampaign", "ai_role");
+  if (gvi) backed = attacksForEntity("victim", gvi[1]).filter((r) => r.groups.includes(gvi[0]));
+  else if (avi) backed = attacksForEntity("victim", avi[1]).filter((r) => (r.ai_roles || []).includes(avi[0]));
+  else if (vvi) backed = attacksForEntity("victim", vvi[1]).filter((r) => r.vulns.includes(vvi[0]) || r.vulns_inferred.includes(vvi[0]));
+  else if (tvi) backed = attacksForEntity("victim", tvi[1]).filter((r) => r.techniques.includes(tvi[0]));
+  else if (svi) backed = attacksForEntity("victim", svi[1]).filter((r) => r.sector === svi[0]);
+  else if (cvi) backed = attacksForEntity("victim", cvi[1]).filter((r) => r.country === cvi[0]);
+  else if (mvi) backed = attacksForEntity("mcampaign", mvi[0]).filter((r) => r.named && r.victim === mvi[1]);
+  else if (ma) backed = attacksForEntity("mcampaign", ma[0]).filter((r) => (r.ai_roles || []).includes(ma[1]));
+  else if (gs) backed = attacksForEntity("group", gs[0]).filter((r) => r.sector === gs[1]);
   else if (gc) backed = attacksForEntity("group", gc[0]).filter((r) => r.country === gc[1]);
   else if (ga) backed = attacksForEntity("group", ga[0]).filter((r) => (r.ai_roles || []).includes(ga[1]));
   else if (sa) backed = attacksForEntity("sector", sa[0]).filter((r) => (r.ai_roles || []).includes(sa[1]));
@@ -2395,8 +2426,8 @@ async function main() {
   document.body.classList.add("loading");
   try {
     const get = async (f, optional) => { const r = await fetch(CFG.data + f); if (!r.ok) { if (optional) return null; throw new Error(`${f}: ${r.status}`); } return r.json(); };
-    const [attacks, meta, ent] = await Promise.all([get("attacks.json"), get("meta.json"), get("entities.json", true)]);
-    D = { rows: decodeRows(attacks), dict: attacks.dict, meta, ent: ent || {} };
+    const [attacks, meta, ent, entClaims] = await Promise.all([get("attacks.json"), get("meta.json"), get("entities.json", true), get("claims/entities.json", true)]);
+    D = { rows: decodeRows(attacks), dict: attacks.dict, meta, ent: ent || {}, entClaims: entClaims || null };
     D.victims = new Map();  // name → its logo and best evidence grade, for the victim rows
     for (const r of D.rows) {
       for (const f of ["source_kinds", "vulns", "vulns_inferred", "later_reported", "groups", "techniques", "types", "campaigns", "entry", "ai_roles"]) if (!r[f]) r[f] = [];
@@ -2420,7 +2451,7 @@ async function main() {
     $("sparql-link").remove();
   }
   setupFilters();
-  D.ent = KG.build(D.ent, topSelection()).ent;
+  D.ent = KG.build(D.ent, topSelection(), D.entClaims).ent;
   drawGraph();
   drawClaims();
   update();

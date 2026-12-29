@@ -145,3 +145,30 @@ def test_static_claim_shards_export_attack_and_entity_provenance(batches, tmp_pa
     assert "claims/entities.json" in files
     sizes = views.write(files, tmp_path)
     assert (tmp_path / shard_file).exists() and sizes[shard_file] > 0
+
+
+def test_views_merges_single_valued_fields_deterministically():
+    from cyberkg import ns
+    from cyberkg.model import IRI, Batch, Claim, date_lit
+    from conftest import to_lines
+
+    src1 = IRI(ns.source_iri("news-rank-1"))
+    src2 = IRI(ns.source_iri("news-rank-2"))
+    b = Batch()
+    a = IRI(ns.attack_iri("test", "rank-1"))
+    org = IRI(ns.org_iri(name="Rank Clinic", country="US"))
+    b.typed(a, "Attack")
+    b.typed(org, "Organisation")
+    for s in (src1, src2):
+        b.typed(s, "Source")
+        b.state(s, ns.cy("sourceKind"), IRI(ns.vocab("source-kind", "news")))
+    b.claim(Claim(a, IRI(ns.cy("victim")), org, src1, "confirmed", "test", record="r1"))
+    b.claim(Claim(a, IRI(ns.cy("attackDate")), date_lit("2026-07-15"), src1, "claimed", "test", record="d1"))
+    b.claim(Claim(a, IRI(ns.cy("attackDate")), date_lit("2026-07-09"), src2, "confirmed", "test", record="d2"))
+    b.claim(Claim(a, IRI(ns.cy("aiAgentCount")), IRI(ns.vocab("agent-count", "single")), src1, "claimed", "test", record="a1"))
+    b.claim(Claim(a, IRI(ns.cy("aiAgentCount")), IRI(ns.vocab("agent-count", "swarm")), src2, "confirmed", "test", record="a2"))
+    ds = dataset(to_lines(b))
+    files = views.build(lambda q: [{str(k): str(v) for k, v in r.asdict().items() if v is not None} for r in ds.query(q)])
+    row = views.decode(files["attacks.json"])[0]
+    assert row["date"] == "2026-07-09"
+    assert row["ai_agents"] == "agent-count/swarm"

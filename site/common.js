@@ -293,9 +293,10 @@ SELECT ?p ?o ?oname ?grade ?speaker ?src ?srcname ?url ?quote ?date WHERE {
         label: "Wake live query engine to load claims",
         onReady: () => renderAttackClaims(host, r, { dict, meta }),
       }) : null;
-      host.replaceChildren(
+      host.replaceChildren(...[
         el("p", { class: "note", text: "Static claim shards are not available for this build and the live SPARQL endpoint is asleep or unreachable." }),
-        wakeBtn);
+        wakeBtn,
+      ].filter(Boolean));
       return;
     }
   }

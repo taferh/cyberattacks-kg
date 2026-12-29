@@ -55,11 +55,15 @@ def domain_key(domain: str) -> str:
 
 
 _VERSION = re.compile(r"(?<=[a-z])[\s._-]*v?\d(?:\.\d+)?$")  # "lockbit3", "LockBit 3.0"; not "APT28"
+_AGENT_GROUP_WORDS = re.compile(r"\b(?:autonomous|evaluation|test)?\s*(?:ai\s+agents?|agents?)\b")
 
 
 def group_key(name: str) -> str:
     n = _GROUP_WORDS.sub(" ", normalise(name)).strip()
     n = _VERSION.sub("", n) or n
+    stripped = _AGENT_GROUP_WORDS.sub(" ", n).strip()
+    if re.sub(r"[^\w]", "", stripped):
+        n = stripped
     return re.sub(r"[^\w]", "", n)
 
 
@@ -239,41 +243,62 @@ def merge(lines_or_open: Iterable[str] | Callable[[], Iterable[str]]) -> Result:
         return {res.rename.get(x, x) for x in g.groups.get(a, ())}
 
     # 3. attacks
-    first_date: dict[str, date | None] = {}
+    own_date: dict[str, date | None] = {}
+    pub_date: dict[str, date | None] = {}
     sources: dict[str, set[str]] = defaultdict(set)
     for c, s in g.claim_subject.items():
         if c in g.claim_source:
             sources[s].add(g.claim_source[c])
     for a, ts in g.types.items():
         if ATTACK in ts:
-            ds = g.dates.get(a) or [g.published[s] for s in sources.get(a, ()) if s in g.published]
-            first_date[a] = min(ds) if ds else None
+            own_date[a] = min(g.dates[a]) if g.dates.get(a) else None
+            pds = [g.published[s] for s in sources.get(a, ()) if s in g.published]
+            pub_date[a] = min(pds) if pds else None
     by_org: dict[str, list[str]] = defaultdict(list)
-    for a in first_date:
+    for a in own_date:
         for v in g.victims.get(a, ()):
             by_org[res.rename.get(v, v)].append(a)
+
+    def _place_in_cluster(a: str, day: date, clusters: list[dict]) -> None:
+        placed = False
+        for cl in reversed(clusters):
+            if (day - cl["last"]).days > WINDOW_DAYS:
+                break
+            if cl["groups"] and grp_of(a) and not (cl["groups"] & grp_of(a)):
+                res.review.append({"kind": "attack", "records": [cl["canonical"], a], "organisation": org,
+                                   "why": "close in time but naming different attacker groups"})
+                continue
+            _fold(res.rename, a, cl["canonical"])
+            cl["first"] = min(cl["first"], day)
+            cl["last"] = max(cl["last"], day)
+            cl["groups"] |= grp_of(a)
+            res.stats["attacks folded"] += 1
+            placed = True
+            break
+        if not placed:
+            clusters.append({"canonical": a, "first": day, "last": day, "groups": set(grp_of(a))})
+
     for org, attacks in sorted(by_org.items()):
-        dated = sorted((a for a in attacks if first_date[a]), key=lambda a: (first_date[a], a))
+        dated = sorted((a for a in attacks if own_date[a]), key=lambda a: (own_date[a], a))
         clusters: list[dict] = []
         for a in dated:
-            placed = False
-            for cl in reversed(clusters):
-                if (first_date[a] - cl["last"]).days > WINDOW_DAYS:
-                    break
-                if cl["groups"] and grp_of(a) and not (cl["groups"] & grp_of(a)):
-                    res.review.append({"kind": "attack", "records": [cl["canonical"], a], "organisation": org,
-                                       "why": "close in time but naming different attacker groups"})
+            _place_in_cluster(a, own_date[a], clusters)
+        undated = sorted((a for a in attacks if not own_date[a]), key=lambda a: (pub_date[a] or date.max, a))
+        for a in undated:
+            ag = grp_of(a)
+            if ag:
+                matching = [
+                    cl for cl in clusters
+                    if cl["groups"] & ag and (pub_date[a] is None or (pub_date[a] - cl["first"]).days >= -7)
+                ]
+                if len(matching) == 1:
+                    _fold(res.rename, a, matching[0]["canonical"])
+                    matching[0]["groups"] |= ag
+                    res.stats["attacks folded"] += 1
                     continue
-                _fold(res.rename, a, cl["canonical"])
-                cl["last"] = max(cl["last"], first_date[a])
-                cl["groups"] |= grp_of(a)
-                res.stats["attacks folded"] += 1
-                placed = True
-                break
-            if not placed:
-                clusters.append({"canonical": a, "last": first_date[a], "groups": set(grp_of(a))})
-        for a in sorted(a for a in attacks if not first_date[a]):
-            if clusters:
+            if pub_date[a] is not None:
+                _place_in_cluster(a, pub_date[a], clusters)
+            elif clusters:
                 res.review.append({"kind": "attack", "records": [a], "organisation": org,
                                    "candidates": [c["canonical"] for c in clusters], "why": "no date to compare"})
     res.stats["review"] = len(res.review)

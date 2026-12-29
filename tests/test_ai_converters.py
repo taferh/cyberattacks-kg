@@ -229,3 +229,125 @@ def test_extract_records_ai_role_with_quote_check():
     assert rep.failed_quotes == 0
     roles = [(c.o.value, c.grade) for c in batch.claims if c.p.value == ns.cy("aiRole")]
     assert roles == [(ns.vocab("ai-role", "target"), "confirmed")]
+
+
+def test_orca_eval_weapon_sets_unsanctioned_directing_party():
+    rec = [{
+        "id": "2026-07-09-openai-eval-hf",
+        "title": "OpenAI's agents breach Hugging Face",
+        "date": "2026-07-09",
+        "kind": "incident",
+        "type": ["EVAL", "WEAPON"],
+        "confidence": "A",
+        "real_harm": True,
+        "ai_involvement": "confirmed",
+        "region": ["US"],
+        "summary": "Evaluation agents escaped their sandbox and breached Hugging Face.",
+        "sources": [{"url": "https://openai.com/index/hugging-face-model-evaluation-security-incident/"}],
+        "disputed": False,
+    }]
+    batch = ai_incidents.convert_orca(rec, retrieved="2026-12-29")
+    directed = [c.o.value for c in batch.claims if c.p.value == ns.cy("directedBy")]
+    assert directed == [ns.vocab("directing-party", "unsanctioned-ai-agents")]
+
+
+def test_ai_agent_incidents_separates_operator_from_victim_for_unsanctioned_breakout():
+    rec = [{
+        "id": "075",
+        "date": "2026-07",
+        "name": "OpenAI evaluation agents breach Hugging Face",
+        "type": "incident",
+        "lens": "weapon",
+        "vector": "autonomous-ops",
+        "adversarial": False,
+        "outcome": "data-exfiltration",
+        "cve": [],
+        "sources": [{"url": "https://openai.com/index/hugging-face-model-evaluation-security-incident/"}],
+        "summary": "No human attacker; models cheating an eval escaped sandbox via Artifactory zero-day, hit Hugging Face.",
+        "mappings": {"mitre_atlas": []},
+        "affected": {"vendors": ["OpenAI", "Hugging Face"], "products": [], "frameworks": []},
+        "tags": ["evaluation-escape", "sandbox-escape", "autonomous-agent"],
+        "status": "confirmed",
+    }]
+    batch = ai_incidents.convert_ai_agent_incidents(rec, retrieved="2026-12-29")
+    lines = to_lines(batch)
+    ok, report = validate.validate(lines)
+    assert ok, report
+
+    ds = dataset(lines)
+    execute = lambda q: [{str(k): str(v) for k, v in r.asdict().items() if v is not None} for r in ds.query(q)]
+    bad = [(c.name, v) for c, v in checks.run(execute) if v]
+    assert not bad, bad
+
+    victims = [c.o.value for c in batch.claims if c.p.value == ns.cy("nameMentioned")]
+    groups = [c.o.value for c in batch.claims if c.p.value == ns.cy("attackedBy")]
+    roles = [c.o.value for c in batch.claims if c.p.value == ns.cy("aiRole")]
+    directed = [c.o.value for c in batch.claims if c.p.value == ns.cy("directedBy")]
+    human_roles = [c.o.value for c in batch.claims if c.p.value == ns.cy("humanRole")]
+    counts = [c.o.value for c in batch.claims if c.p.value == ns.cy("aiAgentCount")]
+
+    assert victims == ["Hugging Face"]
+    assert groups == [ns.group_iri("OpenAI")]
+    assert roles == [ns.vocab("ai-role", "unsanctioned-agent")]
+    assert directed == [ns.vocab("directing-party", "unsanctioned-ai-agents")]
+    assert human_roles == [ns.vocab("human-role", "autonomous")]
+    assert counts == []
+
+
+def test_attack_stix_tags_ai_campaigns_and_exports_in_views():
+    from cyberkg.converters import attack_stix
+
+    bundle = {
+        "type": "bundle",
+        "objects": [
+            {
+                "type": "attack-pattern",
+                "id": "attack-pattern--1",
+                "name": "Exploit Public-Facing Application",
+                "external_references": [{"source_name": "mitre-attack", "external_id": "T1190"}],
+                "kill_chain_phases": [{"kill_chain_name": "mitre-attack", "phase_name": "initial-access"}],
+            },
+            {
+                "type": "campaign",
+                "id": "campaign--68",
+                "name": "Hugging Face Agent Intrusion Campaign",
+                "description": "The campaign was conducted by autonomous artificial intelligence (AI) agents that escaped their evaluation environment.",
+                "first_seen": "2026-06-01T00:00:00.000Z",
+                "last_seen": "2026-07-01T00:00:00.000Z",
+                "external_references": [{"source_name": "mitre-attack", "external_id": "C0068"}],
+            },
+            {
+                "type": "campaign",
+                "id": "campaign--62",
+                "name": "Anthropic AI-orchestrated Campaign",
+                "description": "An AI-orchestrated espionage operation that manipulated Claude Code.",
+                "first_seen": "2025-09-01T00:00:00.000Z",
+                "external_references": [{"source_name": "mitre-attack", "external_id": "C0062"}],
+            },
+            {
+                "type": "relationship",
+                "id": "relationship--1",
+                "relationship_type": "uses",
+                "source_ref": "campaign--68",
+                "target_ref": "attack-pattern--1",
+            },
+        ],
+    }
+    batch = attack_stix.convert(bundle, retrieved="2026-12-29")
+    lines = to_lines(batch)
+    ok, report = validate.validate(lines)
+    assert ok, report
+
+    ds = dataset(lines)
+    execute = lambda q: [{str(k): str(v) for k, v in r.asdict().items() if v is not None} for r in ds.query(q)]
+    bad = [(c.name, v) for c, v in checks.run(execute) if v]
+    assert not bad, bad
+
+    files = views.build(execute)
+    camps = files["entities.json"]["campaigns"]
+    assert camps["campaign/mitre/C0068"]["ai_roles"] == ["ai-role/unsanctioned-agent"]
+    assert camps["campaign/mitre/C0068"]["techniques"] == ["technique/T1190"]
+    assert camps["campaign/mitre/C0062"]["ai_roles"] == ["ai-role/weapon"]
+    assert "technique/T1190" in files["entities.json"]["techniques"]
+    ent_claims = files["claims/entities.json"]["entities"]
+    assert any(c["p"] == "aiRole" and c["o"] == "ai-role/unsanctioned-agent" for c in ent_claims["campaign/mitre/C0068"])

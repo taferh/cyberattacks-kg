@@ -285,7 +285,7 @@ class FakeNode {
   getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
   append(...nodes) {
     for (const n of nodes) {
-      if (n == null) continue;
+      if (n === undefined) continue;
       const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
       child.parentNode = this;
       this.children.push(child);
@@ -402,9 +402,11 @@ globalThis.d3 = {
       "group/alpha": { name: "AlphaLock" },
       "group/beta": { name: "BetaSpider" },
       "group/gamma": { name: "GammaCrew" },
+      "group/openai": { name: "OpenAI" },
       "entry-point/stolen-credentials": { name: "Stolen credentials" },
       "attack-type/encryption": { name: "Encryption" },
       "ai-role/weapon": { name: "Weapon" },
+      "ai-role/unsanctioned-agent": { name: "Unsanctioned AI agent" },
       "ai-role/surface": { name: "Surface" },
       "technique/aml-t0051": { name: "Prompt Injection", extra: "AML.T0051" },
     },
@@ -413,6 +415,7 @@ globalThis.d3 = {
         "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-2024-1111": "attributed" }, techniques: ["technique/t1190", "technique/t1078"], software: [] },
         "group/beta": { name: "BetaSpider", cves: { "vuln/cve-2024-1111": "claimed", "vuln/cve-2024-2222": "attributed" }, techniques: ["technique/t1078"], software: [] },
         "group/gamma": { name: "GammaCrew", cves: {}, techniques: ["technique/t1059"], software: [] },
+        "group/openai": { name: "OpenAI", cves: {}, techniques: [], software: [] },
       },
       vulns: {
         "vuln/cve-2024-1111": { cve: "CVE-2024-1111", name: "Edge VPN RCE", vendor: "AcmeNet", product: "EdgeVPN", category: "product-category/vpn", cvss: 9.8, severity: "CRITICAL", epss: 0.94, epss_pct: 0.99, published: "2024-02-01", kev: "2024-02-10", ransomware: true, automatable: true, cwe: ["weakness/cwe-78"] },
@@ -430,21 +433,28 @@ globalThis.d3 = {
       },
       campaigns: {
         "campaign/c0001": { id: "C0001", name: "EdgeVPN Wave", first: "2024-02", last: "2024-05", groups: ["group/alpha"], cves: { "vuln/cve-2024-1111": "attributed" } },
+        "campaign/c0068": { id: "C0068", name: "Hugging Face Agent Intrusion Campaign", first: "2026-06-01", last: "2026-07-01" },
       },
       weaknesses: { "weakness/cwe-78": "OS Command Injection" },
       categories: { "product-category/vpn": "VPN and remote access", "product-category/email": "Email server" },
       software: {},
+    },
+    entClaims: {
+      entities: {
+        "campaign/c0068": [{ p: "usesTechnique", o: "technique/t1190", g: "attributed", oname: "Exploit Public-Facing Application" }],
+      },
     },
     rows: [
       { id: "attack/1", date: "2026-11-10", victim: "St Mary Hospital", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "GB", groups: ["group/alpha"], vulns: ["vuln/cve-2024-1111"], vulns_inferred: [], techniques: ["technique/t1190"], entry: ["entry-point/stolen-credentials"], types: ["attack-type/encryption"], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
       { id: "attack/2", date: "2026-11-22", victim: "North Clinic", named: true, victim_grade: "claimed", sector: "sector/healthcare", country: "DE", groups: ["group/beta"], vulns: [], vulns_inferred: ["vuln/cve-2024-1111"], techniques: ["technique/t1078"], entry: ["entry-point/stolen-credentials"], types: ["attack-type/encryption"], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
       { id: "attack/3", date: "2026-12-01", victim: "FinBank AI Desk", named: true, victim_grade: "attributed", ai_grade: "attributed", sector: "sector/finance", country: "US", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: ["technique/aml-t0051"], entry: [], types: ["attack-type/encryption"], campaigns: [], ai_roles: ["ai-role/surface"], swarm: [], source_kinds: [] },
       { id: "attack/4", date: "2026-12-05", victim: "MedAI Labs", named: true, victim_grade: "confirmed", ai_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/gamma"], vulns: [], vulns_inferred: [], techniques: ["technique/t1059"], entry: [], types: ["attack-type/encryption"], campaigns: [], ai_roles: ["ai-role/weapon"], swarm: [], source_kinds: [] },
+      { id: "attack/5", date: "2026-07-09", victim: "Hugging Face", named: true, victim_grade: "confirmed", ai_grade: "confirmed", sector: "sector/technology", country: "US", groups: ["group/openai"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: ["ai-role/unsanctioned-agent"], swarm: [], source_kinds: [] },
     ],
     victims: new Map(),
   };
   S.from = 2020; S.to = 2026; S.grade = "claimed"; S.region = "";
-  KG.build(D.ent, topSelection());
+  KG.build(D.ent, topSelection(), D.entClaims);
 
   // 1. Default Exposure Brief playbook
   drawGraph();
@@ -492,12 +502,36 @@ globalThis.d3 = {
   await new Promise((r) => setTimeout(r, 10));
   assert($("gv-panel").textContent.includes("Open full provenance drawer"), "Clicking AI incident renders provenance panel");
 
-  // 6. Playbook 4: Find Connection (with auto-seeded presets)
+  // 6. Playbook 4: Find Connection (with auto-seeded presets, no duplicate "AI AI ", and Hugging Face / OpenAI paths)
   KG_UI.playbook = "connect";
   KG_UI.connectFrom = null; KG_UI.connectTo = null;
   renderActionFlow();
   assert(CURRENT_PB.presets.length >= 2, "Dynamic connection presets computed from live data");
+  assert(CURRENT_PB.presets.every((p) => !p.label.includes("AI AI ")), "No duplicate AI AI prefix in presets");
   assert(AGVIEW.columns.length >= 2 && AGVIEW.edges.size >= 1, "Find Connection renders left-to-right path columns immediately");
+
+  // 6b. Unsanctioned AI agent -> Hugging Face Agent Intrusion Campaign
+  KG_UI.connectFrom = { kind: "ai_role", key: "ai-role/unsanctioned-agent" };
+  KG_UI.connectTo = { kind: "mcampaign", key: "campaign/c0068" };
+  renderActionFlow();
+  assert(AGVIEW.columns.length >= 2 && AGVIEW.edges.size >= 1, "Unsanctioned AI agent connects to Hugging Face Agent Intrusion Campaign");
+  assert(attacksForEntity("mcampaign", "campaign/c0068").some((r) => r.victim === "Hugging Face"), "Campaign links to Hugging Face attack row");
+
+  // 6c. OpenAI -> Hugging Face (group -> victim)
+  KG_UI.connectFrom = { kind: "group", key: "group/openai" };
+  KG_UI.connectTo = { kind: "victim", key: "Hugging Face" };
+  renderActionFlow();
+  assert(AGVIEW.columns.length === 2 && AGVIEW.edges.size >= 1, "OpenAI connects directly to Hugging Face victim");
+  const oaiEdge = [...AGVIEW.edges.values()][0];
+  oaiEdge.g.dispatch("click");
+  await new Promise((r) => setTimeout(r, 10));
+  assert($("gv-panel").textContent.includes("Hugging Face"), "Edge provenance panel surfaces Hugging Face attack");
+
+  // 6d. Empty path result never renders literal "null"
+  KG_UI.connectFrom = { kind: "group", key: "group/openai" };
+  KG_UI.connectTo = { kind: "vuln", key: "vuln/cve-2024-2222" };
+  renderActionFlow();
+  assert(!$("gv-panel").textContent.includes("null"), "Empty Find Connection brief must not render literal null, got: " + $("gv-panel").textContent);
 
   // 7. Mode toggle to Free Graph (d3-force)
   setGraphMode("free", { focus: { kind: "group", key: "group/alpha" } });

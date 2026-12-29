@@ -59,6 +59,44 @@ def test_merge_review_queue_for_conflicting_groups():
     assert [x["why"] for x in res.review] == ["close in time but naming different attacker groups"]
 
 
+def test_merge_folds_agent_group_names_and_undated_retrospective_attack():
+    from cyberkg.merge import group_key
+
+    assert group_key("OpenAI AI agents") == group_key("OpenAI") == "openai"
+    assert group_key("Artificial Intelligence Agent")
+    assert group_key("Artificial Intelligence Agent") != group_key("OpenAI")
+
+    s_dated = Source("s1", "July report", "news", "https://dated.example/")
+    s_recap = Source("s2", "Winter recap", "news", "https://recap.example/")
+    b = Batch()
+    s_dated.describe(b)
+    s_recap.describe(b)
+    b.state(s_dated.iri, ns.cy("publishedDate"), date_lit("2026-07-21"))
+    b.state(s_recap.iri, ns.cy("publishedDate"), date_lit("2026-12-10"))
+    org = IRI(ns.org_iri(name="Hugging Face", country="US"))
+    b.typed(org, "Organisation")
+    g1 = IRI(ns.group_iri("OpenAI"))
+    g2 = IRI(ns.group_iri("OpenAI AI agents"))
+    for g, lbl in ((g1, "OpenAI"), (g2, "OpenAI AI agents")):
+        b.typed(g, "AttackerGroup")
+        b.label(g, lbl)
+
+    a_dated = IRI(ns.attack_iri("t", "dated"))
+    a_recap = IRI(ns.attack_iri("t", "recap"))
+    b.typed(a_dated, "Attack")
+    b.typed(a_recap, "Attack")
+    for p, o in (("victim", org), ("attackedBy", g1), ("attackDate", date_lit("2026-07-09"))):
+        b.claim(Claim(a_dated, IRI(ns.cy(p)), o, s_dated.iri, "confirmed", "t", record="d"))
+    for p, o in (("victim", org), ("attackedBy", g2)):
+        b.claim(Claim(a_recap, IRI(ns.cy(p)), o, s_recap.iri, "claimed", "t", record="r"))
+
+    res = merge(to_lines(b))
+    assert res.rename[g2.value] == g1.value or res.rename[g1.value] == g2.value
+    assert res.rename[a_recap.value] == a_dated.value
+    assert res.stats["attacks folded"] == 1
+    assert not res.review
+
+
 def _dataset(lines, rename=None):
     buf = io.StringIO()
     to_nquads(lines, buf, rename)

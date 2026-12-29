@@ -43,6 +43,23 @@ def cve_passages(text: str, limit: int = 400) -> dict[str, str]:
     return out
 
 
+_AI_TERM = re.compile(r"\b(artificial intelligence|ai agents?|autonomous[^.]*\bagents?\b|large language models?|\bllm\b)\b", re.I)
+_AI_ESCAPE = re.compile(r"\b(escaped|broke out|break\s*out|evaluation environment|outside[^.]*sandbox)\b", re.I)
+_AI_WEAPON = re.compile(r"\b(ai-orchestrated|ai-assisted|manipulated claude|used claude code|used [^.]*\bgpt-[\w.]+\b[^.]*to perform)\b", re.I)
+
+
+def ai_role_passages(text: str, limit: int = 400) -> dict[str, str]:
+    """AI role → the first sentence of `text` that supports it, clipped to `limit` characters."""
+    out: dict[str, str] = {}
+    for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z\[])", plain(text)):
+        clipped = sentence if len(sentence) <= limit else sentence[:limit - 1] + "…"
+        if _AI_TERM.search(sentence) and _AI_ESCAPE.search(sentence):
+            out.setdefault("unsanctioned-agent", clipped)
+        elif _AI_WEAPON.search(sentence):
+            out.setdefault("weapon", clipped)
+    return out
+
+
 def _day(stamp: str | None) -> str | None:
     return stamp[:10] if stamp and re.match(r"\d{4}-\d{2}-\d{2}", stamp) else None
 
@@ -118,6 +135,8 @@ def convert(bundle: dict[str, Any], retrieved: str | None = None) -> Batch:
             for p, key in (("firstSeen", "first_seen"), ("lastSeen", "last_seen")):
                 if _day(obj.get(key)):
                     claim(c, p, date_lit(_day(obj[key])), mid)
+            for role, passage in ai_role_passages(obj.get("description", "")).items():
+                claim(c, "aiRole", IRI(ns.vocab("ai-role", role)), mid, passage)
             exploits(c, obj.get("description", ""), mid)
             stats["campaigns"] += 1
         elif kind in ("malware", "tool"):

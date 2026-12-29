@@ -1384,12 +1384,13 @@ async function setupAsk() {
       label: "Wake Space and open Ask agent",
       onReady: () => window.open(CFG.askPage || sp.askPage, "_blank", "noopener"),
     }) : null;
-    box.replaceChildren(
+    box.replaceChildren(...[
       el("div", { class: "head" }, el("div", {}, el("h3", { text: "Ask the graph agent" }),
         el("p", { class: "sub", text: "The interactive graph agent runs on the project's Hugging Face Space so it can query QLever live and cite exact claims." }))),
       CFG.askPage ? el("p", {}, "Wake the Space above (or below), then ", el("a", { href: CFG.askPage, target: "_blank", rel: "noopener", text: "ask the graph agent on the Space" }), ".")
         : el("p", { class: "note", text: "The graph agent is not available in this preview." }),
-      wakeBtn ? el("p", {}, wakeBtn) : null);
+      wakeBtn ? el("p", {}, wakeBtn) : null,
+    ].filter(Boolean));
     return;
   }
   $("login").href = CFG.login;

@@ -154,4 +154,7 @@ shp:CampaignShape a sh:NodeShape ;
     sh:property [ sh:path rdfs:label ; sh:minCount 1 ] ;
     sh:property [ sh:path cy:mitreId ; sh:maxCount 1 ; sh:pattern "^C[0-9]{4}$" ] ;
     sh:property [ sh:path cy:attributedTo ; sh:class cy:AttackerGroup ] ;
-    sh:property [ sh:path cy:exploits ; sh:class cy:Vulnerability ] .
+    sh:property [ sh:path cy:exploits ; sh:class cy:Vulnerability ] ;
+    sh:property [ sh:path cy:aiRole ; sh:node shp:AiRoleValue ] ;
+    sh:property [ sh:path cy:usesTechnique ; sh:class cy:Technique ] ;
+    sh:property [ sh:path cy:usesSoftware ; sh:class cy:Software ] .
