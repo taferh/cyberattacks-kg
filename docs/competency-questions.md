@@ -16,7 +16,7 @@ Status: **answered** (the dashboard or Explore shows the answer), **partly** (so
 | CQ1 | Which vulnerabilities are exploited by ransomware or state groups now, and which affect the products we run? | Vulnerability → `affectsProduct` → Product (`vendor`, `productCategory`); Vulnerability ← `exploits` ← AttackerGroup (`directedBy`, `suspectedState`); `usedInRansomware`, `knownExploitedSince` | CISA KEV, MITRE ATT&CK, ransomware.live group profiles | answered |
 | CQ2 | How fast does exploitation follow disclosure: CVE published → added to KEV → first attack by a group that exploits it? This sets patch deadlines. | Vulnerability `publishedDate`, `knownExploitedSince`; Attack → `attackedBy` → Group → `exploits` → Vulnerability | CVE List, KEV, ATT&CK, leak sites | answered |
 | CQ3 | Which kinds of product (VPN, firewall, file transfer, remote access…) are the most common way in? | Product `productCategory` (rule, graded inferred) ← `affectsProduct` ← Vulnerability ← `exploits` | KEV, ATT&CK | answered |
-| CQ4 | Which vulnerabilities are likely to be exploited soon (high EPSS score, not yet in KEV)? | Vulnerability `epssScore`, `epssPercentile`, no `knownExploitedSince` | FIRST EPSS | partly (EPSS read only by the weekly job) |
+| CQ4 | Which vulnerabilities are likely to be exploited soon (high EPSS score, not yet in KEV)? | Vulnerability `epssScore`, `epssPercentile`, no `knownExploitedSince` | FIRST EPSS | answered |
 | CQ5 | For one CVE: who exploits it, in which campaigns, against which sectors and countries, since when? | Vulnerability ← `exploits` ← Group / Campaign; Group ← `attackedBy` ← Attack → `victim` → Organisation (`sector`, `country`) | ATT&CK, ransomware.live, KEV, leak sites, news | answered |
 
 ## B. Who threatens us
@@ -31,9 +31,9 @@ Status: **answered** (the dashboard or Explore shows the answer), **partly** (so
 
 | # | Question | Path | Sources | Status |
 |---|---|---|---|---|
-| CQ9 | Which attacks came through a supplier or a product (MOVEit, Kaseya, Citrix Bleed…), and how many victims did each produce? | Campaign → `exploits` → Vulnerability → Product; Attack → `partOf` → Campaign; Attack → `entryPoint` | ATT&CK campaigns, news, rule `group-exploits-cve` (inferred) | partly |
+| CQ9 | Which attacks came through a supplier or a product (MOVEit, Kaseya, Citrix Bleed…), and how many victims did each produce? | Campaign → `exploits` → Vulnerability → Product; Attack → `partOf` → Campaign; Attack → `entryPoint` | ATT&CK campaigns, news, EuRepoC, CISSM, campaign rules (inferred) | answered |
 | CQ10 | Have packages or CI/CD components we depend on been compromised (malicious packages, poisoned GitHub Actions)? | Package (purl) → advisory | OSV, GitHub Advisory Database | later |
-| CQ11 | How often do attacks start from stolen credentials rather than vulnerabilities? | Attack `entryPoint`; Group → `usesTechnique` T1078 / T1133 | news, ATT&CK, ransomware.live | partly (per group, not per attack) |
+| CQ11 | How often do attacks start from stolen credentials rather than vulnerabilities? | Attack `entryPoint`; Group → `usesTechnique` T1078 / T1133 | news, EuRepoC, CISSM, ATT&CK, ransomware.live | answered |
 
 ## D. Impact and disclosure
 

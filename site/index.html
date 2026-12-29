@@ -14,10 +14,16 @@
 <header class="top">
   <div class="top-copy">
     <h1>Cyberattacks since 2020</h1>
-    <p class="lede">Reported attacks from public sources, linked in a knowledge graph. Every fact carries its source
-      and evidence grade. Leak-site listings are marked "claimed", not confirmed attacks; people are never named, and
-      leak sites are never linked. Only publicly reported attacks are counted.</p>
-    <p class="meta" id="meta">Loading…</p>
+    <p class="lede">Publicly reported cyberattacks linked in a knowledge graph with evidence grades on every claim.</p>
+    <div class="top-meta">
+      <p class="meta" id="meta">Loading…</p>
+      <details class="caveat-inline">
+        <summary>About evidence &amp; scope</summary>
+        <p>Every fact carries its source and evidence grade. Leak-site listings are marked “claimed”, not confirmed
+          attacks; individuals are never named, and leak sites are never linked. Only publicly reported attacks since
+          1 January 2020 are counted.</p>
+      </details>
+    </div>
   </div>
   <nav aria-label="Primary navigation">
     <a href="index.html" aria-current="page">Dashboard</a>
@@ -29,44 +35,51 @@
 </header>
 
 <form class="filters" id="filters" aria-label="Filters for every view below">
-  <div class="regions" id="f-region" role="radiogroup" aria-label="Region of the victim"></div>
-  <label>From <select id="f-from"></select></label>
-  <label>To <select id="f-to"></select></label>
-  <label>Sector <select id="f-sector"><option value="">All</option></select></label>
-  <label>Country <select id="f-country"><option value="">All</option></select></label>
-  <label>Type <select id="f-type"><option value="">All</option></select></label>
-  <label>Group <input id="f-group" list="groups" placeholder="Any" size="14"><datalist id="groups"></datalist></label>
-  <label>Evidence for the victim
-    <select id="f-grade">
-      <option value="">Any, including speculative</option>
-      <option value="claimed">Claimed or better</option>
-      <option value="attributed">Attributed or better</option>
-      <option value="confirmed">Confirmed only</option>
-    </select></label>
-  <label class="check"><input type="checkbox" id="f-named"> Named victims only</label>
-  <button type="reset" id="f-reset">Reset</button>
+  <div class="filters-primary">
+    <div class="regions" id="f-region" role="radiogroup" aria-label="Region of the victim"></div>
+    <div class="filters-controls">
+      <label class="inline-field"><span>From</span><select id="f-from"></select></label>
+      <label class="inline-field"><span>To</span><select id="f-to"></select></label>
+      <label class="inline-field"><span>Sector</span><select id="f-sector"><option value="">All</option></select></label>
+      <label class="inline-field"><span>Evidence</span>
+        <select id="f-grade">
+          <option value="">Any (incl. speculative)</option>
+          <option value="claimed">Claimed or better</option>
+          <option value="attributed">Attributed or better</option>
+          <option value="confirmed">Confirmed only</option>
+        </select></label>
+      <button type="button" id="f-more-btn" class="more-filters-btn" aria-expanded="false" aria-controls="f-more-panel">More filters <span class="filter-badge" id="f-more-badge" hidden></span></button>
+      <button type="reset" id="f-reset">Reset</button>
+    </div>
+  </div>
+  <div class="filters-secondary" id="f-more-panel" hidden>
+    <label class="inline-field"><span>Country</span><select id="f-country"><option value="">All</option></select></label>
+    <label class="inline-field"><span>Type</span><select id="f-type"><option value="">All</option></select></label>
+    <label class="inline-field"><span>Group</span><input id="f-group" list="groups" placeholder="Any" size="14"><datalist id="groups"></datalist></label>
+    <label class="check"><input type="checkbox" id="f-named"> Named victims only</label>
+  </div>
 </form>
 
 <main id="main">
   <div class="tabs-bar">
     <div class="tabs" role="tablist" aria-label="Dashboard sections">
-      <button type="button" role="tab" id="tab-graph" aria-controls="panel-graph" aria-selected="true" data-tab="graph" tabindex="0">Graph &amp; Overview</button>
-      <button type="button" role="tab" id="tab-threats" aria-controls="panel-threats" aria-selected="false" data-tab="threats" tabindex="-1">Threats &amp; Patching</button>
-      <button type="button" role="tab" id="tab-ai" aria-controls="panel-ai" aria-selected="false" data-tab="ai" tabindex="-1">AI &amp; Campaigns <span class="tab-badge" id="badge-ai" hidden></span></button>
-      <button type="button" role="tab" id="tab-attacks" aria-controls="panel-attacks" aria-selected="false" data-tab="attacks" tabindex="-1">Attacks &amp; Evidence <span class="tab-badge" id="badge-attacks" hidden></span></button>
-      <button type="button" role="tab" id="tab-ask" aria-controls="panel-ask" aria-selected="false" data-tab="ask" tabindex="-1">Ask &amp; SPARQL</button>
+      <button type="button" role="tab" id="tab-graph" aria-controls="panel-graph" aria-selected="true" data-tab="graph" tabindex="0">5-Second Brief &amp; Graph</button>
+      <button type="button" role="tab" id="tab-threats" aria-controls="panel-threats" aria-selected="false" data-tab="threats" tabindex="-1">Patch First · CQ1–5</button>
+      <button type="button" role="tab" id="tab-ai" aria-controls="panel-ai" aria-selected="false" data-tab="ai" tabindex="-1">Threats, Defences &amp; Campaigns · CQ6–11</button>
+      <button type="button" role="tab" id="tab-attacks" aria-controls="panel-attacks" aria-selected="false" data-tab="attacks" tabindex="-1">AI &amp; Impact · CQ12–14 <span class="tab-badge" id="badge-ai" hidden></span></button>
+      <button type="button" role="tab" id="tab-ask" aria-controls="panel-ask" aria-selected="false" data-tab="ask" tabindex="-1">Attacks, Evidence &amp; Ask <span class="tab-badge" id="badge-attacks" hidden></span></button>
     </div>
   </div>
 
-  <!-- Tab 1: Graph & Overview (default) -->
+  <!-- Tab 1: 5-Second Brief & Graph (default) -->
   <div role="tabpanel" id="panel-graph" aria-labelledby="tab-graph" class="tab-panel">
     <section class="kpis" id="kpis" aria-live="polite"></section>
 
     <section class="section-block">
       <div class="section-head">
         <div>
-          <h2>Connected paths in the knowledge graph <span class="q">why a graph beats flat counts</span></h2>
-          <p class="section-sub">Each attack links victims, attacker groups, CVEs, product categories, ATT&amp;CK techniques, mitigations, and AI roles — with evidence grades on every link. Click any entity to explore it in the interactive graph.</p>
+          <h2>Connected graph decision paths <span class="q">CQ1 · CQ6 · CQ14</span></h2>
+          <p class="section-sub">Follow live paths from attacker groups to vulnerabilities, product categories, mitigations and AI roles — with evidence grades on every link.</p>
         </div>
         <a class="btn-primary" href="explore.html">Open full interactive graph →</a>
       </div>
@@ -74,110 +87,124 @@
     </section>
 
     <section class="section-block">
-      <h2>Global footprint and monthly trend <span class="q">CQ6</span></h2>
+      <h2>Trend over time and global footprint <span class="q">CQ6</span></h2>
       <div class="grid">
-        <figure class="card wide" id="c-map"></figure>
-        <figure class="card wide" id="c-month"></figure>
+        <figure class="card" id="c-month"></figure>
+        <figure class="card" id="c-map"></figure>
       </div>
     </section>
   </div>
 
-  <!-- Tab 2: Threats & Patching -->
+  <!-- Tab 2: Patch First · CQ1–5 -->
   <div role="tabpanel" id="panel-threats" aria-labelledby="tab-threats" class="tab-panel" hidden>
-    <p class="questions-intro">Each section answers a question a security or DevSecOps team asks
-      (<a href="https://github.com/taferh/cyberattacks-kg/blob/main/docs/competency-questions.md">the full list</a>),
-      showing the path through the knowledge graph that answers it. Click a name to open it in the graph.</p>
+    <p class="questions-intro">Exposure and patching priorities from the DevSecOps competency questions
+      (<a href="https://github.com/taferh/cyberattacks-kg/blob/main/docs/competency-questions.md">CQ1–CQ5</a>).
+      Click any vulnerability, group or product category to open it in the interactive graph.</p>
 
     <section class="section-block">
-      <h2>Which groups hit our sector and region, and are they rising? <span class="q">CQ6</span></h2>
-      <div id="p-who"></div>
-      <div class="grid">
-        <figure class="card" id="c-groups"></figure>
-        <figure class="card" id="c-countries"></figure>
-        <figure class="card wide" id="c-heat"></figure>
-      </div>
-    </section>
-
-    <section class="section-block">
-      <h2>Which vulnerabilities should we patch first? <span class="q">CQ1, CQ3, CQ5</span></h2>
+      <h2>Which vulnerabilities should we patch first? <span class="q">CQ1, CQ4, CQ5</span></h2>
       <div id="p-patch"></div>
       <div class="grid">
         <figure class="card wide" id="c-patch"></figure>
-        <figure class="card" id="c-category"></figure>
-        <figure class="card" id="c-kevcat"></figure>
-        <figure class="card wide" id="c-flow"></figure>
+        <figure class="card wide" id="c-epss-watch"></figure>
       </div>
     </section>
 
     <section class="section-block">
-      <h2>How fast does exploitation follow disclosure? <span class="q">CQ2</span></h2>
+      <h2>Exposed product categories and exploitation speed <span class="q">CQ2, CQ3</span></h2>
       <div id="p-speed"></div>
       <div class="grid">
+        <figure class="card" id="c-category"></figure>
         <figure class="card" id="c-speed"></figure>
-        <figure class="card" id="c-speed-year"></figure>
       </div>
     </section>
 
-    <section class="section-block">
-      <h2>How do the most active groups get in, and what stops them? <span class="q">CQ7, CQ11</span></h2>
-      <div id="p-groups"></div>
+    <details class="more-views">
+      <summary>More exposure views (KEV categories, speed by year, vendor flow)</summary>
       <div class="grid">
-        <figure class="card wide" id="c-groups-in"></figure>
-        <figure class="card wide" id="c-mitigations"></figure>
+        <figure class="card" id="c-kevcat"></figure>
+        <figure class="card" id="c-speed-year"></figure>
+        <figure class="card wide" id="c-flow"></figure>
       </div>
-    </section>
+    </details>
   </div>
 
-  <!-- Tab 3: AI & Campaigns -->
+  <!-- Tab 3: Threats, Defences & Campaigns · CQ6–11 -->
   <div role="tabpanel" id="panel-ai" aria-labelledby="tab-ai" class="tab-panel" hidden>
     <section class="section-block">
-      <h2>Which attacks involved AI, LLMs or agents? <span class="q">CQ14</span></h2>
+      <h2>Who is most active and how do attackers get in? <span class="q">CQ6, CQ11</span></h2>
+      <div id="p-who"></div>
+      <div class="grid">
+        <figure class="card" id="c-groups"></figure>
+        <figure class="card" id="c-entry"></figure>
+      </div>
+    </section>
+
+    <section class="section-block">
+      <h2>Top mitigations stopping active groups <span class="q">CQ7</span></h2>
+      <div id="p-groups"></div>
+      <figure class="card wide" id="c-mitigations"></figure>
+    </section>
+
+    <section class="section-block">
+      <h2>Proposed campaigns and attack waves <span class="q">CQ9</span></h2>
+      <div id="p-campaigns"></div>
+      <figure class="card wide" id="c-campaigns"></figure>
+    </section>
+
+    <details class="more-views">
+      <summary>More threat views (sector heatmap, countries, group entry methods, MITRE campaigns)</summary>
+      <div class="grid">
+        <figure class="card wide" id="c-heat"></figure>
+        <figure class="card" id="c-countries"></figure>
+        <figure class="card wide" id="c-groups-in"></figure>
+        <figure class="card wide" id="c-mcampaigns"></figure>
+      </div>
+    </details>
+  </div>
+
+  <!-- Tab 4: AI & Impact · CQ12–14 -->
+  <div role="tabpanel" id="panel-attacks" aria-labelledby="tab-attacks" class="tab-panel" hidden>
+    <section class="section-block">
+      <h2>AI-driven attacks spotlight <span class="q">CQ14</span></h2>
       <div id="p-ai"></div>
       <figure class="card wide" id="c-ai"></figure>
     </section>
 
     <section class="section-block">
-      <h2>Which campaigns and supply-chain attacks produced many victims? <span class="q">CQ9</span></h2>
-      <div id="p-campaigns"></div>
-      <div class="grid">
-        <figure class="card wide" id="c-mcampaigns"></figure>
-        <figure class="card wide" id="c-campaigns"></figure>
-      </div>
-    </section>
-
-    <section class="section-block">
-      <h2>Which leak-site claims do victims confirm, and how long after? <span class="q">CQ12, CQ13</span></h2>
+      <h2>Reported impact and regulator confirmation <span class="q">CQ12, CQ13</span></h2>
       <div id="p-confirm"></div>
       <div class="grid">
+        <figure class="card wide" id="c-impact"></figure>
         <figure class="card" id="c-confirm"></figure>
         <figure class="card" id="c-confirm-delay"></figure>
-        <figure class="card wide" id="c-confirm-groups"></figure>
-        <figure class="card wide" id="c-delay"></figure>
       </div>
     </section>
+
+    <details class="more-views">
+      <summary>More impact &amp; behaviour views (groups confirmed, reporting lag, techniques, attack types)</summary>
+      <div class="grid">
+        <figure class="card wide" id="c-confirm-groups"></figure>
+        <figure class="card wide" id="c-delay"></figure>
+        <figure class="card" id="c-techniques"></figure>
+        <figure class="card" id="c-types"></figure>
+      </div>
+    </details>
   </div>
 
-  <!-- Tab 4: Attacks & Evidence -->
-  <div role="tabpanel" id="panel-attacks" aria-labelledby="tab-attacks" class="tab-panel" hidden>
+  <!-- Tab 5: Attacks, Evidence & Ask -->
+  <div role="tabpanel" id="panel-ask" aria-labelledby="tab-ask" class="tab-panel" hidden>
     <section class="section-block">
-      <h2>Search attacks and inspect claim provenance</h2>
-      <p class="section-sub">Click any attack row to open its full claim provenance — evidence grade, speaker, source link, and verbatim quote — loaded directly from static claim shards.</p>
+      <h2>Search attacks and inspect static claim provenance</h2>
+      <p class="section-sub">Click any attack row to open its full claim provenance — evidence grade, speaker, source link and verbatim quote — loaded directly from static claim shards.</p>
       <figure class="card wide" id="c-explorer"></figure>
     </section>
 
     <section class="section-block">
-      <h2>Techniques, attack types, completeness and impact</h2>
-      <div class="grid">
-        <figure class="card" id="c-techniques"></figure>
-        <figure class="card" id="c-types"></figure>
-        <figure class="card" id="c-known"></figure>
-        <figure class="card" id="c-impact"></figure>
-      </div>
+      <h2>Data completeness and evidence coverage</h2>
+      <figure class="card wide" id="c-known"></figure>
     </section>
-  </div>
 
-  <!-- Tab 5: Ask & SPARQL -->
-  <div role="tabpanel" id="panel-ask" aria-labelledby="tab-ask" class="tab-panel" hidden>
     <section id="ask" class="section-block">
       <h2>Ask the graph &amp; live SPARQL</h2>
       <div id="space-status-ask"></div>
@@ -208,7 +235,7 @@
   <div id="detail-body"></div>
 </aside>
 <div id="tip" class="tip" role="tooltip" hidden></div>
-<footer>Data: public sources, refreshed weekly. Code and decisions:
+<footer>Data: public sources, refreshed daily. Code and decisions:
   <a href="https://github.com/taferh/cyberattacks-kg">github.com/taferh/cyberattacks-kg</a>.</footer>
 </body>
 </html>

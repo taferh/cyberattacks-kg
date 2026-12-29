@@ -174,3 +174,42 @@ def test_space_wakeup_derives_hf_api_url():
     assert info["api"] == "https://huggingface.co/api/spaces/htafer/cyberattack-graph"
     assert info["origin"] == "https://htafer-cyberattack-graph.hf.space"
     assert info["repo"] == "htafer/cyberattack-graph"
+
+
+def test_dashboard_cq4_and_cq11_cards():
+    """CQ4 (high-EPSS non-KEV watch) and CQ11 (entry points) cards are placed in index.html and rendered in app.js."""
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    js = (SITE / "app.js").read_text(encoding="utf-8")
+    for cid in ("c-epss-watch", "c-entry"):
+        assert f'id="{cid}"' in html, f"{cid} missing in index.html"
+        assert f'card("{cid}"' in js, f"{cid} not rendered via card() in app.js"
+    assert "epssBars(" in js
+
+
+def test_dashboard_progressive_disclosure_and_more_filters():
+    """Secondary charts are tucked inside <details class='more-views'> and secondary filters behind #f-more-btn."""
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    js = (SITE / "app.js").read_text(encoding="utf-8")
+    assert len(re.findall(r'<details class="more-views">', html)) >= 3
+    assert 'class="caveat-inline"' in html
+    assert 'id="f-more-btn"' in html
+    assert 'aria-expanded="false"' in html
+    assert 'id="f-more-badge"' in html
+    assert 'id="f-more-panel"' in html
+    assert "hl-cards" not in js and "hl-cards" not in html
+    for fid in ("f-region", "f-from", "f-to", "f-sector", "f-country", "f-type", "f-group", "f-grade", "f-named", "f-reset"):
+        assert f'id="{fid}"' in html, f"filter {fid} missing"
+    for pid in ("p-who", "p-patch", "p-speed", "p-groups", "p-ai", "p-campaigns", "p-confirm"):
+        assert f'id="{pid}"' in html, f"graph path {pid} missing"
+
+
+def test_dashboard_line_chart_and_daily_footer():
+    """Monthly trend uses an SVG line chart (lineSeries) and the footer reflects daily refresh."""
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    js = (SITE / "app.js").read_text(encoding="utf-8")
+    assert "function lineSeries(" in js
+    assert "lineSeries(b, series)" in js
+    assert 'el("svg:path", { class: "line"' in js
+    assert "refreshed daily" in html
+    assert "refreshed weekly" not in html
+
