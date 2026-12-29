@@ -91,6 +91,8 @@ def check_citations(execute: tools.Execute | None, article_ids: set[str], setup:
                 ok += (not cname) or (cname in tools.COUNTS)
             elif c.split("(", 1)[0].strip() in tools.COUNTS:
                 ok += 1
+            elif c in article_ids or (article_urls and c in article_urls):
+                ok += 1
             elif c.startswith(("http://", "https://")) and execute is not None and not re.search(r'[\s<>"]', c):
                 try:
                     rows = execute(f"SELECT ?p WHERE {{ <{c}> ?p ?o }} LIMIT 1")
@@ -117,7 +119,7 @@ def run(questions: list[dict], out: Path, *, setups: dict[str, Callable[[dict], 
         return {"id": q["id"], "type": q["type"], "setup": s, "question": q["question"], "answer": r.answer,
                 "citations": r.citations, "grade": r.grade, "steps": r.steps, "seconds": r.seconds,
                 "error": r.error, "check": check_citations(execute, article_ids, s, r, article_urls=article_urls),
-                "trace": r.trace}
+                "usage": dict(r.usage or {}), "trace": r.trace}
 
     with ThreadPoolExecutor(workers) as pool:
         rows = list(pool.map(one, jobs))
@@ -129,7 +131,17 @@ def run(questions: list[dict], out: Path, *, setups: dict[str, Callable[[dict], 
                          "comment": ""} for r in rows]}
     (out / "scores.json").write_text(json.dumps(sheet, indent=1, ensure_ascii=False), encoding="utf-8")
     if meta is not None:
-        (out / "meta.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
+        usage_by_setup: dict[str, dict[str, int]] = {}
+        usage_total = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
+        for r in rows:
+            u = r.get("usage") or {}
+            su = usage_by_setup.setdefault(r["setup"], {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
+            for k in ("calls", "prompt_tokens", "completion_tokens"):
+                v = int(u.get(k, 0) or 0)
+                su[k] += v
+                usage_total[k] += v
+        out_meta = {**meta, "usage_by_setup": usage_by_setup, "usage": usage_total}
+        (out / "meta.json").write_text(json.dumps(out_meta, indent=1, ensure_ascii=False), encoding="utf-8")
     return rows
 
 
@@ -179,10 +191,12 @@ def summary(folder: Path, questions: list[dict]) -> str:
     for s in scores:
         if s.get("correct") is not None:
             best[s["id"]][s["setup"]] = (s["correct"], s.get("complete") or 0, s.get("comment", ""))
-    lost = [(i, v) for i, v in sorted(best.items()) if "3-graph-plus-ai" in v and
-            any(v[o][:2] > v["3-graph-plus-ai"][:2] for o in v if o != "3-graph-plus-ai")]
+    s3_list = [s for s in setups if s.startswith("3")]
+    s3_key = "3-graph-plus-ai" if "3-graph-plus-ai" in setups else (s3_list[-1] if s3_list else None)
+    lost = [(i, v) for i, v in sorted(best.items()) if s3_key and s3_key in v and
+            any(v[o][:2] > v[s3_key][:2] for o in v if o != s3_key)]
     lines += [f"- {i}: " + "; ".join(f"{s} {v[s][0]}/{v[s][1]}" for s in sorted(v)) +
-              (f" ({v['3-graph-plus-ai'][2]})" if v["3-graph-plus-ai"][2] else "") for i, v in lost] or ["- none"]
+              (f" ({v[s3_key][2]})" if v[s3_key][2] else "") for i, v in lost] or ["- none"]
     text = "\n".join(lines) + "\n"
     (folder / "results.md").write_text(text, encoding="utf-8")
     return text

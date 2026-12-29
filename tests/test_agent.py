@@ -191,3 +191,62 @@ def test_hybrid_graph_agent_and_budget_notice(execute):
     assert res.error is None and res.steps == 3
     assert seen_tools[0] == ["search", "neighbours", "count", "schema", "connect", "sparql"]
     assert any("Budget notice: you have 1 step left." in str(m.get("content", "")) for m in seen_messages[2])
+
+
+def test_usage_tracked_per_question_and_per_setup(execute, tmp_path):
+    class MeteringChat:
+        def __init__(self):
+            self.n = 0
+
+        def __call__(self, messages, tool_specs):
+            self.n += 1
+            if self.n % 2 == 1:
+                return {**call("search", text="LockBit"),
+                        "_usage": {"calls": 1, "prompt_tokens": 100, "completion_tokens": 10}}
+            return {"role": "assistant",
+                    "content": json.dumps({"answer": "ok", "citations": [], "grade": "none"}),
+                    "_usage": {"calls": 1, "prompt_tokens": 150, "completion_tokens": 20}}
+
+    qs = json.load(open("eval/questions.json"))["questions"][:2]
+    chat = MeteringChat()
+    setups = {
+        "3a-graph-ark": compare.agent_setup(agent.GraphAgent(chat, execute, mode="ark", max_steps=4)),
+        "2-database-alone": lambda q: compare.setup2(execute, q),
+    }
+    rows = compare.run(qs, tmp_path, setups=setups, execute=execute, workers=1, meta={"model": "test"})
+    by_setup_rows = [r for r in rows if r["setup"] == "3a-graph-ark"]
+    assert all(r["usage"] == {"calls": 2, "prompt_tokens": 250, "completion_tokens": 30} for r in by_setup_rows)
+    meta = json.loads((tmp_path / "meta.json").read_text())
+    assert meta["usage_by_setup"]["3a-graph-ark"] == {"calls": 4, "prompt_tokens": 500, "completion_tokens": 60}
+    assert meta["usage_by_setup"]["2-database-alone"] == {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
+    assert meta["usage"] == {"calls": 4, "prompt_tokens": 500, "completion_tokens": 60}
+
+
+def test_tog2_graph_agent_uses_graph_and_articles(execute):
+    index = agent.ArticleIndex(articles())
+    word = articles()[0].title.split()[0]
+    seen_tools = []
+
+    class Tog2Chat:
+        def __call__(self, messages, tool_specs):
+            seen_tools.append([t["function"]["name"] for t in tool_specs])
+            step = len(seen_tools) - 1
+            if step == 0:
+                return call("search", text="LockBit", type="AttackerGroup")
+            if step == 1:
+                return call("search_articles", query=word, k=2)
+            if step == 2:
+                return call("read_article", article="A0")
+            return {"role": "assistant", "content": json.dumps({
+                "answer": "combined", "citations": ["sparql", "A0"], "grade": "claimed"})}
+
+    with pytest.raises(ValueError, match="requires an ArticleIndex"):
+        agent.GraphAgent(Tog2Chat(), execute, mode="tog2")
+
+    ag = agent.GraphAgent(Tog2Chat(), execute, mode="tog2", index=index, max_steps=6)
+    res = ag.ask("Combined question?")
+    assert res.error is None and res.steps == 4
+    assert seen_tools[0] == ["search", "neighbours", "count", "schema", "connect", "sparql", "search_articles", "read_article"]
+    check = compare.check_citations(execute, set(index.articles), "3c-graph-tog2", res)
+    assert check == {"citations": 2, "existing": 2}
+

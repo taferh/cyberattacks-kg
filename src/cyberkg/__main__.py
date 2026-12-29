@@ -75,16 +75,19 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("question")
     s.add_argument("--endpoint")
     s.add_argument("--articles", help="gz JSONL article store: answer from articles (setup 1)")
-    s.add_argument("--graph-mode", choices=["ark", "hybrid"], default="ark")
+    s.add_argument("--graph-mode", choices=["ark", "hybrid", "tog2"], default="ark")
+    s.add_argument("--max-steps", type=int, default=12)
     s.add_argument("--trace", action="store_true")
 
     m = sub.add_parser("compare", help="run the three setups on the test questions, or summarise scored results")
     m.add_argument("--questions", default="eval/questions.json")
     m.add_argument("--endpoint")
     m.add_argument("--articles")
+    m.add_argument("--rdf-dir", help="path to work/rdf for setup 1b (full structured + news text baseline)")
     m.add_argument("--out")
     m.add_argument("--setups", default="1,2,3")
-    m.add_argument("--graph-mode", choices=["ark", "hybrid"], default="ark")
+    m.add_argument("--graph-mode", choices=["ark", "hybrid", "tog2"], default="ark")
+    m.add_argument("--max-steps", type=int, default=12)
     m.add_argument("--only", help="comma-separated question IDs")
     m.add_argument("--workers", type=int, default=4)
     m.add_argument("--summary", metavar="DIR", help="write results.md from a filled score sheet")
@@ -136,8 +139,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if a.cmd in ("ask", "compare"):
+        import time
         from datetime import datetime, timezone
-        from . import agent, compare
+        from . import agent, compare, eval_corpus
         if getattr(a, "summary", None):
             qs = json.loads(Path(a.questions).read_text(encoding="utf-8"))["questions"]
             print(compare.summary(Path(a.summary), qs))
@@ -151,41 +155,75 @@ def main(argv: list[str] | None = None) -> int:
             index = agent.ArticleIndex(arts)
         chat = agent.Chat()
         if a.cmd == "ask":
-            ag = agent.ArticleAgent(chat, index) if index else agent.GraphAgent(chat, execute, mode=a.graph_mode)
+            if index and not a.endpoint:
+                ag = agent.ArticleAgent(chat, index, max_steps=a.max_steps)
+            else:
+                ag = agent.GraphAgent(chat, execute, mode=a.graph_mode, index=index, max_steps=a.max_steps)
             r = ag.ask(a.question)
             print(json.dumps({k: v for k, v in r.__dict__.items() if a.trace or k != "trace"}, indent=1, ensure_ascii=False))
             return 0 if not r.error else 1
         qs = json.loads(Path(a.questions).read_text(encoding="utf-8"))["questions"]
         if a.only:
             qs = [q for q in qs if q["id"] in a.only.split(",")]
-        wanted = set(a.setups.split(","))
+        wanted = [s.strip() for s in a.setups.split(",") if s.strip()]
+        full_index = None
+        structured_docs_count = 0
+        if "1b" in wanted:
+            if not a.rdf_dir:
+                raise SystemExit("setup 1b requires --rdf-dir pointing to work/rdf")
+            t_idx = time.time()
+            sdocs = eval_corpus.build_structured_documents(Path(a.rdf_dir))
+            structured_docs_count = len(sdocs)
+            full_index = agent.ArticleIndex([*arts, *sdocs])
+            print(f"setup 1b indexed {len(arts)} news + {structured_docs_count} structured docs in {time.time() - t_idx:.1f}s")
         setups = {}
-        if "1" in wanted and index:
-            setups["1-ai-alone"] = compare.agent_setup(agent.ArticleAgent(chat, index))
-        if "2" in wanted and execute:
-            setups["2-database-alone"] = lambda q: compare.setup2(execute, q)
-        if "3" in wanted and execute:
-            setups["3-graph-plus-ai"] = compare.agent_setup(agent.GraphAgent(chat, execute, mode=a.graph_mode))
+        for tok in wanted:
+            if tok in ("1", "1a") and index:
+                setups["1-ai-alone"] = compare.agent_setup(agent.ArticleAgent(chat, index, max_steps=a.max_steps))
+            elif tok == "1b" and full_index:
+                setups["1b-ai-alone-full"] = compare.agent_setup(
+                    agent.ArticleAgent(chat, full_index, system=agent.FULL_CORPUS_ARTICLE_SYSTEM, max_steps=a.max_steps))
+            elif tok == "2" and execute:
+                setups["2-database-alone"] = lambda q: compare.setup2(execute, q)
+            elif tok == "3" and execute:
+                setups["3-graph-plus-ai"] = compare.agent_setup(
+                    agent.GraphAgent(chat, execute, mode=a.graph_mode, index=index, max_steps=a.max_steps))
+            elif tok == "3a" and execute:
+                setups["3a-graph-ark"] = compare.agent_setup(
+                    agent.GraphAgent(chat, execute, mode="ark", max_steps=a.max_steps))
+            elif tok == "3b" and execute:
+                setups["3b-graph-hybrid"] = compare.agent_setup(
+                    agent.GraphAgent(chat, execute, mode="hybrid", max_steps=a.max_steps))
+            elif tok == "3c" and execute and index:
+                setups["3c-graph-tog2"] = compare.agent_setup(
+                    agent.GraphAgent(chat, execute, mode="tog2", index=index, max_steps=a.max_steps))
+        if not setups:
+            raise SystemExit(f"no runnable setups for {wanted!r} (check --endpoint, --articles, --rdf-dir)")
         pub_dates = sorted(art.published[:10] for art in arts if art.published)
         meta = {
             "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "model": chat.model,
             "base_url": chat.base_url,
             "graph_mode": a.graph_mode,
+            "max_steps": a.max_steps,
             "reasoning_effort": chat.reasoning_effort,
-            "setups": sorted(setups),
+            "setups": list(setups),
             "question_ids": [q["id"] for q in qs],
             "articles_count": len(arts),
+            "structured_docs_count": structured_docs_count,
             "article_date_range": [pub_dates[0], pub_dates[-1]] if pub_dates else None,
             "usage": dict(chat.usage),
         }
+        all_article_ids = (set(index.articles) if index else set()) | (set(full_index.articles) if full_index else set())
+        all_article_urls = {art.url for art in arts} | ({art.url for art in full_index.articles.values()} if full_index else set())
         out_dir = Path(a.out)
         rows = compare.run(qs, out_dir, setups=setups, execute=execute,
-                           article_ids=set(index.articles) if index else set(),
-                           article_urls={art.url for art in arts},
+                           article_ids=all_article_ids,
+                           article_urls=all_article_urls,
                            workers=a.workers, meta=meta)
-        meta["usage"] = dict(chat.usage)
-        (out_dir / "meta.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
+        saved_meta = json.loads((out_dir / "meta.json").read_text(encoding="utf-8"))
+        saved_meta["chat_usage"] = dict(chat.usage)
+        (out_dir / "meta.json").write_text(json.dumps(saved_meta, indent=1, ensure_ascii=False), encoding="utf-8")
         print(f"{a.out}: {len(rows)} answers, {sum(bool(r['error']) for r in rows)} errors, model calls {chat.usage}")
         return 0
 

@@ -17,7 +17,7 @@ on:
         default: "gemini-3.5-flash-lite"
         type: string
       graph_mode:
-        description: "Graph agent toolset (ark or hybrid)"
+        description: "Graph agent toolset (ark, hybrid, or tog2)"
         required: false
         default: "hybrid"
         type: string
@@ -27,10 +27,20 @@ on:
         default: ""
         type: string
       setups:
-        description: "Comma-separated setups to run (1,2,3)"
+        description: "Comma-separated setups (1a,1b,2,3a,3b,3c or 1,2,3)"
         required: false
         default: "1,2,3"
         type: string
+      max_steps:
+        description: "Max tool-call steps per question"
+        required: false
+        default: "20"
+        type: string
+      strip_aliases:
+        description: "ADR 0018 ablation: strip cy:alias and cy:rebrandOf before merge and load"
+        required: false
+        default: false
+        type: boolean
       only:
         description: "Optional comma-separated question IDs (e.g. q01,q05)"
         required: false
@@ -138,6 +148,8 @@ jobs:
           CYBERKG_AGENT_REASONING_EFFORT: ${{ inputs.reasoning_effort }}
           INPUT_GRAPH_MODE: ${{ inputs.graph_mode }}
           INPUT_SETUPS: ${{ inputs.setups }}
+          INPUT_MAX_STEPS: ${{ inputs.max_steps }}
+          INPUT_STRIP_ALIASES: ${{ inputs.strip_aliases }}
           INPUT_ONLY: ${{ inputs.only }}
           INPUT_RUN_AUDIT: ${{ inputs.run_audit }}
           INPUT_RUN_COMPARE: ${{ inputs.run_compare }}
@@ -177,9 +189,15 @@ jobs:
           import os
           from datetime import datetime, timezone
           from pathlib import Path
+          from cyberkg import eval_corpus
           from cyberkg.pipeline import Run
 
           work = Path(os.environ["RUNNER_TEMP"]) / "cyberkg-eval-work"
+          if os.environ.get("INPUT_STRIP_ALIASES") == "true":
+              stats = eval_corpus.strip_alias_triples(work / "rdf", work / "rdf_noalias")
+              print(f"ADR 0018 strip_aliases stats: {stats}")
+              (work / "rdf").rename(work / "rdf_orig")
+              (work / "rdf_noalias").rename(work / "rdf")
           now = datetime.now(timezone.utc)
           r = Run(work, datetime(2020, 1, 1, tzinfo=timezone.utc), now,
                   config={"skip_news": True, "qlever_port_full": 7001},
@@ -209,9 +227,13 @@ jobs:
               --out "$OUT/artifact/compare"
               --setups "$INPUT_SETUPS"
               --graph-mode "$INPUT_GRAPH_MODE"
+              --max-steps "$INPUT_MAX_STEPS"
               --workers "$INPUT_WORKERS")
-            if [[ ",$INPUT_SETUPS," == *",1,"* ]]; then
+            if [[ "$INPUT_SETUPS" == *"1"* || "$INPUT_SETUPS" == *"3c"* || "$INPUT_GRAPH_MODE" == "tog2" ]]; then
               cmd+=(--articles "$WORK/raw/articles")
+            fi
+            if [[ ",$INPUT_SETUPS," == *",1b,"* ]]; then
+              cmd+=(--rdf-dir "$WORK/rdf")
             fi
             if [[ -n "$INPUT_ONLY" ]]; then
               cmd+=(--only "$INPUT_ONLY")
@@ -263,10 +285,17 @@ jobs:
                   print(f"- Ground-truth error details: {errs}")
           meta_p = art / "compare/meta.json"
           if meta_p.exists():
+              meta_data = json.loads(meta_p.read_text(encoding="utf-8"))
               print("#### Compare metadata")
+              print(f"- strip_aliases: {os.environ.get('INPUT_STRIP_ALIASES', 'false')}")
               print("```json")
-              print(meta_p.read_text(encoding="utf-8"))
+              print(json.dumps(meta_data, indent=1))
               print("```")
+              if meta_data.get("usage_by_setup"):
+                  print("#### Usage by setup")
+                  print("```json")
+                  print(json.dumps(meta_data["usage_by_setup"], indent=1))
+                  print("```")
           ans_p = art / "compare/answers.jsonl"
           if ans_p.exists():
               rows = [json.loads(line) for line in ans_p.open(encoding="utf-8") if line.strip()]

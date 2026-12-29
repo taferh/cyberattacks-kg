@@ -41,8 +41,8 @@ class Chat:
     base_url: str = field(default_factory=lambda: os.environ.get("CYBERKG_LLM_BASE_URL", "https://router.huggingface.co/v1"))
     api_key: str | None = None
     reasoning_effort: str | None = field(default_factory=lambda: os.environ.get("CYBERKG_AGENT_REASONING_EFFORT", "").strip() or None)
-    timeout: float = 180
-    retries: int = 5
+    timeout: float = 240
+    retries: int = 6
     usage: dict = field(default_factory=lambda: {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
     _send_temperature: bool = field(default=True, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -66,11 +66,15 @@ class Chat:
                                                       **({"Authorization": f"Bearer {self.api_key}"} if self.api_key else {})})
                 with urllib.request.urlopen(req, timeout=self.timeout) as r:
                     res = json.load(r)
+                u = res.get("usage") or {}
+                pt = int(u.get("prompt_tokens", 0) or 0)
+                ct = int(u.get("completion_tokens", 0) or 0)
                 with self._lock:
                     self.usage["calls"] += 1
-                    for k in ("prompt_tokens", "completion_tokens"):
-                        self.usage[k] += int((res.get("usage") or {}).get(k, 0) or 0)
-                return res["choices"][0]["message"]
+                    self.usage["prompt_tokens"] += pt
+                    self.usage["completion_tokens"] += ct
+                return {**res["choices"][0]["message"],
+                        "_usage": {"calls": 1, "prompt_tokens": pt, "completion_tokens": ct}}
             except urllib.error.HTTPError as e:
                 try:
                     err_body = e.read().decode("utf-8", "replace").strip()[:400]
@@ -121,6 +125,7 @@ class Result:
     trace: list[dict]
     seconds: float
     error: str | None = None
+    usage: dict = field(default_factory=dict)
 
 
 def fit(out: Any, limit: int) -> str:
@@ -148,10 +153,12 @@ def fit(out: Any, limit: int) -> str:
 class Agent:
     system: str = ""
     max_steps: int = 12
-    max_chars: int = 12000
+    max_chars: int = 16000
 
-    def __init__(self, chat: Callable[[list[dict], list[dict]], dict]):
+    def __init__(self, chat: Callable[[list[dict], list[dict]], dict], max_steps: int | None = None):
         self.chat = chat
+        if max_steps is not None:
+            self.max_steps = max_steps
 
     def tool_specs(self) -> list[dict]:
         raise NotImplementedError
@@ -164,12 +171,20 @@ class Agent:
         messages = [{"role": "system", "content": self.system + "\n\n" + ANSWER_FORMAT},
                     {"role": "user", "content": question}]
         trace: list[dict] = []
+        q_usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
         for step in range(self.max_steps):
             msg = self.chat(messages, self.tool_specs())
+            u = msg.get("_usage")
+            if isinstance(u, dict):
+                q_usage["calls"] += int(u.get("calls", 1) or 0)
+                q_usage["prompt_tokens"] += int(u.get("prompt_tokens", 0) or 0)
+                q_usage["completion_tokens"] += int(u.get("completion_tokens", 0) or 0)
+            else:
+                q_usage["calls"] += 1
             calls = msg.get("tool_calls") or []
             messages.append({k: v for k, v in msg.items() if k in ("role", "content", "tool_calls", "extra_content")} | {"role": "assistant"})
             if not calls:
-                return self._final(question, msg.get("content") or "", step + 1, trace, t0)
+                return self._final(question, msg.get("content") or "", step + 1, trace, t0, usage=q_usage)
             for c in calls:
                 fn = c.get("function", {})
                 try:
@@ -184,16 +199,17 @@ class Agent:
                 messages.append({"role": "user",
                                  "content": "Budget notice: you have 1 step left. Return your final JSON answer now using the evidence already retrieved rather than making new tool calls."})
         return Result(question, "", [], None, self.max_steps, trace, round(time.time() - t0, 1),
-                      error="no answer within the step limit")
+                      error="no answer within the step limit", usage=q_usage)
 
-    def _final(self, question, content, steps, trace, t0) -> Result:
+    def _final(self, question, content, steps, trace, t0, usage: dict | None = None) -> Result:
+        u = dict(usage) if usage is not None else {}
         try:
             d = parse_json(content)
             return Result(question, str(d.get("answer", "")), [str(c) for c in d.get("citations", []) or []],
-                          d.get("grade"), steps, trace, round(time.time() - t0, 1))
+                          d.get("grade"), steps, trace, round(time.time() - t0, 1), usage=u)
         except Exception:
             return Result(question, content.strip(), [], None, steps, trace, round(time.time() - t0, 1),
-                          error="answer was not JSON")
+                          error="answer was not JSON", usage=u)
 
 
 # ---------------------------------------------------------------- setup 3: the graph
@@ -241,16 +257,31 @@ Routing strategy (ARK + OptimusKG + Prospector + SPINACH + Plan-on-Graph):
 Cite claim IRIs (from neighbours/connect), `count:<name>`, or `"sparql"` alongside entity/claim IRIs returned by the query. State the lowest evidence grade the answer relies on; never present claimed, speculative or inferred facts as confirmed."""
 
 
+TOG2_GRAPH_SYSTEM = HYBRID_GRAPH_SYSTEM + """
+
+Think-on-Graph 2.0 (graph + raw news articles):
+- You also have `search_articles` and `read_article` over the raw news article store.
+- Use the knowledge graph tools first for counts, rankings, multi-hop joins, evidence-grade splits, and structured feeds (MITRE ATT&CK, CISA KEV, ransomware.live, HHS).
+- Use `search_articles` and `read_article` when a question asks for fine-grained narrative details of a named incident (such as agent counts, human role, campaign context, or reporting nuance) that structured claims may omit, and cross-check any article claim against the graph.
+- Cite graph claim IRIs, `count:<name>`, `"sparql"`, and/or article IDs (e.g. `A42`)."""
+
+
 class GraphAgent(Agent):
     system = GRAPH_SYSTEM
 
-    def __init__(self, chat, execute: tools.Execute, mode: str = "ark"):
-        super().__init__(chat)
-        if mode not in ("ark", "hybrid"):
-            raise ValueError(f"unknown graph mode {mode!r}; choose 'ark' or 'hybrid'")
+    def __init__(self, chat, execute: tools.Execute, mode: str = "ark",
+                 index: ArticleIndex | None = None, max_steps: int | None = None):
+        super().__init__(chat, max_steps=max_steps)
+        if mode not in ("ark", "hybrid", "tog2"):
+            raise ValueError(f"unknown graph mode {mode!r}; choose 'ark', 'hybrid', or 'tog2'")
+        if mode == "tog2" and index is None:
+            raise ValueError("mode='tog2' requires an ArticleIndex")
         self.execute = execute
         self.mode = mode
-        self.system = HYBRID_GRAPH_SYSTEM if mode == "hybrid" else GRAPH_SYSTEM
+        self.index = index
+        self.system = (TOG2_GRAPH_SYSTEM if mode == "tog2"
+                       else HYBRID_GRAPH_SYSTEM if mode == "hybrid"
+                       else GRAPH_SYSTEM)
 
     def tool_specs(self) -> list[dict]:
         classes = sorted(tools.CLASSES)
@@ -281,7 +312,7 @@ class GraphAgent(Agent):
                     "params": {"type": "object", "description": "Parameters of the query, e.g. {\"from_year\": 2024}."}},
                     "required": ["name"]}}},
         ]
-        if self.mode == "hybrid":
+        if self.mode in ("hybrid", "tog2"):
             specs.extend([
                 {"type": "function", "function": {
                     "name": "schema",
@@ -306,6 +337,17 @@ class GraphAgent(Agent):
                         "query": {"type": "string", "description": "Read-only SELECT or ASK SPARQL query."}},
                         "required": ["query"]}}},
             ])
+        if self.mode == "tog2":
+            specs.extend([
+                {"type": "function", "function": {
+                    "name": "search_articles", "description": "Keyword search (BM25) over raw news article passages.",
+                    "parameters": {"type": "object", "properties": {
+                        "query": {"type": "string"}, "k": {"type": "integer", "description": "How many passages (max 20)."}},
+                        "required": ["query"]}}},
+                {"type": "function", "function": {
+                    "name": "read_article", "description": "Full text of one raw news article (first 16,000 characters).",
+                    "parameters": {"type": "object", "properties": {"article": {"type": "string"}}, "required": ["article"]}}},
+            ])
         return specs
 
     def call_tool(self, name: str, args: dict) -> Any:
@@ -320,13 +362,19 @@ class GraphAgent(Agent):
             elif params is None:
                 params = {k: v for k, v in args.items() if k != "name"}
             return tools.count(self.execute, args["name"], **params)
-        if self.mode == "hybrid":
+        if self.mode in ("hybrid", "tog2"):
             if name == "schema":
                 return tools.schema_summary(args.get("topic"))
             if name == "connect":
                 return tools.connect(self.execute, args["source"], args["target"])
             if name == "sparql":
                 return tools.run_sparql(self.execute, args["query"])
+        if self.mode == "tog2" and self.index is not None:
+            if name == "search_articles":
+                return self.index.search(args["query"], min(int(args.get("k") or 8), 20))
+            if name == "read_article":
+                a = self.index.articles[args["article"]]
+                return {"article": args["article"], "url": a.url, "title": a.title, "published": a.published, "text": a.text[:16000]}
         raise ValueError(f"unknown tool {name!r}")
 
 
@@ -396,12 +444,26 @@ class ArticleIndex:
                  "passage": self.passages[p].text, "score": round(s, 2)} for p, s in best]
 
 
+FULL_CORPUS_ARTICLE_SYSTEM = """You answer questions about cyberattacks using a searchable text corpus, and only that corpus.
+
+The corpus contains both raw news articles AND plain-text structured threat-intelligence records (MITRE ATT&CK, CISA KEV, CVE List, ransomware.live, HHS breach reports, EuRepoC, CISSM, and AI incident archives).
+
+Tools:
+- search_articles: keyword search (BM25) over passages of the documents; returns passages with their document ID.
+  Search several times with different words (names, aliases, CVE IDs, MITRE IDs, source names, other languages) when the first search is thin.
+- read_article: the full text of one document (first 16,000 characters), when a passage is not enough.
+
+Cite the document IDs (e.g. `A42`) you used, and quote the passages that support each statement. Count only what the documents show you, and state clearly when a count across tens of thousands of documents can only be partial."""
+
+
 class ArticleAgent(Agent):
     system = ARTICLE_SYSTEM
 
-    def __init__(self, chat, index: ArticleIndex):
-        super().__init__(chat)
+    def __init__(self, chat, index: ArticleIndex, *, system: str | None = None, max_steps: int | None = None):
+        super().__init__(chat, max_steps=max_steps)
         self.index = index
+        if system is not None:
+            self.system = system
 
     def tool_specs(self) -> list[dict]:
         return [
@@ -411,7 +473,7 @@ class ArticleAgent(Agent):
                     "query": {"type": "string"}, "k": {"type": "integer", "description": "How many passages (max 20)."}},
                     "required": ["query"]}}},
             {"type": "function", "function": {
-                "name": "read_article", "description": "Full text of one article (first 8,000 characters).",
+                "name": "read_article", "description": "Full text of one article (first 16,000 characters).",
                 "parameters": {"type": "object", "properties": {"article": {"type": "string"}}, "required": ["article"]}}},
         ]
 
@@ -420,7 +482,7 @@ class ArticleAgent(Agent):
             return self.index.search(args["query"], min(int(args.get("k") or 8), 20))
         if name == "read_article":
             a = self.index.articles[args["article"]]
-            return {"article": args["article"], "url": a.url, "title": a.title, "published": a.published, "text": a.text[:8000]}
+            return {"article": args["article"], "url": a.url, "title": a.title, "published": a.published, "text": a.text[:16000]}
         raise ValueError(f"unknown tool {name!r}")
 
 
