@@ -16,6 +16,16 @@ on:
         required: false
         default: "gemini-3.5-flash-lite"
         type: string
+      graph_mode:
+        description: "Graph agent toolset (ark or hybrid)"
+        required: false
+        default: "hybrid"
+        type: string
+      reasoning_effort:
+        description: "Optional reasoning_effort (e.g. low for gemini-4-neon)"
+        required: false
+        default: ""
+        type: string
       setups:
         description: "Comma-separated setups to run (1,2,3)"
         required: false
@@ -66,6 +76,7 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           CYBERKG_AGENT_MODEL: ${{ inputs.agent_model }}
+          CYBERKG_AGENT_REASONING_EFFORT: ${{ inputs.reasoning_effort }}
         run: |
           set -euo pipefail
           : "${GEMINI_API_KEY:?Set GEMINI_API_KEY in repository secrets}"
@@ -73,7 +84,22 @@ jobs:
           export CYBERKG_LLM_API_KEY="$GEMINI_API_KEY"
           python - <<'PY'
           import json
+          import os
+          import urllib.request
           from cyberkg.agent import Agent, Chat
+
+          base = os.environ["CYBERKG_LLM_BASE_URL"].rstrip("/")
+          key = os.environ["CYBERKG_LLM_API_KEY"]
+          try:
+              req = urllib.request.Request(f"{base}/models", headers={"Authorization": f"Bearer {key}"})
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  data = json.load(r)
+              ids = sorted(m.get("id", "") for m in data.get("data", []))
+              wanted = ("gemini-3", "gemini-4", "carbon", "neon", "helium", "hydrogen")
+              matched = [i for i in ids if any(k in i.lower() for k in wanted)]
+              print(f"Available matching models ({len(matched)}): {matched}")
+          except Exception as e:
+              print(f"Could not list /models: {e}")
 
           class ProbeAgent(Agent):
               system = "Always call lookup_code first to find the code for the requested item, then return the final JSON object."
@@ -90,7 +116,7 @@ jobs:
                   raise ValueError(name)
 
           chat = Chat(retries=2)
-          print(f"Preflight: model={chat.model} base_url={chat.base_url} key_set={bool(chat.api_key)}")
+          print(f"Preflight: model={chat.model} base_url={chat.base_url} reasoning_effort={chat.reasoning_effort} key_set={bool(chat.api_key)}")
           res = ProbeAgent(chat).ask("What is the code for widget?")
           print(f"Preflight result: steps={res.steps} error={res.error!r} citations={res.citations} answer={res.answer!r} usage={chat.usage}")
           if res.error or not res.trace or "OK-42" not in res.answer:
@@ -109,6 +135,8 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           CYBERKG_PRIVATE_DATASET: ${{ vars.CYBERKG_PRIVATE_DATASET }}
           CYBERKG_AGENT_MODEL: ${{ inputs.agent_model }}
+          CYBERKG_AGENT_REASONING_EFFORT: ${{ inputs.reasoning_effort }}
+          INPUT_GRAPH_MODE: ${{ inputs.graph_mode }}
           INPUT_SETUPS: ${{ inputs.setups }}
           INPUT_ONLY: ${{ inputs.only }}
           INPUT_RUN_AUDIT: ${{ inputs.run_audit }}
@@ -180,6 +208,7 @@ jobs:
               --endpoint http://localhost:7001
               --out "$OUT/artifact/compare"
               --setups "$INPUT_SETUPS"
+              --graph-mode "$INPUT_GRAPH_MODE"
               --workers "$INPUT_WORKERS")
             if [[ ",$INPUT_SETUPS," == *",1,"* ]]; then
               cmd+=(--articles "$WORK/raw/articles")

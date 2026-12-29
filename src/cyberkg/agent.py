@@ -40,9 +40,11 @@ class Chat:
                                                 or "Qwen/Qwen3.5-397B-A17B"))
     base_url: str = field(default_factory=lambda: os.environ.get("CYBERKG_LLM_BASE_URL", "https://router.huggingface.co/v1"))
     api_key: str | None = None
+    reasoning_effort: str | None = field(default_factory=lambda: os.environ.get("CYBERKG_AGENT_REASONING_EFFORT", "").strip() or None)
     timeout: float = 180
     retries: int = 5
     usage: dict = field(default_factory=lambda: {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
+    _send_temperature: bool = field(default=True, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def __post_init__(self) -> None:
@@ -50,9 +52,14 @@ class Chat:
             self.api_key = _default_api_key(self.base_url)
 
     def __call__(self, messages: list[dict], tool_specs: list[dict]) -> dict:
-        body = {"model": self.model, "messages": messages, "tools": tool_specs, "tool_choice": "auto", "temperature": 0}
         last: Exception | None = None
-        for attempt in range(self.retries):
+        attempt = 0
+        while attempt < self.retries:
+            body: dict[str, Any] = {"model": self.model, "messages": messages, "tools": tool_specs, "tool_choice": "auto"}
+            if self._send_temperature:
+                body["temperature"] = 0
+            if self.reasoning_effort:
+                body["reasoning_effort"] = self.reasoning_effort
             try:
                 req = urllib.request.Request(f"{self.base_url.rstrip('/')}/chat/completions", data=json.dumps(body).encode(),
                                              headers={"Content-Type": "application/json",
@@ -76,14 +83,24 @@ class Chat:
                     raise RuntimeError(f"the model endpoint refused the token ({detail})") from e
                 if e.code == 404:
                     raise RuntimeError(f"the model or endpoint was not found ({detail})") from e
+                if e.code == 400:
+                    with self._lock:
+                        if self.reasoning_effort and "reasoning_effort" in low:
+                            self.reasoning_effort = None
+                            continue
+                        if self._send_temperature and "temperature" in low:
+                            self._send_temperature = False
+                            continue
                 if e.code == 429:
                     retry_after = e.headers.get("Retry-After") if e.headers else None
                     delay = float(retry_after) if retry_after and retry_after.isdigit() else min(60, 2 ** (attempt + 1))
                     time.sleep(delay)
+                    attempt += 1
                     continue
             except Exception as e:
                 last = e
             time.sleep(min(30, 2 ** attempt))
+            attempt += 1
         raise RuntimeError(f"model call failed after {self.retries} attempts: {last}")
 
 
@@ -163,6 +180,9 @@ class Agent:
                 text = fit(out, self.max_chars)
                 trace.append({"step": step, "tool": fn.get("name"), "args": args, "result_chars": len(text)})
                 messages.append({"role": "tool", "tool_call_id": c.get("id", ""), "name": fn.get("name", ""), "content": text})
+            if step == self.max_steps - 2:
+                messages.append({"role": "user",
+                                 "content": "Budget notice: you have 1 step left. Return your final JSON answer now using the evidence already retrieved rather than making new tool calls."})
         return Result(question, "", [], None, self.max_steps, trace, round(time.time() - t0, 1),
                       error="no answer within the step limit")
 
@@ -201,20 +221,44 @@ Cite claim IRIs (from neighbours) or `count:<name>` (for example `count:attacks_
 answer rests on; never present a claimed, speculative or inferred fact as confirmed."""
 
 
+HYBRID_GRAPH_SYSTEM = """You answer questions about cyberattacks using a knowledge graph (today is 2026-12-29; attacks cover 2020-2026, ~51,000 attacks), and only the graph.
+
+Graph model and QLever named-graph layout:
+- Classes: Attack (each on one victim organisation), Organisation, AttackerGroup, Campaign (both MITRE ATT&CK campaigns with cy:mitreId and inferred proposed campaigns), Vulnerability (CVEs), Product (vendor, productCategory), Technique (MITRE ATT&CK and ATLAS), Software (malware and tools), Mitigation, Weakness (CWE), Source, Claim.
+- Every claimed fact sits in its own named graph: `GRAPH ?c { ?s ?p ?o } ?c cy:evidenceGrade ?g ; cy:source ?src .` with optional `cy:speaker`, `cy:quote`, `cy:rule`. Queries without GRAPH read the union of all graphs.
+- Evidence grades: confirmed (victim, investigator, government, regulator or AI provider), attributed (threat intelligence giving reasons), claimed (news or attackers without detail), speculative, or inferred (derived by a rule; never a reported fact). Filter inferred links with `FILTER (?g != grade:inferred)` unless asked for inferred facts.
+- Attack date predicates (use priority order): `cy:attackDate` > `cy:listedDate` > `cy:disclosureDate` > `cy:discoveryDate`.
+- Some victims are anonymous (no name, only sector, country and size). Never guess their names.
+
+Routing strategy (ARK + OptimusKG + Prospector + SPINACH + Plan-on-Graph):
+- Use `count` for standard rankings and totals when a fixed query fits.
+- Use `search` + `neighbours` (or `connect` between two nodes) for single-entity lookups and direct links.
+- Use `sparql` (calling `schema` first when unsure of predicate names, source IRIs, or vocabulary IRIs) for filtered multi-hop joins, set intersections, evidence-grade splits, custom aggregations, `cy:laterReportedAs`, MITRE campaigns (`cy:mitreId`), and attribute filters (for example `country "DE"`, `cvssSeverity "CRITICAL"`, `automatable true`).
+- If `sparql` returns an error or 0 rows, inspect the error message or probe one example node with `search`/`neighbours` to check the exact IRI or predicate, then fix and re-run.
+- QLever rules: never reuse a variable inside an aggregate alias like `(MIN(?date) AS ?date)` (write `(MIN(?_d) AS ?date)` instead), and never pass unbound OPTIONAL variables into `SUM()` or `AVG()` (put each aggregate in its own `OPTIONAL { { SELECT ... } }` subquery).
+- Never claim the graph lacks data without verifying with `sparql`.
+
+Cite claim IRIs (from neighbours/connect), `count:<name>`, or `"sparql"` alongside entity/claim IRIs returned by the query. State the lowest evidence grade the answer relies on; never present claimed, speculative or inferred facts as confirmed."""
+
+
 class GraphAgent(Agent):
     system = GRAPH_SYSTEM
 
-    def __init__(self, chat, execute: tools.Execute):
+    def __init__(self, chat, execute: tools.Execute, mode: str = "ark"):
         super().__init__(chat)
+        if mode not in ("ark", "hybrid"):
+            raise ValueError(f"unknown graph mode {mode!r}; choose 'ark' or 'hybrid'")
         self.execute = execute
+        self.mode = mode
+        self.system = HYBRID_GRAPH_SYSTEM if mode == "hybrid" else GRAPH_SYSTEM
 
     def tool_specs(self) -> list[dict]:
         classes = sorted(tools.CLASSES)
-        return [
+        specs = [
             {"type": "function", "function": {
-                "name": "search", "description": "Find nodes whose name, alias or mentioned name contains the words.",
+                "name": "search", "description": "Find nodes whose name, alias, CVE ID, MITRE ID, vendor or label contains the words.",
                 "parameters": {"type": "object", "properties": {
-                    "text": {"type": "string", "description": "Words to look for, e.g. a group or organisation name."},
+                    "text": {"type": "string", "description": "Words to look for, e.g. a group, organisation, CVE or product."},
                     "type": {"type": "string", "enum": classes, "description": "Optional: only nodes of this class."}},
                     "required": ["text"]}}},
             {"type": "function", "function": {
@@ -237,6 +281,32 @@ class GraphAgent(Agent):
                     "params": {"type": "object", "description": "Parameters of the query, e.g. {\"from_year\": 2024}."}},
                     "required": ["name"]}}},
         ]
+        if self.mode == "hybrid":
+            specs.extend([
+                {"type": "function", "function": {
+                    "name": "schema",
+                    "description": "Return the compact ontology schema, prefixes, named-graph layout, key source IRIs "
+                                   "and QLever rules (topic='all'), or the exact allowed values for one vocabulary scheme "
+                                   "(e.g. sector, product-category, evidence-grade, source-kind, directing-party, ai-role).",
+                    "parameters": {"type": "object", "properties": {
+                        "topic": {"type": "string", "description": "Use 'all' or a vocabulary scheme name."}}}}},
+                {"type": "function", "function": {
+                    "name": "connect",
+                    "description": "Find shortest paths (1 to 3 hops) between two node IRIs in the graph.",
+                    "parameters": {"type": "object", "properties": {
+                        "source": {"type": "string", "description": "Starting node IRI."},
+                        "target": {"type": "string", "description": "Target node IRI."}},
+                        "required": ["source", "target"]}}},
+                {"type": "function", "function": {
+                    "name": "sparql",
+                    "description": "Run a read-only SELECT or ASK SPARQL query against the full QLever graph (standard "
+                                   "prefixes cy:, rdf:, rdfs:, skos:, grade:, kind:, vocab: are added automatically if "
+                                   "omitted; LIMIT 100 is added if omitted). Returns rows or the exact QLever error.",
+                    "parameters": {"type": "object", "properties": {
+                        "query": {"type": "string", "description": "Read-only SELECT or ASK SPARQL query."}},
+                        "required": ["query"]}}},
+            ])
+        return specs
 
     def call_tool(self, name: str, args: dict) -> Any:
         if name == "search":
@@ -250,6 +320,13 @@ class GraphAgent(Agent):
             elif params is None:
                 params = {k: v for k, v in args.items() if k != "name"}
             return tools.count(self.execute, args["name"], **params)
+        if self.mode == "hybrid":
+            if name == "schema":
+                return tools.schema_summary(args.get("topic"))
+            if name == "connect":
+                return tools.connect(self.execute, args["source"], args["target"])
+            if name == "sparql":
+                return tools.run_sparql(self.execute, args["query"])
         raise ValueError(f"unknown tool {name!r}")
 
 

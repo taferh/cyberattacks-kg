@@ -115,12 +115,22 @@ SELECT ?focus ?detail WHERE {
 
 def sparql_endpoint(url: str, query: str, timeout: float = 600) -> list[dict[str, str]]:
     """Run a SELECT on a SPARQL endpoint (QLever) and return rows as {var: value}."""
+    import urllib.error
     data = urllib.parse.urlencode({"query": query}).encode()
     req = urllib.request.Request(url, data=data, headers={
         "Accept": "application/sparql-results+json",
         "Content-Type": "application/x-www-form-urlencoded"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        res = json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            res = json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            body = e.read().decode("utf-8", "replace").strip()[:600]
+        except Exception:
+            body = ""
+        raise RuntimeError(f"SPARQL HTTP {e.code}: {body or e.reason}") from e
+    if "boolean" in res:
+        return [{"boolean": str(res["boolean"]).lower()}]
     return [{k: v["value"] for k, v in b.items()} for b in res["results"]["bindings"]]
 
 

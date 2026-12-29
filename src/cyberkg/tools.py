@@ -291,9 +291,21 @@ SELECT ?group (SAMPLE(?label) AS ?name) (COUNT(DISTINCT ?a) AS ?attacks)
 }} GROUP BY ?group ORDER BY DESC(?attacks) LIMIT {int(limit)}"""
 
 
+def _vocab_slug(value: str, scheme: str) -> str:
+    s = str(value).strip()
+    prefix = f"{ns.VOCAB}{scheme}/"
+    if s.startswith(prefix):
+        s = s.removeprefix(prefix)
+    elif s.startswith(f"{scheme}/"):
+        s = s.removeprefix(f"{scheme}/")
+    if not s or re.search(r'[\s<>"/]', s):
+        raise ValueError(f"invalid {scheme} value {value!r}")
+    return s
+
+
 def _group_attacks(group, from_year=None, to_year=None, limit=50, sector=None) -> str:
     g = _check_iri(group, "group")
-    sec = f"?attack cy:victim ?v . ?v cy:sector <{ns.vocab('sector', sector)}> ." if sector else ""
+    sec = f"?attack cy:victim ?v . ?v cy:sector <{ns.vocab('sector', _vocab_slug(sector, 'sector'))}> ." if sector else ""
     return f"""
 SELECT ?attack (SAMPLE(?label) AS ?name) (SAMPLE(?vname) AS ?victim) (MIN(?_date) AS ?date)
        (SAMPLE(?_sec) AS ?sector) (SAMPLE(?_cc) AS ?country) WHERE {{
@@ -304,6 +316,38 @@ SELECT ?attack (SAMPLE(?label) AS ?name) (SAMPLE(?vname) AS ?victim) (MIN(?_date
     OPTIONAL {{ ?v cy:sector ?_sec }} OPTIONAL {{ ?v cy:country ?_cc }} }}
   {_years(from_year, to_year, "?_date")}
 }} GROUP BY ?attack ORDER BY DESC(?date) LIMIT {int(limit)}"""
+
+
+def _impact_by_sector(from_year=None, to_year=None) -> str:
+    yrs = _years(from_year, to_year)
+    return f"""
+SELECT ?sector ?attacks ?records_leaked ?average_downtime_days ?largest_ransom_demand_usd WHERE {{
+  {{ SELECT ?sector (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
+      {_attack_date("?a", "?date")} {yrs}
+      ?a cy:victim ?v . ?v cy:sector ?sector .
+    }} GROUP BY ?sector }}
+  OPTIONAL {{ {{ SELECT ?sector (SUM(?rec) AS ?records_leaked) WHERE {{
+      {{ SELECT ?a (MAX(?r) AS ?rec) WHERE {{
+          {_attack_date("?a", "?date")} {yrs}
+          ?a cy:recordsLeaked ?r .
+        }} GROUP BY ?a }}
+      ?a cy:victim ?v . ?v cy:sector ?sector .
+    }} GROUP BY ?sector }} }}
+  OPTIONAL {{ {{ SELECT ?sector (AVG(?dn) AS ?average_downtime_days) WHERE {{
+      {{ SELECT ?a (MAX(?d) AS ?dn) WHERE {{
+          {_attack_date("?a", "?date")} {yrs}
+          ?a cy:downtimeDays ?d .
+        }} GROUP BY ?a }}
+      ?a cy:victim ?v . ?v cy:sector ?sector .
+    }} GROUP BY ?sector }} }}
+  OPTIONAL {{ {{ SELECT ?sector (MAX(?rn) AS ?largest_ransom_demand_usd) WHERE {{
+      {{ SELECT ?a (MAX(?r0) AS ?rn) WHERE {{
+          {_attack_date("?a", "?date")} {yrs}
+          ?a cy:ransomDemandedUSD ?r0 .
+        }} GROUP BY ?a }}
+      ?a cy:victim ?v . ?v cy:sector ?sector .
+    }} GROUP BY ?sector }} }}
+}} ORDER BY DESC(?attacks)"""
 
 
 COUNTS: dict[str, Callable[..., str]] = {
@@ -320,7 +364,7 @@ SELECT ?sector (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
     "top_groups": lambda from_year=None, to_year=None, sector=None, limit=10: f"""
 SELECT ?group (SAMPLE(?label) AS ?name) (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
   {_attack_date("?a", "?date")} ?a cy:attackedBy ?group . OPTIONAL {{ ?group rdfs:label ?label }}
-  {f"?a cy:victim ?v . ?v cy:sector <{ns.vocab('sector', sector)}> ." if sector else ""}
+  {f"?a cy:victim ?v . ?v cy:sector <{ns.vocab('sector', _vocab_slug(sector, 'sector'))}> ." if sector else ""}
   {_years(from_year, to_year)}
 }} GROUP BY ?group ORDER BY DESC(?attacks) LIMIT {int(limit)}""",
     "group_techniques": lambda group, limit=15: f"""
@@ -346,18 +390,10 @@ SELECT ?country (COUNT(DISTINCT ?a) AS ?attacks) (AVG(?days) AS ?average_days) (
   BIND ((YEAR(?disclosed) - YEAR(?date)) * 365 + (MONTH(?disclosed) - MONTH(?date)) * 30 + DAY(?disclosed) - DAY(?date) AS ?days)
   FILTER (?days >= 0) {_years(from_year, to_year)}
 }} GROUP BY ?country ORDER BY DESC(?attacks) LIMIT {int(limit)}""",
-    "impact_by_sector": lambda from_year=None, to_year=None: f"""
-SELECT ?sector (COUNT(DISTINCT ?a) AS ?attacks) (SUM(?records) AS ?records_leaked) (AVG(?down) AS ?average_downtime_days)
-       (MAX(?ransom) AS ?largest_ransom_demand_usd) WHERE {{
-  {{ SELECT ?a (MAX(?r) AS ?records) (MAX(?d) AS ?down) (MAX(?rn) AS ?ransom) WHERE {{
-    {_attack_date("?a", "?date")} {_years(from_year, to_year)}
-    OPTIONAL {{ ?a cy:recordsLeaked ?r }} OPTIONAL {{ ?a cy:downtimeDays ?d }} OPTIONAL {{ ?a cy:ransomDemandedUSD ?rn }}
-  }} GROUP BY ?a }}
-  ?a cy:victim ?v . ?v cy:sector ?sector .
-}} GROUP BY ?sector ORDER BY DESC(?attacks)""",
+    "impact_by_sector": _impact_by_sector,
     "techniques_by_attack_type": lambda attack_type="encryption", limit=10: f"""
 SELECT ?technique (SAMPLE(?label) AS ?name) (COUNT(DISTINCT ?a) AS ?attacks) WHERE {{
-  ?a cy:attackType <{ns.vocab('attack-type', attack_type)}> ; cy:usedTechnique ?technique .
+  ?a cy:attackType <{ns.vocab('attack-type', _vocab_slug(attack_type, 'attack-type'))}> ; cy:usedTechnique ?technique .
   OPTIONAL {{ ?technique rdfs:label ?label }}
 }} GROUP BY ?technique ORDER BY DESC(?attacks) LIMIT {int(limit)}""",
     "proposed_campaigns": _proposed_campaigns,
@@ -398,3 +434,240 @@ def count_query(name: str, **params) -> str:
 
 def count(execute: Execute, name: str, **params) -> list[dict[str, str]]:
     return execute(count_query(name, **params))
+
+
+# ---------------------------------------------------------------- schema (OptimusKG)
+
+_VOCABS: dict[str, list[str]] = {
+    "sector": ["agriculture", "construction", "education", "energy", "finance", "government", "healthcare",
+               "hospitality", "legal-professional", "manufacturing", "media", "non-profit", "real-estate",
+               "retail", "technology", "telecom", "transport", "ai-research", "other", "unknown"],
+    "attack-type": ["encryption", "data-theft", "extortion", "disruption", "destruction", "fraud",
+                    "espionage-access", "defacement", "unknown"],
+    "directing-party": ["criminal", "state-linked", "hacktivist", "insider", "unsanctioned-ai-agents", "unknown"],
+    "evidence-grade": ["confirmed", "attributed", "claimed", "speculative", "inferred"],
+    "speaker": ["victim", "regulator", "government", "ai-provider", "investigator", "threat-intel",
+                "journalist", "attacker", "vendor"],
+    "source-kind": ["reference-dataset", "government-catalogue", "leak-site-tracker", "incident-dataset",
+                    "news", "advisory", "vendor-report", "victim-statement", "regulator-notice", "pipeline-rule"],
+    "ai-role": ["weapon", "unsanctioned-agent", "target", "surface"],
+    "agent-count": ["unknown", "none", "tool-only", "single", "swarm"],
+    "human-role": ["in-the-loop", "on-the-loop", "autonomous"],
+    "entry-point": ["phishing", "stolen-credentials", "compromised-supplier", "exposed-service", "insider", "unknown"],
+    "product-category": ["vpn-remote-access", "firewall-network", "file-transfer", "email-server",
+                         "collaboration", "web-server-app", "remote-management", "virtualisation",
+                         "operating-system", "browser", "office-documents", "identity-access",
+                         "backup-storage", "database", "developer-tools", "security-product",
+                         "iot-ot", "ai-ml", "other"],
+}
+
+_PROPS_BY_CLASS: dict[str, list[str]] = {
+    "Attack": ["rdfs:label", "cy:victim", "cy:attackedBy", "cy:directedBy", "cy:attackType",
+               "cy:attackDate", "cy:listedDate", "cy:disclosureDate", "cy:discoveryDate",
+               "cy:entryPoint", "cy:exploits", "cy:usedTechnique", "cy:partOf", "cy:laterReportedAs",
+               "cy:recordsLeaked", "cy:downtimeDays", "cy:ransomDemandedUSD", "cy:ransomPaidUSD",
+               "cy:aiRole", "cy:aiAgentCount", "cy:humanRole", "cy:swarmSign"],
+    "Organisation": ["rdfs:label", "cy:nameMentioned", "cy:domain", "cy:country", "cy:sector",
+                     "cy:sizeBand", "cy:parentOrganisation", "cy:isIndividual"],
+    "AttackerGroup": ["rdfs:label", "cy:alias", "cy:mitreId", "cy:suspectedState",
+                      "cy:usesTechnique", "cy:usesSoftware", "cy:exploits"],
+    "Campaign": ["rdfs:label", "cy:mitreId", "cy:firstSeen", "cy:lastSeen", "cy:attributedTo",
+                 "cy:exploits", "cy:usesTechnique", "cy:usesSoftware", "cy:aiRole"],
+    "Vulnerability": ["rdfs:label", "cy:cveId", "cy:affectsProduct", "cy:knownExploitedSince",
+                      "cy:usedInRansomware", "cy:publishedDate", "cy:cvssScore", "cy:cvssSeverity",
+                      "cy:weakness", "cy:automatable", "cy:epssScore", "cy:epssPercentile"],
+    "Product": ["rdfs:label", "cy:vendor", "cy:productCategory"],
+    "Technique": ["rdfs:label", "cy:mitreId", "cy:tactic", "cy:subTechniqueOf"],
+    "Software": ["rdfs:label", "cy:mitreId", "cy:softwareKind", "cy:toolCategory"],
+    "Mitigation": ["rdfs:label", "cy:mitreId", "cy:mitigates"],
+    "Weakness": ["rdfs:label", "cy:cweId"],
+    "Source": ["rdfs:label", "cy:sourceKind", "cy:url", "cy:licence"],
+    "Claim": ["cy:source", "cy:evidenceGrade", "cy:speaker", "cy:quote", "cy:sourceRecord",
+              "cy:rule", "cy:restsOn", "cy:retrieved"],
+}
+
+_KEY_SOURCE_IRIS: dict[str, str] = {
+    "mitre-attack-enterprise": ns.source_iri("mitre-attack-enterprise"),
+    "cisa-kev": ns.source_iri("cisa-kev"),
+    "hhs-ocr-breach-portal": ns.source_iri("hhs-ocr-breach-portal"),
+    "ransomware-live-groups": ns.source_iri("ransomware-live-groups"),
+    "orca-ai-incident-archive": ns.source_iri("orca-ai-incident-archive"),
+    "ai-agent-incidents": ns.source_iri("ai-agent-incidents"),
+}
+
+
+def schema_summary(topic: str | None = None) -> dict:
+    """Compact ontology and QLever layout reference (OptimusKG list_schema style)."""
+    t = (topic or "").strip().lower()
+    if t and t != "all":
+        if t in _VOCABS:
+            return {"scheme": t, "iri_pattern": f"<{ns.VOCAB}{t}/{{value}}>", "values": _VOCABS[t]}
+        return {"error": f"unknown schema topic {topic!r}; choose 'all' or one of {sorted(_VOCABS)}"}
+    return {
+        "prefixes": {
+            "cy": ns.CY, "rdf": ns.RDF, "rdfs": ns.RDFS, "skos": ns.SKOS,
+            "grade": f"{ns.VOCAB}evidence-grade/", "kind": f"{ns.VOCAB}source-kind/", "vocab": ns.VOCAB,
+        },
+        "classes": sorted(CLASSES),
+        "properties_by_class": _PROPS_BY_CLASS,
+        "named_graph_layout": (
+            "Each claimed statement sits in its own named graph: "
+            "GRAPH ?c { ?s ?p ?o } ?c cy:evidenceGrade ?g ; cy:source ?src . "
+            "OPTIONAL { ?c cy:speaker ?sp } OPTIONAL { ?c cy:quote ?q } OPTIONAL { ?c cy:rule ?rule } . "
+            "Queries without GRAPH read the union of all graphs. "
+            "Filter inferred facts with FILTER (?g != grade:inferred). "
+            "Canonical attack date priority: cy:attackDate > cy:listedDate > cy:disclosureDate > cy:discoveryDate."
+        ),
+        "key_source_iris": _KEY_SOURCE_IRIS,
+        "qlever_rules": [
+            "Do not reuse a variable name as its own aggregate alias (for example, write (MIN(?_d) AS ?date) instead of aliasing ?date to ?date).",
+            "Do not pass unbound OPTIONAL variables into SUM() or AVG(); compute each aggregate in its own OPTIONAL { { SELECT ... } } subquery.",
+            "Match vocabulary values with full angle-bracket IRIs such as <https://taferh.github.io/cyberattack-dashboard/vocab/sector/healthcare>.",
+        ],
+        "vocabulary_schemes": sorted(_VOCABS),
+    }
+
+
+# ---------------------------------------------------------------- connect (Prospector / OptimusKG)
+
+_SKIP_PREDS = {ns.RDF_TYPE, ns.cy("source"), ns.cy("evidenceGrade"), ns.cy("speaker")}
+_CORE_3HOP = ("victim", "attackedBy", "exploits", "affectsProduct", "usesTechnique", "usesSoftware",
+              "mitigates", "partOf", "attributedTo", "laterReportedAs", "aiRole", "sector", "productCategory")
+
+
+def connect(execute: Execute, source: str, target: str, max_paths: int = 5) -> dict:
+    """Find shortest paths (1, 2, or 3 hops) between two node IRIs."""
+    s_iri = _check_iri(source, "source")
+    t_iri = _check_iri(target, "target")
+    skip = ", ".join(f"<{p}>" for p in sorted(_SKIP_PREDS))
+    paths: list[dict] = []
+    hops = 0
+
+    rows1 = execute(PREFIXES + f"""SELECT ?d1 ?p1 ?c1 ?g1 WHERE {{
+      {{ GRAPH ?c1 {{ <{s_iri}> ?p1 <{t_iri}> }} BIND ("out" AS ?d1) }}
+      UNION
+      {{ GRAPH ?c1 {{ <{t_iri}> ?p1 <{s_iri}> }} BIND ("in" AS ?d1) }}
+      ?c1 cy:evidenceGrade ?g1 .
+      FILTER (?p1 NOT IN ({skip}))
+    }} LIMIT {int(max_paths)}""")
+    if rows1:
+        hops = 1
+        paths = [{"steps": [{"from": s_iri, "direction": r["d1"], "predicate": r["p1"].removeprefix(ns.CY),
+                             "to": t_iri, "grade": r["g1"].rsplit("/", 1)[-1], "claim": r["c1"]}]}
+                 for r in rows1]
+    else:
+        rows2 = execute(PREFIXES + f"""SELECT ?d1 ?p1 ?m1 ?c1 ?g1 ?d2 ?p2 ?c2 ?g2 WHERE {{
+          {{ GRAPH ?c1 {{ <{s_iri}> ?p1 ?m1 }} BIND ("out" AS ?d1) }}
+          UNION
+          {{ GRAPH ?c1 {{ ?m1 ?p1 <{s_iri}> }} BIND ("in" AS ?d1) }}
+          {{ GRAPH ?c2 {{ ?m1 ?p2 <{t_iri}> }} BIND ("out" AS ?d2) }}
+          UNION
+          {{ GRAPH ?c2 {{ <{t_iri}> ?p2 ?m1 }} BIND ("in" AS ?d2) }}
+          ?c1 cy:evidenceGrade ?g1 . ?c2 cy:evidenceGrade ?g2 .
+          FILTER (?m1 != <{s_iri}> && ?m1 != <{t_iri}> && isIRI(?m1))
+          FILTER (?p1 NOT IN ({skip}) && ?p2 NOT IN ({skip}))
+        }} LIMIT 25""")
+        if rows2:
+            hops = 2
+            seen = set()
+            for r in rows2:
+                key = (r["d1"], r["p1"], r["m1"], r["d2"], r["p2"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                paths.append({"steps": [
+                    {"from": s_iri, "direction": r["d1"], "predicate": r["p1"].removeprefix(ns.CY),
+                     "to": r["m1"], "grade": r["g1"].rsplit("/", 1)[-1], "claim": r["c1"]},
+                    {"from": r["m1"], "direction": r["d2"], "predicate": r["p2"].removeprefix(ns.CY),
+                     "to": t_iri, "grade": r["g2"].rsplit("/", 1)[-1], "claim": r["c2"]},
+                ]})
+                if len(paths) >= max_paths:
+                    break
+        else:
+            core = " ".join(f"cy:{p}" for p in _CORE_3HOP)
+            rows3 = execute(PREFIXES + f"""SELECT ?d1 ?p1 ?m1 ?c1 ?g1 ?d2 ?p2 ?m2 ?c2 ?g2 ?d3 ?p3 ?c3 ?g3 WHERE {{
+              VALUES ?p1 {{ {core} }} VALUES ?p2 {{ {core} }} VALUES ?p3 {{ {core} }}
+              {{ GRAPH ?c1 {{ <{s_iri}> ?p1 ?m1 }} BIND ("out" AS ?d1) }}
+              UNION
+              {{ GRAPH ?c1 {{ ?m1 ?p1 <{s_iri}> }} BIND ("in" AS ?d1) }}
+              {{ GRAPH ?c2 {{ ?m1 ?p2 ?m2 }} BIND ("out" AS ?d2) }}
+              UNION
+              {{ GRAPH ?c2 {{ ?m2 ?p2 ?m1 }} BIND ("in" AS ?d2) }}
+              {{ GRAPH ?c3 {{ ?m2 ?p3 <{t_iri}> }} BIND ("out" AS ?d3) }}
+              UNION
+              {{ GRAPH ?c3 {{ <{t_iri}> ?p3 ?m2 }} BIND ("in" AS ?d3) }}
+              ?c1 cy:evidenceGrade ?g1 . ?c2 cy:evidenceGrade ?g2 . ?c3 cy:evidenceGrade ?g3 .
+              FILTER (?m1 != <{s_iri}> && ?m1 != <{t_iri}> && ?m2 != <{s_iri}> && ?m2 != <{t_iri}> && ?m1 != ?m2)
+            }} LIMIT 15""")
+            if rows3:
+                hops = 3
+                seen = set()
+                for r in rows3:
+                    key = (r["d1"], r["p1"], r["m1"], r["d2"], r["p2"], r["m2"], r["d3"], r["p3"])
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    paths.append({"steps": [
+                        {"from": s_iri, "direction": r["d1"], "predicate": r["p1"].removeprefix(ns.CY),
+                         "to": r["m1"], "grade": r["g1"].rsplit("/", 1)[-1], "claim": r["c1"]},
+                        {"from": r["m1"], "direction": r["d2"], "predicate": r["p2"].removeprefix(ns.CY),
+                         "to": r["m2"], "grade": r["g2"].rsplit("/", 1)[-1], "claim": r["c2"]},
+                        {"from": r["m2"], "direction": r["d3"], "predicate": r["p3"].removeprefix(ns.CY),
+                         "to": t_iri, "grade": r["g3"].rsplit("/", 1)[-1], "claim": r["c3"]},
+                    ]})
+                    if len(paths) >= max_paths:
+                        break
+
+    iris = sorted({s_iri, t_iri} | {st[k] for p in paths for st in p["steps"] for k in ("from", "to")})
+    lbls: dict[str, list[str]] = defaultdict(list)
+    if iris:
+        for r in execute(labels_query(iris[:100])):
+            lbls[r["n"]].append(r["name"])
+    for p in paths:
+        for st in p["steps"]:
+            st["from_name"] = lbls[st["from"]][0] if lbls.get(st["from"]) else None
+            st["to_name"] = lbls[st["to"]][0] if lbls.get(st["to"]) else None
+    return {"source": s_iri, "source_name": lbls[s_iri][0] if lbls.get(s_iri) else None,
+            "target": t_iri, "target_name": lbls[t_iri][0] if lbls.get(t_iri) else None,
+            "hops": hops, "paths": paths[:max_paths]}
+
+
+# ---------------------------------------------------------------- read-only SPARQL (SPINACH)
+
+_FORBIDDEN_SPARQL = re.compile(
+    r"\b(INSERT|DELETE|LOAD|CLEAR|DROP|CREATE|COPY|MOVE|ADD|SERVICE|CONSTRUCT|DESCRIBE|UPDATE)\b",
+    re.I,
+)
+_STD_PREFIXES = {
+    "cy": ns.CY, "rdf": ns.RDF, "rdfs": ns.RDFS, "skos": ns.SKOS,
+    "grade": f"{ns.VOCAB}evidence-grade/", "kind": f"{ns.VOCAB}source-kind/", "vocab": ns.VOCAB,
+}
+
+
+def _strip_comments_and_strings(query: str) -> str:
+    out = re.sub(r"#[^\n]*", " ", query)
+    out = re.sub(r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'', '""', out)
+    out = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', '""', out)
+    return out
+
+
+def run_sparql(execute: Execute, query: str, max_rows: int = 100) -> dict:
+    """Validate and execute a read-only SELECT or ASK SPARQL query (SPINACH execute_sparql style)."""
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("sparql query must be a non-empty string")
+    cleaned = _strip_comments_and_strings(query)
+    if _FORBIDDEN_SPARQL.search(cleaned):
+        raise ValueError("only read-only SELECT or ASK SPARQL queries without SERVICE are allowed")
+    lead = re.sub(r"^\s*(?:(?:PREFIX\s+[\w.-]*:\s*<[^>]*>|BASE\s+<[^>]*>)\s*)*", "", cleaned, flags=re.I)
+    m = re.match(r"^(SELECT|ASK)\b", lead, re.I)
+    if not m:
+        raise ValueError("query must start with SELECT or ASK (after optional PREFIX/BASE declarations)")
+    kind = m.group(1).upper()
+
+    declared = {p.lower() for p in re.findall(r"\bPREFIX\s+([\w.-]*):", cleaned, re.I)}
+    add_prefixes = "".join(f"PREFIX {k}: <{v}>\n" for k, v in _STD_PREFIXES.items() if k not in declared)
+    full_query = add_prefixes + query.strip()
+    if kind == "SELECT" and not re.search(r"\bLIMIT\s+\d+\b", cleaned, re.I):
+        full_query = f"{full_query}\nLIMIT {int(max_rows)}"
+    rows = execute(full_query)
+    return {"rows": rows[:max_rows], "row_count": len(rows), "truncated": kind == "SELECT" and len(rows) >= max_rows}

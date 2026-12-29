@@ -166,5 +166,28 @@ def test_read_article_store_deduplicates_dir(tmp_path):
 def test_check_citations_urls_and_malformed_iris(execute):
     r1 = agent.Result("q", "a", ["https://example.org/real", "https://example.org/fake"], "claimed", 1, [], 0.1)
     assert compare.check_citations(execute, set(), "1-ai-alone", r1, article_urls={"https://example.org/real"}) == {"citations": 2, "existing": 1}
-    r3 = agent.Result("q", "a", ["count:attacks_per_year", "count:not_real", "https://bad <iri>"], "confirmed", 1, [], 0.1)
-    assert compare.check_citations(execute, set(), "3-graph-plus-ai", r3) == {"citations": 3, "existing": 1}
+    r3 = agent.Result("q", "a", ["sparql", "count:attacks_per_year", "count:not_real", "https://bad <iri>"], "confirmed", 1, [], 0.1)
+    assert compare.check_citations(execute, set(), "3-graph-plus-ai", r3) == {"citations": 4, "existing": 2}
+
+
+def test_hybrid_graph_agent_and_budget_notice(execute):
+    seen_tools = []
+    seen_messages = []
+
+    class HybridChat:
+        def __call__(self, messages, tool_specs):
+            seen_tools.append([t["function"]["name"] for t in tool_specs])
+            seen_messages.append(json.loads(json.dumps(messages)))
+            step = len(seen_messages) - 1
+            if step == 0:
+                return call("schema", topic="sector")
+            if step == 1:
+                return call("sparql", query="SELECT (COUNT(DISTINCT ?a) AS ?n) WHERE { ?a a cy:Attack }")
+            return {"role": "assistant", "content": json.dumps({"answer": "done", "citations": ["sparql"], "grade": "confirmed"})}
+
+    ag = agent.GraphAgent(HybridChat(), execute, mode="hybrid")
+    ag.max_steps = 3
+    res = ag.ask("How many attacks?")
+    assert res.error is None and res.steps == 3
+    assert seen_tools[0] == ["search", "neighbours", "count", "schema", "connect", "sparql"]
+    assert any("Budget notice: you have 1 step left." in str(m.get("content", "")) for m in seen_messages[2])

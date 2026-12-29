@@ -195,6 +195,92 @@ def test_search_matches_cve_product_vendor_skos_and_word_boundaries():
     assert not any(h["node"] == o.value for h in tools.search(ex, "AI"))
 
 
+def test_impact_by_sector_handles_unbound_optionals_and_vocab_slug():
+    from cyberkg.model import IRI, Batch, Claim, Literal, date_lit, lit
+    from cyberkg.sources import HHS_OCR, leak_site_tracker
+
+    b = Batch()
+    HHS_OCR.describe(b)
+    ls = leak_site_tracker("t")
+    ls.describe(b)
+    grp = IRI(ns.group_iri("Akira"))
+    b.typed(grp, "AttackerGroup")
+    b.label(grp, "Akira")
+
+    # Attack 1: has NO recordsLeaked/downtimeDays/ransomDemandedUSD
+    o1 = IRI(ns.org_iri(name="No Impact Org", country="US"))
+    a1 = IRI(ns.attack_iri(o1.value, "a1", "2025-01-01"))
+    b.typed(o1, "Organisation")
+    b.typed(a1, "Attack")
+    b.claim(Claim(o1, IRI(ns.cy("sector")), IRI(ns.vocab("sector", "healthcare")), ls.iri, "claimed", "t@1", speaker="attacker", record="r1"))
+    b.claim(Claim(a1, IRI(ns.cy("victim")), o1, ls.iri, "claimed", "t@1", speaker="attacker", record="r1"))
+    b.claim(Claim(a1, IRI(ns.cy("attackedBy")), grp, ls.iri, "claimed", "t@1", speaker="attacker", record="r1"))
+    b.claim(Claim(a1, IRI(ns.cy("listedDate")), date_lit("2025-01-01"), ls.iri, "claimed", "t@1", speaker="attacker", record="r1"))
+
+    # Attack 2: has recordsLeaked, downtimeDays, and ransomDemandedUSD
+    o2 = IRI(ns.org_iri(name="Has Impact Org", country="US"))
+    a2 = IRI(ns.attack_iri(o2.value, "a2", "2025-02-01"))
+    b.typed(o2, "Organisation")
+    b.typed(a2, "Attack")
+    b.claim(Claim(o2, IRI(ns.cy("sector")), IRI(ns.vocab("sector", "healthcare")), HHS_OCR.iri, "confirmed", "t@1", speaker="victim", record="h1"))
+    b.claim(Claim(a2, IRI(ns.cy("victim")), o2, HHS_OCR.iri, "confirmed", "t@1", speaker="victim", record="h1"))
+    b.claim(Claim(a2, IRI(ns.cy("attackedBy")), grp, HHS_OCR.iri, "confirmed", "t@1", speaker="victim", record="h1"))
+    b.claim(Claim(a2, IRI(ns.cy("disclosureDate")), date_lit("2025-02-01"), HHS_OCR.iri, "confirmed", "t@1", speaker="victim", record="h1"))
+    b.claim(Claim(a2, IRI(ns.cy("recordsLeaked")), lit(1200), HHS_OCR.iri, "confirmed", "t@1", speaker="victim", record="h1"))
+    b.claim(Claim(a2, IRI(ns.cy("downtimeDays")), lit(5), HHS_OCR.iri, "confirmed", "t@1", speaker="victim", record="h1"))
+    b.claim(Claim(a2, IRI(ns.cy("ransomDemandedUSD")), lit(500000), HHS_OCR.iri, "confirmed", "t@1", speaker="victim", record="h1"))
+
+    ex = _run_batch(b)
+    imp = tools.count(ex, "impact_by_sector")
+    assert len(imp) == 1
+    assert int(imp[0]["attacks"]) == 2
+    assert int(float(imp[0]["records_leaked"])) == 1200
+    assert float(imp[0]["average_downtime_days"]) == 5.0
+    assert int(float(imp[0]["largest_ransom_demand_usd"])) == 500000
+
+    # Full vocab IRI matches bare slug
+    by_slug = tools.count(ex, "group_attacks", group=grp.value, sector="healthcare")
+    by_iri = tools.count(ex, "group_attacks", group=grp.value, sector=ns.vocab("sector", "healthcare"))
+    assert by_slug == by_iri and len(by_slug) == 2
+
+
+def test_schema_connect_and_run_sparql():
+    import pytest
+    from cyberkg.model import IRI, Batch, Claim, Literal
+    from cyberkg.sources import MITRE_ATTACK
+
+    ov = tools.schema_summary()
+    assert "prefixes" in ov and "Attack" in ov["classes"] and "sector" in ov["vocabulary_schemes"]
+    sec = tools.schema_summary("sector")
+    assert "healthcare" in sec["values"]
+
+    b = Batch()
+    MITRE_ATTACK.describe(b)
+    grp = IRI(ns.group_iri("GrpA"))
+    sw = IRI(ns.software_iri("ToolX"))
+    t = IRI(ns.technique_iri("T1059"))
+    b.typed(grp, "AttackerGroup")
+    b.label(grp, "GrpA")
+    b.typed(sw, "Software")
+    b.label(sw, "ToolX")
+    b.typed(t, "Technique")
+    b.label(t, "Command")
+    b.claim(Claim(grp, IRI(ns.cy("usesSoftware")), sw, MITRE_ATTACK.iri, "attributed", "t@1", speaker="threat-intel", record="r1"))
+    b.claim(Claim(grp, IRI(ns.cy("usesTechnique")), t, MITRE_ATTACK.iri, "attributed", "t@1", speaker="threat-intel", record="r2"))
+    ex = _run_batch(b)
+
+    c1 = tools.connect(ex, grp.value, sw.value)
+    assert c1["hops"] == 1 and c1["paths"][0]["steps"][0]["predicate"] == "usesSoftware"
+    c2 = tools.connect(ex, sw.value, t.value)
+    assert c2["hops"] == 2 and len(c2["paths"][0]["steps"]) == 2
+
+    res = tools.run_sparql(ex, "SELECT ?g WHERE { ?g a cy:AttackerGroup }")
+    assert res["row_count"] == 1 and res["rows"][0]["g"] == grp.value
+    for bad in ("DELETE WHERE { ?s ?p ?o }", "INSERT DATA { <x> <y> <z> }", "SELECT * WHERE { SERVICE <http://x> { ?s ?p ?o } }"):
+        with pytest.raises(ValueError):
+            tools.run_sparql(ex, bad)
+
+
 def test_no_qlever_select_alias_collisions():
     import pathlib, re
     rx = re.compile(r"\((?:MIN|MAX|SAMPLE|COUNT|SUM|AVG|GROUP_CONCAT)\(\s*(?:DISTINCT\s+)?(\?\w+)\s*\)\s+AS\s+(\?\w+)\s*\)", re.I)

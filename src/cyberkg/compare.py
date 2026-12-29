@@ -84,7 +84,9 @@ def check_citations(execute: tools.Execute | None, article_ids: set[str], setup:
     else:
         ok = 0
         for c in cites:
-            if c.startswith("count:"):
+            if c == "sparql" or c.startswith("sparql:"):
+                ok += 1
+            elif c.startswith("count:"):
                 cname = c.removeprefix("count:").split("(", 1)[0].strip()
                 ok += (not cname) or (cname in tools.COUNTS)
             elif c.split("(", 1)[0].strip() in tools.COUNTS:

@@ -645,6 +645,33 @@ def corpus_stats(work: Path, execute: tools.Execute) -> dict[str, Any]:
       ?c a cy:InferredFact ; cy:rule ?rule .
     } GROUP BY ?rule ORDER BY DESC(?claims)"""))
 
+    def _top_ransom():
+        raw_rows = execute(PREFIXES + """SELECT ?a (MAX(?_r) AS ?ransom) (SAMPLE(?_vl) AS ?victim_label)
+               (SAMPLE(?_sl) AS ?source_label) (SAMPLE(?_q) AS ?quote) WHERE {
+          ?a a cy:Attack . GRAPH ?c { ?a cy:ransomDemandedUSD ?_r } ?c cy:source ?src .
+          OPTIONAL { ?src rdfs:label ?_sl }
+          OPTIONAL { ?c cy:quote ?_q }
+          OPTIONAL { ?a cy:victim ?v . OPTIONAL { { ?v rdfs:label ?_vl } UNION { ?v cy:nameMentioned ?_vl } } }
+        } GROUP BY ?a ORDER BY DESC(?ransom) LIMIT 20""")
+        out = []
+        for r in raw_rows:
+            vl = r.get("victim_label")
+            if vl and (publish.looks_like_person(vl) or _LEAK.search(vl)):
+                continue
+            q = _clean(r.get("quote"), 200)
+            out.append({
+                "attack": _short(r["a"]),
+                "victim_label": _clean(vl, 120),
+                "ransom": r.get("ransom"),
+                "source_label": _clean(r.get("source_label"), 160),
+                "quote": q,
+            })
+            if len(out) >= 5:
+                break
+        return out
+
+    top_ransom_demands = safe(_top_ransom)
+
     review_path = work / "review" / "review.jsonl"
     review_counts: Counter[str] = Counter()
     if review_path.exists():
@@ -682,6 +709,7 @@ def corpus_stats(work: Path, execute: tools.Execute) -> dict[str, Any]:
             "attacks_by_source_kind": by_source_kind,
             "claims_by_grade": by_grade,
             "inferred_claims_by_rule": by_rule,
+            "top_ransom_demands": top_ransom_demands,
         },
         "merges": {"renamed_by_type": dict(rename_counts)},
         "review_queue": {"total": sum(review_counts.values()), "by_kind": dict(review_counts.most_common())},

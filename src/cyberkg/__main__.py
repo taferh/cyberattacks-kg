@@ -75,6 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("question")
     s.add_argument("--endpoint")
     s.add_argument("--articles", help="gz JSONL article store: answer from articles (setup 1)")
+    s.add_argument("--graph-mode", choices=["ark", "hybrid"], default="ark")
     s.add_argument("--trace", action="store_true")
 
     m = sub.add_parser("compare", help="run the three setups on the test questions, or summarise scored results")
@@ -83,6 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--articles")
     m.add_argument("--out")
     m.add_argument("--setups", default="1,2,3")
+    m.add_argument("--graph-mode", choices=["ark", "hybrid"], default="ark")
     m.add_argument("--only", help="comma-separated question IDs")
     m.add_argument("--workers", type=int, default=4)
     m.add_argument("--summary", metavar="DIR", help="write results.md from a filled score sheet")
@@ -149,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
             index = agent.ArticleIndex(arts)
         chat = agent.Chat()
         if a.cmd == "ask":
-            ag = agent.ArticleAgent(chat, index) if index else agent.GraphAgent(chat, execute)
+            ag = agent.ArticleAgent(chat, index) if index else agent.GraphAgent(chat, execute, mode=a.graph_mode)
             r = ag.ask(a.question)
             print(json.dumps({k: v for k, v in r.__dict__.items() if a.trace or k != "trace"}, indent=1, ensure_ascii=False))
             return 0 if not r.error else 1
@@ -163,12 +165,14 @@ def main(argv: list[str] | None = None) -> int:
         if "2" in wanted and execute:
             setups["2-database-alone"] = lambda q: compare.setup2(execute, q)
         if "3" in wanted and execute:
-            setups["3-graph-plus-ai"] = compare.agent_setup(agent.GraphAgent(chat, execute))
+            setups["3-graph-plus-ai"] = compare.agent_setup(agent.GraphAgent(chat, execute, mode=a.graph_mode))
         pub_dates = sorted(art.published[:10] for art in arts if art.published)
         meta = {
             "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "model": chat.model,
             "base_url": chat.base_url,
+            "graph_mode": a.graph_mode,
+            "reasoning_effort": chat.reasoning_effort,
             "setups": sorted(setups),
             "question_ids": [q["id"] for q in qs],
             "articles_count": len(arts),
