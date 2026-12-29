@@ -9,7 +9,7 @@ const KG = {
 
   // reverse links and counts, built once
   build(ent, rows, entClaims = null) {
-    const raw = Object.assign({ groups: {}, techniques: {}, vulns: {}, software: {}, mitigations: {}, campaigns: {}, weaknesses: {}, categories: {} }, ent || {});
+    const raw = Object.assign({ groups: {}, techniques: {}, vulns: {}, software: {}, mitigations: {}, campaigns: {}, weaknesses: {}, categories: {}, packages: {} }, ent || {});
     const e = {
       groups: Object.assign({}, raw.groups),
       techniques: Object.assign({}, raw.techniques),
@@ -19,6 +19,7 @@ const KG = {
       campaigns: {},
       weaknesses: raw.weaknesses,
       categories: raw.categories,
+      packages: raw.packages || {},
     };
     for (const [ck, cv] of Object.entries(raw.campaigns || {})) {
       e.campaigns[ck] = Object.assign({}, cv, {
@@ -67,6 +68,7 @@ const KG = {
       sectorGroups: new Map(), countryGroups: new Map(), groupSectors: new Map(), groupCountries: new Map(),
       aiRoleAttacks: new Map(), aiRoleGroups: new Map(), groupAiRoles: new Map(), aiRoleSectors: new Map(), sectorAiRoles: new Map(),
       aiRoleTechs: new Map(), victims: new Map(), groupVictims: new Map(), aiRoleVictims: new Map(), vulnVictims: new Map(),
+      rebrandBy: new Map(), rebrandedInto: new Map(), pkgVulns: new Map(), vulnPkgs: new Map(),
       allCache: new Map(), degree: new Map() };
     const bump = (m, a, b) => { const x = m.get(a) || m.set(a, new Map()).get(a); x.set(b, (x.get(b) || 0) + 1); };
     const betterGrade = (a, b) => {
@@ -81,6 +83,16 @@ const KG = {
       for (const [v, grade] of Object.entries(x.cves || {})) add(idx.vulnBy, v, g, grade);
       for (const t of x.techniques || []) add(idx.techBy, t, g);
       for (const s of x.software || []) add(idx.softBy, s, g);
+      for (const prev of x.rebrand_of || []) {
+        add(idx.rebrandBy, g, prev, "attributed");
+        add(idx.rebrandedInto, prev, g, "attributed");
+      }
+    }
+    for (const [pk, p] of Object.entries(e.packages)) {
+      for (const v of p.vulns || []) {
+        add(idx.pkgVulns, pk, v, "confirmed");
+        add(idx.vulnPkgs, v, pk, "confirmed");
+      }
     }
     for (const [c, x] of Object.entries(e.campaigns)) {
       for (const [v, grade] of Object.entries(x.cves || {})) add(idx.vulnBy, v, c, grade);
@@ -95,6 +107,10 @@ const KG = {
     for (const [t, x] of Object.entries(e.techniques)) for (const m of x.mitigations || []) add(idx.mitTechs, m, t);
     for (const [v, x] of Object.entries(e.vulns)) {
       for (const w of x.cwe || []) add(idx.weakVulns, w, v);
+      for (const pk of x.packages || []) {
+        add(idx.vulnPkgs, v, pk, "confirmed");
+        add(idx.pkgVulns, pk, v, "confirmed");
+      }
       if (x.category) add(idx.catVulns, x.category, v);
       if (x.vendor) add(idx.vendorVulns, x.vendor, v);
     }
@@ -195,6 +211,7 @@ const KG = {
       case "mitigation": { const m = e.mitigations[k] || {}; return [m.id, m.name].filter(Boolean).join(" ") || k; }
       case "mcampaign": return (e.campaigns[k] || {}).name || k.split("/").pop();
       case "weakness": return `${k.split("/").pop()} ${e.weaknesses[k] || ""}`.trim();
+      case "package": { const p = e.packages[k] || {}; return p.purl || p.name || k.split("/").pop(); }
       case "category": return e.categories[k] || k.split("/").pop();
       case "sector": return (d[k] || {}).name || k.split("/").pop();
       case "country": return country(k);
@@ -212,6 +229,7 @@ const KG = {
     mitigation: { label: "Mitigation (ATT&CK)", plural: "mitigations" },
     mcampaign: { label: "Campaign (MITRE ATT&CK)", plural: "campaigns" },
     weakness: { label: "Weakness (CWE)", plural: "weaknesses" },
+    package: { label: "Software package or CI/CD", plural: "packages" },
     category: { label: "Product category", plural: "product categories" },
     vendor: { label: "Vendor", plural: "vendors" },
     victim: { label: "Victim organisation", plural: "victim organisations" },
@@ -222,13 +240,13 @@ const KG = {
 
   // one visual vocabulary for every graph picture: a colour family and a glyph per kind (ADR 0037).
   // Three hues only (they stay apart for colour-blind readers in any pairing); the glyph and the label carry the kind.
-  FAMILY: { group: "threat", mcampaign: "threat", vuln: "exposure", weakness: "exposure", category: "exposure", vendor: "exposure",
+  FAMILY: { group: "threat", mcampaign: "threat", vuln: "exposure", weakness: "exposure", package: "exposure", category: "exposure", vendor: "exposure",
     mitigation: "defence", technique: "behaviour", software: "behaviour", ai_role: "behaviour", victim: "context", sector: "context", country: "context" },
   FAMILIES: { threat: "Attackers", exposure: "Weak points", defence: "Defences", behaviour: "How they operate", context: "Victims" },
   glyph(kind, k) {
     if (kind === "country") return k;
     if (kind === "technique") return "T";
-    return { group: "G", mcampaign: "C", vuln: "CVE", weakness: "CWE", category: "Pr", vendor: "Ve", software: "Sw", mitigation: "M", victim: "Or", sector: "Se", ai_role: "AI" }[kind] || "?";
+    return { group: "G", mcampaign: "C", vuln: "CVE", weakness: "CWE", package: "Pkg", category: "Pr", vendor: "Ve", software: "Sw", mitigation: "M", victim: "Or", sector: "Se", ai_role: "AI" }[kind] || "?";
   },
 
   // every entity of a kind, most connected first
@@ -244,6 +262,7 @@ const KG = {
       mitigation: () => Object.keys(e.mitigations).map((k) => [k, n(i.mitTechs, k)]),
       mcampaign: () => Object.keys(e.campaigns).map((k) => [k, Object.keys(e.campaigns[k].cves || {}).length + (e.campaigns[k].techniques || []).length + (i.mcampVictims.get(k) ? i.mcampVictims.get(k).size : 0)]),
       weakness: () => Object.keys(e.weaknesses).map((k) => [k, n(i.weakVulns, k)]),
+      package: () => Object.keys(e.packages).map((k) => [k, n(i.pkgVulns, k) + ((e.packages[k] || {}).advisories || []).length]),
       category: () => [...i.catVulns.keys()].map((k) => [k, n(i.catVulns, k)]),
       vendor: () => [...i.vendorVulns.keys()].map((k) => [k, n(i.vendorVulns, k)]),
       victim: () => [...i.victims.entries()].map(([k, v]) => [k, v.count]),
@@ -268,7 +287,9 @@ const KG = {
       vuln: (k) => { const v = e.vulns[k]; return [v.cve, v.name, v.product, v.vendor]; },
       technique: (k) => [KG.name("technique", k)], software: (k) => [KG.name("software", k)],
       mitigation: (k) => [KG.name("mitigation", k)], mcampaign: (k) => [KG.name("mcampaign", k), (e.campaigns[k] || {}).id],
-      weakness: (k) => [KG.name("weakness", k)], category: (k) => [KG.name("category", k)], vendor: (k) => [k],
+      weakness: (k) => [KG.name("weakness", k)],
+      package: (k) => { const p = e.packages[k] || {}; return [p.purl, p.name, p.ecosystem, ...(p.advisories || [])]; },
+      category: (k) => [KG.name("category", k)], vendor: (k) => [k],
       victim: (k) => [k],
       sector: (k) => [KG.name("sector", k)], country: (k) => [KG.name("country", k), k],
       ai_role: (k) => [KG.name("ai_role", k), k],
@@ -300,7 +321,15 @@ const KG = {
     if (kind === "group" && e.groups[k]) {
       const g = e.groups[k];
       return [["Also known as", (g.aliases || []).slice(0, 12).join(", ") + ((g.aliases || []).length > 12 ? "…" : "")],
-        ["Suspected state sponsor", g.state ? country(g.state) : null], ["Attacks in the current selection", fmt.format((i.groupAttacks.get(k) || []).length)]];
+        ["Suspected state sponsor", g.state ? country(g.state) : null],
+        ["Observed active", g.first || g.last ? [g.first, g.last].filter(Boolean).join(" to ") : null],
+        ["Attacks in the current selection", fmt.format((i.groupAttacks.get(k) || []).length)]];
+    }
+    if (kind === "package" && e.packages[k]) {
+      const p = e.packages[k];
+      return [["Package URL", p.purl], ["Ecosystem", p.ecosystem],
+        ["Advisories", (p.advisories || []).slice(0, 12).join(", ")],
+        ["Malicious package", p.malicious ? "yes (OpenSSF MAL)" : null]];
     }
     if (kind === "technique" && e.techniques[k]) return [["Tactics", (e.techniques[k].tactics || []).join(", ")]];
     if (kind === "software" && e.software[k]) { const s = e.software[k]; return [["Kind", s.kind], ["Used for", (s.categories || []).join(", ")], ["ATT&CK ID", s.id]]; }
@@ -338,6 +367,8 @@ const KG = {
       push("technique", "Techniques it uses", (g.techniques || []).map((t) => [t, null, (i.techBy.get(t) || new Map()).size]));
       push("software", "Malware and tools it uses", (g.software || []).map((s) => [s, null, (i.softBy.get(s) || new Map()).size]));
       push("mcampaign", "Campaigns attributed to it (ATT&CK)", fromMap(i.groupCampaigns.get(k)));
+      push("group", "Rebrand or successor of", fromMap(i.rebrandBy.get(k)));
+      push("group", "Succeeded by", fromMap(i.rebrandedInto.get(k)));
       push("victim", "Victims it attacked", topVictims(i.groupVictims.get(k), 40));
       push("sector", "Sectors it attacked", [...(i.groupSectors.get(k) || new Map())].map(([s, c]) => [s, null, c]));
       push("country", "Countries it attacked", [...(i.groupCountries.get(k) || new Map())].map(([c, n]) => [c, null, n]));
@@ -376,6 +407,9 @@ const KG = {
       push("category", "Product category", [[v.category, "inferred", 1]]);
       push("vendor", "Vendor", [[v.vendor, null, 1]]);
       push("weakness", "Weakness", (v.cwe || []).map((w) => [w, null, 1]));
+      push("package", "Affected packages", fromMap(i.vulnPkgs.get(k)));
+    } else if (kind === "package") {
+      push("vuln", "Vulnerabilities", fromMap(i.pkgVulns.get(k)));
     } else if (kind === "technique") {
       push("group", "Groups that use it", [...(i.techBy.get(k) || new Map()).keys()].map((g) => [g, null, attacksOf(g) + 1]));
       push("mcampaign", "Campaigns that used it", fromMap(i.techCampaigns.get(k)));
@@ -412,7 +446,8 @@ const KG = {
     "Victims it attacked": "attacked", "Victims affected": "affected", "Victims targeted": "targeted",
     "Campaigns targeting it": "← targeted", "Campaigns involving it": "← AI role", "Campaigns that used it": "← uses",
     "Techniques used": "used", "Victim sector": "sector", "Victim country": "country",
-    "CVEs exploited": "← exploited at", "Victims hit": "hit" },
+    "CVEs exploited": "← exploited at", "Victims hit": "hit",
+    "Affected packages": "affects package", "Rebrand or successor of": "rebrand of", "Succeeded by": "succeeded by" },
   verb(title) { return KG.VERB[title] || title.toLowerCase(); },
 
   // every neighbour of an entity, flat: [{kind, key, rel, grade, weight}]

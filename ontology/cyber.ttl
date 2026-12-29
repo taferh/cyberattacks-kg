@@ -92,6 +92,11 @@ cy:Weakness a owl:Class ;
     rdfs:label "Weakness"@en ;
     rdfs:comment "A kind of software flaw, identified by its CWE ID; groups vulnerabilities by cause (ADR 0036)."@en .
 
+cy:Package a owl:Class ;
+    rdfs:label "Software package or CI/CD component"@en ;
+    cy:stixType "software" ;
+    rdfs:comment "An open-source package or CI/CD workflow action identified by Package URL (purl), linked to vulnerabilities or malicious-package advisories from OSV and the GitHub Advisory Database (ADR 0047, CQ10)."@en .
+
 # ---------------------------------------------------------------- attack properties
 
 cy:victim a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range cy:Organisation ; rdfs:label "victim"@en .
@@ -131,8 +136,10 @@ cy:reportedVictimCount a owl:DatatypeProperty ; rdfs:domain cy:Campaign ; rdfs:r
 cy:exploits a owl:ObjectProperty ; rdfs:range cy:Vulnerability ; rdfs:label "exploits"@en ;
     rdfs:comment "An attack, campaign, attacker group or piece of software exploits the vulnerability. For an attack it is stated by a source, or inferred from its group by rule group-exploits-cve (ADR 0036)."@en .
 cy:attributedTo a owl:ObjectProperty ; rdfs:domain cy:Campaign ; rdfs:range cy:AttackerGroup ; rdfs:label "attributed to"@en .
-cy:firstSeen a owl:DatatypeProperty ; rdfs:domain cy:Campaign ; rdfs:range xsd:date ; rdfs:label "first seen"@en .
-cy:lastSeen a owl:DatatypeProperty ; rdfs:domain cy:Campaign ; rdfs:range xsd:date ; rdfs:label "last seen"@en .
+cy:firstSeen a owl:DatatypeProperty ; rdfs:range xsd:date ; rdfs:label "first seen"@en ;
+    rdfs:comment "First date a campaign or attacker group was observed active (ADR 0047)."@en .
+cy:lastSeen a owl:DatatypeProperty ; rdfs:range xsd:date ; rdfs:label "last seen"@en ;
+    rdfs:comment "Last date a campaign or attacker group was observed active (ADR 0047)."@en .
 
 # ---------------------------------------------------------------- organisation properties
 
@@ -153,6 +160,8 @@ cy:mergedInto a owl:ObjectProperty ; rdfs:label "merged into"@en ;
 # ---------------------------------------------------------------- attacker group, technique, vulnerability
 
 cy:alias a owl:DatatypeProperty ; rdfs:domain cy:AttackerGroup ; rdfs:range xsd:string ; rdfs:label "alias"@en .
+cy:rebrandOf a owl:ObjectProperty ; rdfs:domain cy:AttackerGroup ; rdfs:range cy:AttackerGroup ; rdfs:label "rebrand or successor of"@en ;
+    rdfs:comment "Stated by a threat-intelligence source: this group succeeded, spun off or rebranded from an earlier group. Kept distinct from cy:alias so merge does not collapse distinct eras (ADR 0047, CQ8)."@en .
 cy:usesTechnique a owl:ObjectProperty ; rdfs:range cy:Technique ; rdfs:label "uses technique"@en ;
     rdfs:comment "An attacker group, campaign or piece of software uses the technique."@en .
 cy:usesSoftware a owl:ObjectProperty ; rdfs:range cy:Software ; rdfs:label "uses software"@en ;
@@ -184,6 +193,11 @@ cy:epssScore a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range 
 cy:epssPercentile a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:decimal ; rdfs:label "EPSS percentile"@en .
 cy:productCategory a owl:ObjectProperty ; rdfs:domain cy:Product ; rdfs:range skos:Concept ; rdfs:label "product category"@en ;
     rdfs:comment "Value from vocab:product-category, set by keyword rule product-category and graded inferred (ADR 0036, CQ3)."@en .
+cy:purl a owl:DatatypeProperty ; rdfs:domain cy:Package ; rdfs:range xsd:string ; rdfs:label "Package URL (purl)"@en .
+cy:ecosystem a owl:DatatypeProperty ; rdfs:domain cy:Package ; rdfs:range xsd:string ; rdfs:label "package ecosystem"@en .
+cy:advisoryId a owl:DatatypeProperty ; rdfs:domain cy:Package ; rdfs:range xsd:string ; rdfs:label "advisory ID (OSV / GHSA / MAL)"@en .
+cy:isMaliciousPackage a owl:DatatypeProperty ; rdfs:domain cy:Package ; rdfs:range xsd:boolean ; rdfs:label "malicious package"@en .
+cy:affectsPackage a owl:ObjectProperty ; rdfs:domain cy:Vulnerability ; rdfs:range cy:Package ; rdfs:label "affects package"@en .
 
 # ---------------------------------------------------------------- source and claim properties
 

@@ -81,12 +81,21 @@ SELECT ?a ?p ?o ?grade ?speaker ?src ?quote ?record ?date ?rule WHERE {
 
 ENTITY_CLAIMS = P + """
 SELECT ?x ?p ?o ?grade ?speaker ?src ?quote ?record ?date ?rule WHERE {
-  VALUES ?p { cy:exploits cy:usesTechnique cy:usesSoftware cy:attributedTo cy:aiRole }
+  VALUES ?p { cy:exploits cy:usesTechnique cy:usesSoftware cy:attributedTo cy:aiRole cy:affectsPackage cy:rebrandOf }
   GRAPH ?c { ?x ?p ?o }
   FILTER NOT EXISTS { ?x a cy:Attack }
   ?c cy:evidenceGrade ?grade ; cy:source ?src .
   OPTIONAL { ?c cy:speaker ?speaker } OPTIONAL { ?c cy:quote ?quote }
   OPTIONAL { ?c cy:sourceRecord ?record } OPTIONAL { ?c cy:retrieved ?date } OPTIONAL { ?c cy:rule ?rule }
+}"""
+
+ATTACK_CONFLICTS = P + """
+SELECT DISTINCT ?a ?p WHERE {
+  VALUES ?p { cy:attackDate cy:recordsLeaked cy:ransomDemandedUSD cy:attackedBy cy:directedBy }
+  ?a a cy:Attack .
+  GRAPH ?c1 { ?a ?p ?v1 }
+  GRAPH ?c2 { ?a ?p ?v2 }
+  FILTER (?v1 != ?v2)
 }"""
 
 SOURCE_KINDS = P + """
@@ -111,6 +120,7 @@ SELECT ?x ?name ?extra WHERE {
   UNION { ?x a cy:Vulnerability . OPTIONAL { ?x cy:cveId ?name } OPTIONAL { ?x cy:publishedDate ?extra } }
   UNION { ?x a skos:Concept ; skos:prefLabel ?name FILTER (LANG(?name) = "en") }
   UNION { ?x a cy:Campaign . OPTIONAL { ?x rdfs:label ?name } }
+  UNION { ?x a cy:Package . OPTIONAL { ?x rdfs:label ?name } OPTIONAL { ?x cy:purl ?extra } }
 }"""
 
 CAMPAIGNS = P + """
@@ -121,7 +131,7 @@ SELECT ?campaign ?name ?a ?grade ?rule WHERE {
 
 COLUMNS = ["id", "date", "date_kind", "victim", "named", "sector", "country", "size", "logo", "disclosed",
            "records", "downtime_days", "ransom_usd", "ransom_paid_usd", "ai_agents", "human_role", "directed_by",
-           *MULTI, "vulns", "vulns_inferred", "later_reported", *GRADE_OF, "sources", "source_kinds"]
+           *MULTI, "vulns", "vulns_inferred", "later_reported", "disputed", *GRADE_OF, "sources", "source_kinds"]
 
 
 def _short(iri: str | None) -> str | None:
@@ -408,6 +418,11 @@ def build(execute: tools.Execute) -> dict[str, object]:
         kinds[r["a"]].add(_short(r["kind"]))
     for a, row in rows.items():
         row["source_kinds"] = sorted(kinds.get(a, ()))
+    disputed: dict[str, set] = defaultdict(set)
+    for r in execute(ATTACK_CONFLICTS):
+        disputed[r["a"]].add(r["p"].removeprefix(ns.CY))
+    for a, row in rows.items():
+        row["disputed"] = sorted(disputed.get(a, ()))
 
     labels: dict[str, dict] = {}
     all_names: dict[str, list[str]] = defaultdict(list)
@@ -481,6 +496,16 @@ VULN_PRODUCTS = P + """SELECT ?v ?product ?vendor ?category ?kevp WHERE { ?v a c
 VULN_WEAKNESS = P + "SELECT DISTINCT ?v ?w ?name WHERE { ?v cy:weakness ?w . OPTIONAL { ?w rdfs:label ?name } }"
 CATEGORIES = P + """SELECT ?x ?name WHERE { ?x skos:inScheme <%sproduct-category> ; skos:prefLabel ?name
   FILTER (LANG(?name) = "en") }""" % ns.VOCAB
+GROUP_REBRANDS = P + "SELECT DISTINCT ?g ?prev WHERE { ?g a cy:AttackerGroup ; cy:rebrandOf ?prev }"
+GROUP_DATES = P + """SELECT ?g (MIN(?f) AS ?first) (MAX(?l) AS ?last) WHERE {
+  ?g a cy:AttackerGroup . OPTIONAL { ?g cy:firstSeen ?f } OPTIONAL { ?g cy:lastSeen ?l }
+} GROUP BY ?g"""
+PACKAGES = P + """SELECT ?pkg ?name ?purl ?eco ?adv ?mal ?v WHERE {
+  ?pkg a cy:Package .
+  OPTIONAL { ?pkg rdfs:label ?name } OPTIONAL { ?pkg cy:purl ?purl }
+  OPTIONAL { ?pkg cy:ecosystem ?eco } OPTIONAL { ?pkg cy:advisoryId ?adv }
+  OPTIONAL { ?pkg cy:isMaliciousPackage ?mal } OPTIONAL { ?v cy:affectsPackage ?pkg }
+}"""
 
 
 def entities(execute: tools.Execute, rows) -> dict:
@@ -495,18 +520,32 @@ def entities(execute: tools.Execute, rows) -> dict:
         exploits[x][v] = best_grade([g, exploits[x].get(v)])
     campaign_rows = execute(CAMPAIGN_REF)
     campaign_groups = {_short(r["group"]) for r in campaign_rows if r.get("group")}
+    rebrand_rows = execute(GROUP_REBRANDS)
+    rebrand_groups = {x for r in rebrand_rows for x in (_short(r["g"]), _short(r["prev"])) if x}
     groups: dict[str, dict] = {}
     names: dict[str, list[str]] = defaultdict(list)
     for r in execute(GROUPS):
         k = _short(r["g"])
-        if k not in used_groups and k not in exploits and k not in campaign_groups:
+        if k not in used_groups and k not in exploits and k not in campaign_groups and k not in rebrand_groups:
             continue
-        g = groups.setdefault(k, {"name": None, "aliases": set(), "state": None, "techniques": set(), "software": set()})
+        g = groups.setdefault(k, {"name": None, "aliases": set(), "state": None, "techniques": set(),
+                                  "software": set(), "rebrand_of": set(), "first": None, "last": None})
         if r.get("name"):
             names[k].append(r["name"])
         if r.get("alias"):
             g["aliases"].add(r["alias"])
         g["state"] = g["state"] or r.get("state")
+    for r in rebrand_rows:
+        gk, pk = _short(r["g"]), _short(r["prev"])
+        if gk in groups and pk:
+            groups[gk]["rebrand_of"].add(pk)
+    for r in execute(GROUP_DATES):
+        gk = _short(r["g"])
+        if gk in groups:
+            if r.get("first") and not groups[gk]["first"]:
+                groups[gk]["first"] = r["first"][:10]
+            if r.get("last") and not groups[gk]["last"]:
+                groups[gk]["last"] = r["last"][:10]
     for k, g in groups.items():
         g["name"] = group_name(names[k]) if names.get(k) else None
         g["aliases"] = {a for a in g["aliases"] if a != g["name"]} | {n for n in names.get(k, ()) if n.lower() != (g["name"] or "").lower()}
@@ -610,6 +649,22 @@ def entities(execute: tools.Execute, rows) -> dict:
         if k in vulns:
             vulns[k].setdefault("cwe", set()).add(_short(r["w"]))
             weaknesses[_short(r["w"])] = r.get("name") or _short(r["w"]).split("/")[-1]
+    packages: dict[str, dict] = {}
+    for r in execute(PACKAGES):
+        pk = _short(r["pkg"])
+        p = packages.setdefault(pk, {"name": None, "purl": None, "ecosystem": None,
+                                     "advisories": set(), "malicious": False, "vulns": set()})
+        for f, col in (("name", "name"), ("purl", "purl"), ("ecosystem", "eco")):
+            p[f] = p[f] or r.get(col)
+        if r.get("adv"):
+            p["advisories"].add(r["adv"])
+        if r.get("mal") in ("true", "1"):
+            p["malicious"] = True
+        if r.get("v"):
+            vk = _short(r["v"])
+            p["vulns"].add(vk)
+            if vk in vulns:
+                vulns[vk].setdefault("packages", set()).add(pk)
 
     def plain(d):
         return {k: (sorted(v) if isinstance(v, set) else v) for k, v in d.items() if v not in (None, set(), "", {})}
@@ -620,6 +675,7 @@ def entities(execute: tools.Execute, rows) -> dict:
             "software": {k: plain(v) for k, v in sorted(software.items())},
             "campaigns": {k: plain(v) for k, v in sorted(campaigns.items())},
             "vulns": {k: plain(v) for k, v in sorted(vulns.items())},
+            "packages": {k: plain(v) for k, v in sorted(packages.items())},
             "weaknesses": dict(sorted(weaknesses.items())),
             "categories": {_short(r["x"]): r["name"] for r in execute(CATEGORIES)}}
 

@@ -42,6 +42,12 @@ const DIMS = {
   year: { label: "Year", plural: "years", of: (r) => (r.date ? [r.date.slice(0, 4)] : []), name: (k) => k, order: "key" },
   month: { label: "Month", plural: "months", of: (r) => (r.date ? [r.date.slice(0, 7)] : []), name: (k) => k, order: "key" },
   grade: { label: "Evidence for the victim", plural: "grades", one: "grade", of: (r) => (r.victim_grade ? [r.victim_grade] : []), name: (k) => k, order: "grade" },
+  disputed: { label: "Disputed claim", plural: "disputed fields", one: "disputed field", of: (r) => r.disputed || [], name: (k) => k,
+    note: "Attack properties where two or more sources record conflicting values (e.g. different dates, record counts, ransom figures, or attacker groups)." },
+  package: { label: "Package or CI/CD", plural: "packages", one: "package",
+    of: (r) => uniq([...(r.vulns || []), ...(r.vulns_inferred || [])].flatMap((v) => ((D.ent.vulns[v] || {}).packages) || [])),
+    name: (k) => KG.name("package", k),
+    note: "Open-source packages or GitHub Actions linked via OSV advisories to vulnerabilities cited on the attack (stated or inferred)." },
   source: { label: "Kind of source", plural: "kinds of source", one: "kind of source", of: (r) => r.source_kinds || [] },
 };
 function techName(k) {
@@ -2329,9 +2335,11 @@ const PATTERN = {
   campaign: (X) => `?a cy:partOf ${X} .`, entry: (X) => `?a cy:entryPoint ${X} .`, ai_role: (X) => `?a cy:aiRole ${X} .`, ai: (X) => `?a cy:aiAgentCount ${X} .`,
   year: (X, v) => `${DATE(v)}\n  BIND (STR(YEAR(?d${v})) AS ${X})`, month: (X, v) => `${DATE(v)}\n  BIND (SUBSTR(STR(?d${v}), 1, 7) AS ${X})`,
   grade: (X, v) => `GRAPH ?g${v} { ?a cy:victim ?gv${v} } ?g${v} cy:evidenceGrade ${X} .`,
+  disputed: (X, v) => `VALUES ?p${v} { cy:attackDate cy:recordsLeaked cy:ransomDemandedUSD cy:attackedBy cy:directedBy }\n  GRAPH ?c1${v} { ?a ?p${v} ?v1${v} } GRAPH ?c2${v} { ?a ?p${v} ?v2${v} } FILTER (?v1${v} != ?v2${v})\n  BIND (STRAFTER(STR(?p${v}), "#") AS ${X})`,
+  package: (X) => `?a cy:exploits/cy:affectsPackage ${X} .`,
   source: (X, v) => `GRAPH ?s${v} { ?a ?sp${v} ?so${v} } ?s${v} cy:source/cy:sourceKind ${X} .`,
 };
-const LITERAL = new Set(["victim", "country", "region", "vendor", "year", "month"]);
+const LITERAL = new Set(["victim", "country", "region", "vendor", "year", "month", "disputed"]);
 const constant = (dim, key) => (LITERAL.has(dim) ? str(key) : dim === "grade" ? iri("evidence-grade/" + key) : iri(key));
 function sparqlText() {
   const ns = D.meta.id_base.replace(/id\/$/, "ns#");

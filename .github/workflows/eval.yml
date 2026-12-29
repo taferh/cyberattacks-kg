@@ -61,6 +61,11 @@ on:
         required: false
         default: true
         type: boolean
+      questions_file:
+        description: "Path to questions JSON file"
+        required: false
+        default: "eval/questions.json"
+        type: string
       workers:
         description: "Concurrent compare worker threads"
         required: false
@@ -159,6 +164,7 @@ jobs:
           INPUT_ONLY: ${{ inputs.only }}
           INPUT_RUN_AUDIT: ${{ inputs.run_audit }}
           INPUT_RUN_COMPARE: ${{ inputs.run_compare }}
+          INPUT_QUESTIONS_FILE: ${{ inputs.questions_file }}
           INPUT_WORKERS: ${{ inputs.workers }}
         run: |
           set -euo pipefail
@@ -228,7 +234,7 @@ jobs:
 
           if [[ "${INPUT_RUN_COMPARE}" == "true" ]]; then
             cmd=(python -m cyberkg compare
-              --questions eval/questions.json
+              --questions "${INPUT_QUESTIONS_FILE:-eval/questions.json}"
               --endpoint http://localhost:7001
               --out "$OUT/artifact/compare"
               --setups "$INPUT_SETUPS"

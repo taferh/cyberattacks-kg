@@ -106,6 +106,9 @@ shp:AttackerGroupShape a sh:NodeShape ;
     sh:property [ sh:path rdfs:label ; sh:minCount 1 ] ;
     sh:property [ sh:path cy:mitreId ; sh:maxCount 1 ; sh:pattern "^G[0-9]{4}$" ] ;
     sh:property [ sh:path cy:suspectedState ; sh:pattern "^[A-Z]{2}$" ] ;
+    sh:property [ sh:path cy:rebrandOf ; sh:class cy:AttackerGroup ] ;
+    sh:property [ sh:path cy:firstSeen ; sh:datatype xsd:date ] ;
+    sh:property [ sh:path cy:lastSeen ; sh:datatype xsd:date ] ;
     sh:property [ sh:path cy:usesTechnique ; sh:class cy:Technique ] ;
     sh:property [ sh:path cy:usesSoftware ; sh:class cy:Software ] ;
     sh:property [ sh:path cy:exploits ; sh:class cy:Vulnerability ] .
@@ -121,6 +124,7 @@ shp:VulnerabilityShape a sh:NodeShape ;
     sh:property [ sh:path cy:knownExploitedSince ; sh:datatype xsd:date ] ;
     sh:property [ sh:path cy:usedInRansomware ; sh:datatype xsd:boolean ] ;
     sh:property [ sh:path cy:affectsProduct ; sh:class cy:Product ] ;
+    sh:property [ sh:path cy:affectsPackage ; sh:class cy:Package ] ;
     sh:property [ sh:path cy:publishedDate ; sh:datatype xsd:date ] ;
     sh:property [ sh:path cy:cvssScore ; sh:datatype xsd:decimal ; sh:minInclusive 0 ; sh:maxInclusive 10 ] ;
     sh:property [ sh:path cy:epssScore ; sh:datatype xsd:decimal ; sh:minInclusive 0 ; sh:maxInclusive 1 ] ;
@@ -148,6 +152,14 @@ shp:MitigationShape a sh:NodeShape ;
 shp:WeaknessShape a sh:NodeShape ;
     sh:targetClass cy:Weakness ;
     sh:property [ sh:path cy:cweId ; sh:minCount 1 ; sh:maxCount 1 ; sh:pattern "^CWE-[0-9]+$" ] .
+
+shp:PackageShape a sh:NodeShape ;
+    sh:targetClass cy:Package ;
+    sh:property [ sh:path rdfs:label ; sh:minCount 1 ] ;
+    sh:property [ sh:path cy:purl ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ; sh:pattern "^pkg:[a-z0-9+.-]+/.+" ] ;
+    sh:property [ sh:path cy:ecosystem ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path cy:advisoryId ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path cy:isMaliciousPackage ; sh:datatype xsd:boolean ] .
 
 shp:CampaignShape a sh:NodeShape ;
     sh:targetClass cy:Campaign ;

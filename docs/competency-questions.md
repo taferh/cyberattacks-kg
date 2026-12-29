@@ -25,14 +25,14 @@ Status: **answered** (the dashboard or Explore shows the answer), **partly** (so
 |---|---|---|---|---|
 | CQ6 | Which groups hit our sector and region most, and are they rising? | Attack → `attackedBy`, `victim` → `sector`, `country`; dates | leak sites, HHS, news | answered |
 | CQ7 | Which techniques and tools do those groups use, especially to get in, and which mitigations cover them? | Group → `usesTechnique` → Technique (`tactic`) ← `mitigates` ← Mitigation; Group → `usesSoftware` → Software | ATT&CK, ransomware.live group profiles | answered |
-| CQ8 | Which groups are the same operation under another name? | Group `alias`; merged groups (`mergedInto`) | ATT&CK, MISP | partly (aliases; no "successor of" yet) |
+| CQ8 | Which groups are the same operation under another name? | Group `alias`; merged groups (`mergedInto`); `cy:rebrandOf`; `firstSeen`/`lastSeen` | ATT&CK, MISP (threat-actor & ransomware), pipeline active-period rule | answered |
 
 ## C. Supply chain and CI/CD
 
 | # | Question | Path | Sources | Status |
 |---|---|---|---|---|
 | CQ9 | Which attacks came through a supplier or a product (MOVEit, Kaseya, Citrix Bleed…), and how many victims did each produce? | Campaign → `exploits` → Vulnerability → Product; Attack → `partOf` → Campaign; Attack → `entryPoint` | ATT&CK campaigns, news, EuRepoC, CISSM, campaign rules (inferred) | answered |
-| CQ10 | Have packages or CI/CD components we depend on been compromised (malicious packages, poisoned GitHub Actions)? | Package (purl) → advisory | OSV, GitHub Advisory Database | later |
+| CQ10 | Have packages or CI/CD components we depend on been compromised (malicious packages, poisoned GitHub Actions)? | Vulnerability → `affectsPackage` → Package (`purl`, `ecosystem`, `advisoryId`, `isMaliciousPackage`) | OSV, GitHub Advisory Database | answered |
 | CQ11 | How often do attacks start from stolen credentials rather than vulnerabilities? | Attack `entryPoint`; Group → `usesTechnique` T1078 / T1133 | news, EuRepoC, CISSM, ATT&CK, ransomware.live | answered |
 
 ## D. Impact and disclosure
@@ -63,7 +63,6 @@ No free source says "this attack used this CVE" in bulk. The graph keeps three l
 
 ## What is not answered
 
-- Package and CI/CD compromise (CQ10) needs OSV or the GitHub Advisory Database, not read yet.
 - Detections (ATT&CK data components) are not read; mitigations are.
 - No paid feed is used (ransomware.live's paid API, redeyesecurity). The free ransomware.live API gives group
   profiles and a small feed of press-reported attacks.

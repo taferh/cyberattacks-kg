@@ -189,7 +189,7 @@ def test_hybrid_graph_agent_and_budget_notice(execute):
     ag.max_steps = 3
     res = ag.ask("How many attacks?")
     assert res.error is None and res.steps == 3
-    assert seen_tools[0] == ["search", "neighbours", "count", "schema", "connect", "sparql"]
+    assert seen_tools[0] == ["search", "neighbours", "count", "schema", "connect", "conflicts", "audit_claim", "sparql"]
     assert any("Budget notice: you have 1 step left." in str(m.get("content", "")) for m in seen_messages[2])
 
 
@@ -286,7 +286,7 @@ def test_tog2_graph_agent_uses_graph_and_articles(execute):
     ag = agent.GraphAgent(Tog2Chat(), execute, mode="tog2", index=index, max_steps=6)
     res = ag.ask("Combined question?")
     assert res.error is None and res.steps == 4
-    assert seen_tools[0] == ["search", "neighbours", "count", "schema", "connect", "sparql", "search_articles", "read_article"]
+    assert seen_tools[0] == ["search", "neighbours", "count", "schema", "connect", "conflicts", "audit_claim", "sparql", "search_articles", "read_article"]
     check = compare.check_citations(execute, set(index.articles), "3c-graph-tog2", res)
     assert check == {"citations": 2, "existing": 2}
 

@@ -261,7 +261,8 @@ answer rests on; never present a claimed, speculative or inferred fact as confir
 HYBRID_GRAPH_SYSTEM = """You answer questions about cyberattacks using a knowledge graph (today is 2026-12-29; attacks cover 2020-2026, ~51,000 attacks), and only the graph.
 
 Graph model and QLever named-graph layout:
-- Classes: Attack (each on one victim organisation), Organisation, AttackerGroup, Campaign (both MITRE ATT&CK campaigns with cy:mitreId and inferred proposed campaigns), Vulnerability (CVEs), Product (vendor, productCategory), Technique (MITRE ATT&CK and ATLAS), Software (malware and tools), Mitigation, Weakness (CWE), Source, Claim.
+- Classes: Attack (each on one victim organisation), Organisation, AttackerGroup (with cy:rebrandOf, cy:firstSeen, cy:lastSeen), Campaign (both MITRE ATT&CK campaigns with cy:mitreId and inferred proposed campaigns), Vulnerability (CVEs, linking to cy:affectsPackage), Package (open-source and CI/CD components with cy:purl, cy:ecosystem, cy:advisoryId, cy:isMaliciousPackage), Product (vendor, productCategory), Technique (MITRE ATT&CK and ATLAS), Software (malware and tools), Mitigation, Weakness (CWE), Source, Claim.
+- Upper-level Loze ontology (`loze:`): `loze:Eventuality` (Attack, Campaign, Technique), `loze:SchematicParticular` (Product, Software, Vulnerability, Weakness, Technique, Mitigation, Package), `loze:hasAgent` (cy:attackedBy), `loze:hasAffected` (cy:victim), `loze:hasInstrument` (cy:usesSoftware), `loze:isStageOf` (cy:partOf), `loze:fromTime` (cy:firstSeen), `loze:untilTime` (cy:lastSeen), `loze:succeeds` (cy:rebrandOf). Unsanctioned AI agent swarms sit outside `loze:Person` and `loze:Organisation`.
 - Every claimed fact sits in its own named graph: `GRAPH ?c { ?s ?p ?o } ?c cy:evidenceGrade ?g ; cy:source ?src .` with optional `cy:speaker`, `cy:quote`, `cy:rule`. Queries without GRAPH read the union of all graphs.
 - Evidence grades: confirmed (victim, investigator, government, regulator or AI provider), attributed (threat intelligence giving reasons), claimed (news or attackers without detail), speculative, or inferred (derived by a rule; never a reported fact). Filter inferred links with `FILTER (?g != grade:inferred)` unless asked for inferred facts.
 - Attack date predicates (use priority order): `cy:attackDate` > `cy:listedDate` > `cy:disclosureDate` > `cy:discoveryDate`.
@@ -269,8 +270,10 @@ Graph model and QLever named-graph layout:
 
 Routing strategy (ARK + OptimusKG + Prospector + SPINACH + Plan-on-Graph):
 - Use `count` for standard rankings and totals when a fixed query fits.
-- Use `search` + `neighbours` (or `connect` between two nodes) for single-entity lookups and direct links.
-- Use `sparql` (calling `schema` first when unsure of predicate names, source IRIs, or vocabulary IRIs) for filtered multi-hop joins, set intersections, evidence-grade splits, custom aggregations, `cy:laterReportedAs`, MITRE campaigns (`cy:mitreId`), and attribute filters (for example `country "DE"`, `cvssSeverity "CRITICAL"`, `automatable true`).
+- Use `search` + `neighbours` (or `connect` up to 5 hops with per-hop claim grades and weakest_grade) for single-entity lookups and unknown-intermediate paths.
+- Use `conflicts` to inspect competing source claims on one attack or across the graph (grades, speakers, quotes).
+- Use `audit_claim` to walk `cy:restsOn` derivation chains on `cy:InferredFact` claims and report weakest premise evidence grades.
+- Use `sparql` (calling `schema` with topic='all' or 'loze' first when unsure of predicate names, source IRIs, or vocabulary IRIs) for filtered multi-hop joins, set intersections, evidence-grade splits, custom aggregations, `cy:laterReportedAs`, `cy:affectsPackage`, `cy:rebrandOf`, MITRE campaigns (`cy:mitreId`), and attribute filters (for example `country "DE"`, `cvssSeverity "CRITICAL"`, `automatable true`).
 - If `sparql` returns an error or 0 rows, inspect the error message or probe one example node with `search`/`neighbours` to check the exact IRI or predicate, then fix and re-run.
 - QLever rules: never reuse a variable inside an aggregate alias like `(MIN(?date) AS ?date)` (write `(MIN(?_d) AS ?date)` instead), and never pass unbound OPTIONAL variables into `SUM()` or `AVG()` (put each aggregate in its own `OPTIONAL { { SELECT ... } }` subquery).
 - Never claim the graph lacks data without verifying with `sparql`.
@@ -345,15 +348,30 @@ class GraphAgent(Agent):
                         "topic": {"type": "string", "description": "Use 'all' or a vocabulary scheme name."}}}}},
                 {"type": "function", "function": {
                     "name": "connect",
-                    "description": "Find shortest paths (1 to 3 hops) between two node IRIs in the graph.",
+                    "description": "Find shortest paths (1 to 5 hops) between two node IRIs, returning per-hop claim IRIs, evidence grades, and weakest_grade.",
                     "parameters": {"type": "object", "properties": {
                         "source": {"type": "string", "description": "Starting node IRI."},
-                        "target": {"type": "string", "description": "Target node IRI."}},
+                        "target": {"type": "string", "description": "Target node IRI."},
+                        "max_hops": {"type": "integer", "description": "Maximum hops (1 to 5, default 5)."}},
                         "required": ["source", "target"]}}},
+                {"type": "function", "function": {
+                    "name": "conflicts",
+                    "description": "Find competing source claims for attackDate, recordsLeaked, ransomDemandedUSD, attackedBy, or directedBy on one node or across the graph.",
+                    "parameters": {"type": "object", "properties": {
+                        "node": {"type": "string", "description": "Optional node IRI to inspect all competing values and quotes."},
+                        "predicate": {"type": "string", "description": "Optional predicate name (e.g. recordsLeaked, attackedBy)."},
+                        "limit": {"type": "integer", "description": "Maximum example conflicts (default 25)."}}}}},
+                {"type": "function", "function": {
+                    "name": "audit_claim",
+                    "description": "Audit cy:restsOn derivation chains on cy:InferredFact claims and compute weakest leaf premise grade (confirmed > attributed > claimed > speculative).",
+                    "parameters": {"type": "object", "properties": {
+                        "target": {"type": "string", "description": "Claim IRI, entity IRI, or 'summary' (default)."},
+                        "rule": {"type": "string", "description": "Optional inference rule filter (e.g. campaign-group-sector, rollup-parent)."},
+                        "limit": {"type": "integer", "description": "Maximum examples (default 25)."}}}}},
                 {"type": "function", "function": {
                     "name": "sparql",
                     "description": "Run a read-only SELECT or ASK SPARQL query against the full QLever graph (standard "
-                                   "prefixes cy:, rdf:, rdfs:, skos:, grade:, kind:, vocab: are added automatically if "
+                                   "prefixes cy:, rdf:, rdfs:, skos:, grade:, kind:, vocab:, loze: are added automatically if "
                                    "omitted; LIMIT 100 is added if omitted). Returns rows or the exact QLever error.",
                     "parameters": {"type": "object", "properties": {
                         "query": {"type": "string", "description": "Read-only SELECT or ASK SPARQL query."}},
@@ -388,7 +406,13 @@ class GraphAgent(Agent):
             if name == "schema":
                 return tools.schema_summary(args.get("topic"))
             if name == "connect":
-                return tools.connect(self.execute, args["source"], args["target"])
+                return tools.connect(self.execute, args["source"], args["target"], max_hops=int(args.get("max_hops") or 5))
+            if name == "conflicts":
+                return tools.conflicts(self.execute, node=args.get("node"), predicate=args.get("predicate"),
+                                       limit=int(args.get("limit") or 25))
+            if name == "audit_claim":
+                return tools.audit_claim(self.execute, target=args.get("target"), rule=args.get("rule"),
+                                         limit=int(args.get("limit") or 25))
             if name == "sparql":
                 return tools.run_sparql(self.execute, args["query"])
         if self.mode == "tog2" and self.index is not None:

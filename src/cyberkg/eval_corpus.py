@@ -29,6 +29,7 @@ _PRIMARY_CLASSES = {
     ns.cy("Technique"): "Technique",
     ns.cy("Software"): "Software",
     ns.cy("Mitigation"): "Mitigation",
+    ns.cy("Package"): "Package",
 }
 
 _LABEL_RANK = {
@@ -41,7 +42,7 @@ _LABEL_RANK = {
 
 _SKIP_PREDS = {ns.RDF_TYPE, ns.cy("isIndividual"), ns.cy("sourceRecord")}
 _DATE_PRIORITY = ("attackDate", "listedDate", "disclosureDate", "discoveryDate", "publishedDate")
-_GRADED_PREDS = {"victim", "attackedBy", "directedBy", "exploits", "aiRole"}
+_GRADED_PREDS = {"victim", "attackedBy", "directedBy", "exploits", "aiRole", "affectsPackage", "rebrandOf"}
 _GRADE_RANK = {"confirmed": 1, "attributed": 2, "claimed": 3, "speculative": 4, "inferred": 5}
 _MAX_DOC_CHARS = 16000
 _MAX_QUOTE_CHARS = 300
@@ -86,6 +87,7 @@ def build_structured_documents(rdf_dir: Path) -> list[Article]:
     cve_meta: dict[str, dict[str, object]] = defaultdict(dict)
     org_meta: dict[str, dict[str, str]] = defaultdict(dict)
     prod_meta: dict[str, dict[str, str]] = defaultdict(dict)
+    pkg_meta: dict[str, dict[str, str]] = defaultdict(dict)
     is_individual: set[str] = set()
 
     claim_target: dict[str, tuple[str, str, str]] = {}
@@ -105,6 +107,8 @@ def build_structured_documents(rdf_dir: Path) -> list[Article]:
     p_country = ns.cy("country")
     p_sector = ns.cy("sector")
     p_vendor = ns.cy("vendor")
+    p_purl = ns.cy("purl")
+    p_eco = ns.cy("ecosystem")
     p_name_m = ns.cy("nameMentioned")
     p_grade = ns.cy("evidenceGrade")
     p_quote = ns.cy("quote")
@@ -161,6 +165,10 @@ def build_structured_documents(rdf_dir: Path) -> list[Article]:
                     org_meta[sv]["name"] = ov_s
                 elif pv == p_vendor and not _LEAK.search(ov_s):
                     prod_meta[sv]["vendor"] = ov_s
+                elif pv == p_purl and not _LEAK.search(ov_s):
+                    pkg_meta[sv]["purl"] = ov_s
+                elif pv == p_eco and not _LEAK.search(ov_s):
+                    pkg_meta[sv]["ecosystem"] = ov_s
                 elif pv == ns.RDFS_LABEL and "/product/" in sv and not _LEAK.search(ov_s):
                     prod_meta[sv]["label"] = ov_s
                 elif "/claim/" in sv:
@@ -226,6 +234,14 @@ def build_structured_documents(rdf_dir: Path) -> list[Article]:
             if pm.get("vendor"):
                 return f"{pl} (vendor: {pm['vendor']})"
             return pl
+        if pred_iri == ns.cy("affectsPackage"):
+            pm = pkg_meta.get(obj_iri, {})
+            pl = pm.get("purl") or _display(obj_iri)
+            if pm.get("ecosystem"):
+                return f"{pl} (ecosystem: {pm['ecosystem']})"
+            return pl
+        if pred_iri == ns.cy("rebrandOf"):
+            return _display(obj_iri)
         if pred_iri in (ns.cy("usesTechnique"), ns.cy("mitigates")):
             mid = mitre_ids.get(obj_iri)
             nm = labels.get(obj_iri)

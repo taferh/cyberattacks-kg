@@ -26,6 +26,7 @@ PREFIX skos: <{ns.SKOS}>
 PREFIX grade: <{ns.VOCAB}evidence-grade/>
 PREFIX kind: <{ns.VOCAB}source-kind/>
 PREFIX vocab: <{ns.VOCAB}>
+PREFIX loze: <{ns.LOZE}>
 """
 
 
@@ -110,6 +111,14 @@ SELECT ?focus ?detail WHERE {
     _vocab_check("source-kind", "sourceKind", "source-kind"),
     _vocab_check("entry-point", "entryPoint", "entry-point"),
     _vocab_check("ai-role", "aiRole", "ai-role"),
+    Check("package", "a package has a label, ecosystem and well-formed purl (ADR 0047)", """
+SELECT ?focus ?detail WHERE {
+  ?focus a cy:Package .
+  { FILTER NOT EXISTS { ?focus rdfs:label ?l } BIND("no label" AS ?detail) }
+  UNION { FILTER NOT EXISTS { ?focus cy:ecosystem ?e } BIND("no ecosystem" AS ?detail) }
+  UNION { FILTER NOT EXISTS { ?focus cy:purl ?p } BIND("no purl" AS ?detail) }
+  UNION { ?focus cy:purl ?detail FILTER (!REGEX(STR(?detail), "^pkg:[a-z0-9+.-]+/.+")) }
+}"""),
 ]
 
 

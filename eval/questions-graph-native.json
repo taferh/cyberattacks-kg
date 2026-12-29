@@ -1,0 +1,115 @@
+{
+  "version": "v1-graph-native",
+  "written": "2026-12-29",
+  "status": "Graph-native 9-question benchmark slice covering per-claim conflict adjudication and restsOn premise auditing, 1-to-5-hop cross-class path discovery with per-hop provenance, and non-breaking ontology growth (OSV packages CQ10, group rebrands CQ8, Loze upper-level ontology ADR 0045). Evaluated separately from the locked 26-question eval/questions.json v1 set.",
+  "scoring": {
+    "correct": "0 wrong, 1 partly right, 2 right (against the hand-checked answer)",
+    "complete": "0 most missing, 1 some missing, 2 all the items or figures of the checked answer",
+    "backed": "0 statements without a source, 1 some, 2 every statement cites a source or claim that supports it",
+    "grade_honest": "for evidence questions: 1 if the answer states the strength of the evidence correctly, else 0"
+  },
+  "questions": [
+    {
+      "id": "gn01",
+      "type": "provenance-conflict",
+      "covers": [1, 5, 6],
+      "question": "Which attack properties have the most attacks with conflicting claims across sources, and on the DoorDash attack (attack/44a619067af9f3ca), what are all competing recordsLeaked figures, their evidence grades, and their sources?",
+      "setup2": [
+        {
+          "count": "conflicting_claims",
+          "params": {}
+        }
+      ],
+      "setup2_reason": "summarises conflicting attack counts per predicate, but no fixed view lists competing values, grades, and sources on a single attack",
+      "answer": null
+    },
+    {
+      "id": "gn02",
+      "type": "provenance-conflict",
+      "covers": [1],
+      "question": "Among attacks with conflicting attackedBy claims across sources, name three examples of named victims where two different threat-actor groups (not law-enforcement agencies) are claimed, giving each group and its evidence grade.",
+      "setup2": null,
+      "setup2_reason": "no fixed view lists competing attacker-group claims per named victim",
+      "answer": null
+    },
+    {
+      "id": "gn03",
+      "type": "provenance-conflict",
+      "covers": [1, 3],
+      "question": "Audit the cy:restsOn premise chains of all cy:InferredFact rules: which inference rules rest on at least one speculative premise claim, and how many inferred facts in each of those rules have a speculative premise versus confirmed premises?",
+      "setup2": null,
+      "setup2_reason": "no fixed view walks cy:restsOn chains or aggregates premise evidence grades",
+      "answer": null
+    },
+    {
+      "id": "gn04",
+      "type": "unknown-hop-path",
+      "covers": [4, 7],
+      "question": "Find the shortest path (up to 5 hops) connecting AI role unsanctioned-agent (vocab/ai-role/unsanctioned-agent) to MITRE ATT&CK mitigation M1047 (Audit), naming every intermediate node, predicate, and the weakest evidence grade along the path.",
+      "setup2": null,
+      "setup2_reason": "no fixed view runs variable-length cross-class path discovery with per-hop provenance",
+      "answer": null
+    },
+    {
+      "id": "gn05",
+      "type": "unknown-hop-path",
+      "covers": [2, 4],
+      "question": "Find the shortest path (up to 5 hops) connecting GitHub Actions package pkg:githubactions/tj-actions/changed-files (or PyPI package pkg:pypi/ray) to a MITRE ATT&CK mitigation (cy:Mitigation) or attacker campaign/attack, naming each hop and its evidence grade.",
+      "setup2": null,
+      "setup2_reason": "no fixed view traces unknown-hop paths from software packages to mitigations or attacks",
+      "answer": null
+    },
+    {
+      "id": "gn06",
+      "type": "unknown-hop-path",
+      "covers": [1, 4],
+      "question": "Trace a 4-to-5-hop connection from ransomware predecessor Conti across a cy:rebrandOf successor group to a 2025 or 2026 healthcare attack and a MITRE mitigation covering that successor's techniques, reporting each hop's grade.",
+      "setup2": null,
+      "setup2_reason": "no fixed view traverses group lineage across attacks, techniques, and mitigations",
+      "answer": null
+    },
+    {
+      "id": "gn07",
+      "type": "ontology-evolution",
+      "covers": [2],
+      "cq": ["CQ10"],
+      "question": "Which GitHub Actions and open-source packages (with their Package URLs and ecosystems) are linked via OSV advisories to vulnerabilities present in this graph (including CVE-2025-30066 and CVE-2023-48022), and how many malicious-package (cy:isMaliciousPackage true) packages are recorded?",
+      "setup2": [
+        {
+          "count": "vulnerable_packages",
+          "params": {
+            "limit": 50
+          }
+        }
+      ],
+      "setup2_reason": "lists top packages by CVE count, not total malicious-package count or targeted CVE-2023-48022 / CVE-2025-30066 filtering",
+      "answer": null
+    },
+    {
+      "id": "gn08",
+      "type": "ontology-evolution",
+      "covers": [1],
+      "cq": ["CQ8"],
+      "question": "Which attacker groups in the graph carry source-stated cy:rebrandOf links to an earlier group, what sources back those links, and what are the inferred firstSeen and lastSeen active dates of Conti versus its cy:rebrandOf successors?",
+      "setup2": [
+        {
+          "count": "group_rebrands",
+          "params": {
+            "limit": 50
+          }
+        }
+      ],
+      "setup2_reason": "lists rebrand edges without comparing inferred firstSeen and lastSeen active periods",
+      "answer": null
+    },
+    {
+      "id": "gn09",
+      "type": "ontology-evolution",
+      "covers": [1, 7],
+      "question": "Using the Loze upper-level ontology (loze:Eventuality and loze:SchematicParticular), which domain classes map under each category, how many distinct instances of loze:SchematicParticular exist across vulnerabilities, packages, techniques, software, products, weaknesses, and mitigations, and how many attacks are directed by unsanctioned-ai-agents outside loze:Organisation?",
+      "setup2": null,
+      "setup2_reason": "no fixed view queries the Loze upper-level ontology alignment",
+      "answer": null
+    }
+  ]
+}

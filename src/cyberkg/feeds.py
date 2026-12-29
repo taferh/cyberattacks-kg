@@ -423,3 +423,167 @@ def cissm_events(get: Callable[[str], bytes] = _get, url: str = CISSM_XLSX,
         parsed = list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig", "replace"))))
     rows = [{k: (r.get(k) or "").strip() for k in CISSM_FIELDS if k in r} for r in parsed]
     return rows, {"url": used, "records": len(rows)}
+
+
+# ---------------------------------------------------------------- OSV & GitHub Advisory Database (ADR 0047, CQ10)
+
+OSV_API_VULN = "https://api.osv.dev/v1/vulns/{id}"
+OSV_GITHUB_ACTIONS_ZIP = "https://storage.googleapis.com/osv-vulnerabilities/GitHub%20Actions/all.zip"
+OSV_CRATES_ZIP = "https://storage.googleapis.com/osv-vulnerabilities/crates.io/all.zip"
+_OSV_ALIAS_PREFIXES = ("GHSA-", "PYSEC-", "GO-", "RUSTSEC-", "MAL-", "OSV-")
+
+
+def _trim_osv(rec: dict) -> dict:
+    affected = []
+    for aff in rec.get("affected") or []:
+        if not isinstance(aff, dict):
+            continue
+        pkg = aff.get("package") or {}
+        if not isinstance(pkg, dict) or not (pkg.get("ecosystem") and pkg.get("name")):
+            continue
+        trimmed_pkg = {k: pkg[k] for k in ("ecosystem", "name", "purl") if pkg.get(k)}
+        affected.append({"package": trimmed_pkg})
+    out: dict = {k: rec[k] for k in ("id", "published", "modified", "aliases", "summary", "references") if rec.get(k)}
+    out["affected"] = affected
+    return out
+
+
+def _read_osv_zip(raw: bytes, *, only_mal: bool = False) -> list[dict]:
+    import zipfile
+
+    out: list[dict] = []
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        for name in sorted(z.namelist()):
+            if not name.endswith(".json"):
+                continue
+            if only_mal and not name.rsplit("/", 1)[-1].startswith("MAL-"):
+                continue
+            try:
+                rec = json.loads(z.read(name))
+            except Exception:
+                continue
+            if isinstance(rec, dict) and rec.get("id"):
+                trimmed = _trim_osv(rec)
+                if trimmed["affected"]:
+                    out.append(trimmed)
+    return out
+
+
+def osv_advisories(
+    cves: set[str],
+    cache: Path,
+    get: Callable[[str], bytes] = _get,
+    today: date | None = None,
+    max_age_days: int = 14,
+    workers: int = 16,
+    api_url: str = OSV_API_VULN,
+    gh_actions_url: str = OSV_GITHUB_ACTIONS_ZIP,
+    crates_url: str = OSV_CRATES_ZIP,
+) -> tuple[list[dict], dict]:
+    """Fetch OSV advisories: GitHub Actions CI/CD zip, crates.io MAL-* records, and CVE→alias lookups."""
+    import urllib.error
+    from concurrent.futures import ThreadPoolExecutor
+
+    today = today or date.today()
+    cache.mkdir(parents=True, exist_ok=True)
+    stats: dict = {
+        "cves": len(cves),
+        "github_actions": 0,
+        "crates_mal": 0,
+        "cve_cached": 0,
+        "cve_fetched": 0,
+        "cve_missing": 0,
+        "cve_failed": 0,
+        "alias_cached": 0,
+        "alias_fetched": 0,
+        "alias_failed": 0,
+    }
+    by_id: dict[str, dict] = {}
+
+    def _fresh(path: Path, age_days: int) -> bool:
+        return path.exists() and (today - date.fromtimestamp(path.stat().st_mtime)).days < age_days
+
+    # 1. GitHub Actions CI/CD advisories (cached 1 day)
+    ga_path = cache / "github-actions.zip"
+    try:
+        raw_ga = ga_path.read_bytes() if _fresh(ga_path, 1) else get(gh_actions_url)
+        if not _fresh(ga_path, 1):
+            ga_path.write_bytes(raw_ga)
+        ga_recs = _read_osv_zip(raw_ga)
+        stats["github_actions"] = len(ga_recs)
+        for rec in ga_recs:
+            by_id[rec["id"]] = rec
+    except Exception as e:
+        stats["github_actions_error"] = f"{type(e).__name__}: {str(e)[:120]}"
+        if ga_path.exists():
+            for rec in _read_osv_zip(ga_path.read_bytes()):
+                by_id[rec["id"]] = rec
+
+    # 2. crates.io MAL-* malicious-package advisories (cached 7 days as trimmed JSON)
+    cm_path = cache / "crates-mal.json"
+    try:
+        if _fresh(cm_path, 7):
+            cm_recs = json.loads(cm_path.read_text(encoding="utf-8"))
+        else:
+            cm_recs = _read_osv_zip(get(crates_url), only_mal=True)
+            cm_path.write_text(json.dumps(cm_recs, ensure_ascii=False), encoding="utf-8")
+        stats["crates_mal"] = len(cm_recs)
+        for rec in cm_recs:
+            if isinstance(rec, dict) and rec.get("id"):
+                by_id[rec["id"]] = rec
+    except Exception as e:
+        stats["crates_mal_error"] = f"{type(e).__name__}: {str(e)[:120]}"
+        if cm_path.exists():
+            for rec in json.loads(cm_path.read_text(encoding="utf-8")):
+                if isinstance(rec, dict) and rec.get("id"):
+                    by_id[rec["id"]] = rec
+
+    # 3. Single-CVE lookups via OSV API (cached, 404 memoised as {"_missing": True})
+    def _fetch_id(prefix: str, vid: str):
+        safe = re.sub(r"[^A-Za-z0-9._-]", "_", vid)
+        path = cache / f"{prefix}-{safe}.json"
+        if _fresh(path, max_age_days):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if data.get("_missing"):
+                return "missing", None
+            return "cached", data
+        try:
+            rec = _trim_osv(json.loads(get(api_url.format(id=urllib.parse.quote(vid, safe="")))))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                path.write_text('{"_missing":true}', encoding="utf-8")
+                return "missing", None
+            if path.exists():
+                data = json.loads(path.read_text(encoding="utf-8"))
+                return ("missing", None) if data.get("_missing") else ("cached", data)
+            return "failed", None
+        except Exception:
+            if path.exists():
+                data = json.loads(path.read_text(encoding="utf-8"))
+                return ("missing", None) if data.get("_missing") else ("cached", data)
+            return "failed", None
+        path.write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+        return "fetched", rec
+
+    aliases_to_fetch: set[str] = set()
+    with ThreadPoolExecutor(workers) as ex:
+        for status, rec in ex.map(lambda c: _fetch_id("cve", c), sorted(cves)):
+            stats[f"cve_{status}"] = stats.get(f"cve_{status}", 0) + 1
+            if not rec:
+                continue
+            if rec.get("affected"):
+                by_id[rec["id"]] = rec
+            for al in rec.get("aliases") or []:
+                if isinstance(al, str) and al.upper().startswith(_OSV_ALIAS_PREFIXES) and al not in by_id:
+                    aliases_to_fetch.add(al)
+
+    if aliases_to_fetch:
+        with ThreadPoolExecutor(workers) as ex:
+            for status, rec in ex.map(lambda a: _fetch_id("adv", a), sorted(aliases_to_fetch)):
+                stats[f"alias_{status}"] = stats.get(f"alias_{status}", 0) + 1
+                if rec and rec.get("affected"):
+                    by_id[rec["id"]] = rec
+
+    records = [by_id[k] for k in sorted(by_id)]
+    stats["records"] = len(records)
+    return records, stats

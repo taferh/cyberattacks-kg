@@ -38,6 +38,14 @@ MISP_THREAT_ACTOR = Source(
     "misp-galaxy-threat-actor", "MISP galaxy: threat actors", "reference-dataset",
     "https://www.misp-project.org/galaxy.html", "to check (see docs/sources.md)",
 )
+MISP_RANSOMWARE = Source(
+    "misp-galaxy-ransomware", "MISP galaxy: ransomware", "reference-dataset",
+    "https://www.misp-project.org/galaxy.html", "to check (see docs/sources.md)",
+)
+OSV = Source(
+    "osv-advisories", "Open Source Vulnerabilities (OSV and GitHub Advisory Database)", "reference-dataset",
+    "https://osv.dev/", "CC BY 4.0 (see docs/sources.md)",
+)
 CISA_KEV = Source(
     "cisa-kev", "CISA Known Exploited Vulnerabilities catalogue", "government-catalogue",
     "https://www.cisa.gov/known-exploited-vulnerabilities-catalog", "to check (see docs/sources.md)",

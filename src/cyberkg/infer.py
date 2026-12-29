@@ -33,7 +33,7 @@ from datetime import date
 
 from . import ns
 from .checks import PREFIXES
-from .model import IRI, Batch, Claim
+from .model import IRI, Batch, Claim, date_lit
 from .sources import Source
 
 Execute = Callable[[str], list[dict[str, str]]]
@@ -123,6 +123,17 @@ LATER_REPORTED = PREFIXES + """SELECT ?leak ?report (SAMPLE(?cl) AS ?leakClaim) 
 } GROUP BY ?leak ?report"""
 
 
+GROUP_ACTIVE_PERIOD = PREFIXES + """SELECT ?group ?a ?date ?cg ?cd WHERE {
+  GRAPH ?cg { ?a cy:attackedBy ?group }
+  ?cg cy:evidenceGrade ?gg .
+  FILTER (?gg != grade:inferred)
+  VALUES ?dp { cy:attackDate cy:listedDate cy:disclosureDate cy:discoveryDate }
+  GRAPH ?cd { ?a ?dp ?date }
+  ?cd cy:evidenceGrade ?gd .
+  FILTER (?gd != grade:inferred)
+}"""
+
+
 def _d(text: str) -> date:
     return date.fromisoformat(text[:10])
 
@@ -143,7 +154,7 @@ def run(execute: Execute, retrieved: str | None = None) -> tuple[Batch, dict[str
     RULES.describe(b)
     stats: dict[str, int] = defaultdict(int)
 
-    def infer(s: IRI, p: str, o: IRI, rule: str, rests_on: list[str]) -> None:
+    def infer(s: IRI, p: str, o, rule: str, rests_on: list[str]) -> None:
         b.claim(Claim(s, IRI(ns.cy(p)), o, RULES.iri, "inferred", EXTRACTOR, record=f"rule:{rule}",
                       retrieved=retrieved, rule=rule, rests_on=tuple(sorted(set(rests_on)))))
         stats[rule] += 1
@@ -245,4 +256,23 @@ def run(execute: Execute, retrieved: str | None = None) -> tuple[Batch, dict[str
             continue
         used.update((leak, report))
         infer(IRI(leak), "laterReportedAs", IRI(report), "claim-later-reported", [r["leakClaim"], r["reportClaim"]])
+
+    earliest: dict[str, tuple[str, str, str]] = {}
+    latest: dict[str, tuple[str, str, str]] = {}
+    for r in execute(GROUP_ACTIVE_PERIOD):
+        grp = r["group"]
+        day = r["date"][:10]
+        if len(day) != 10:
+            continue
+        entry = (day, r["cg"], r["cd"])
+        if grp not in earliest or day < earliest[grp][0]:
+            earliest[grp] = entry
+        if grp not in latest or day > latest[grp][0]:
+            latest[grp] = entry
+    for grp in sorted(earliest):
+        first_day, cg1, cd1 = earliest[grp]
+        last_day, cg2, cd2 = latest[grp]
+        infer(IRI(grp), "firstSeen", date_lit(first_day), "group-active-period", [cg1, cd1])
+        infer(IRI(grp), "lastSeen", date_lit(last_day), "group-active-period", [cg2, cd2])
+
     return b, dict(stats)

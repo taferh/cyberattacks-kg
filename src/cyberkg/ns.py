@@ -21,6 +21,7 @@ RDFS = "http://www.w3.org/2000/01/rdf-schema#"
 XSD = "http://www.w3.org/2001/XMLSchema#"
 SKOS = "http://www.w3.org/2004/02/skos/core#"
 SCHEMA = "https://schema.org/"
+LOZE = "https://loze-ontology.org/"
 
 RDF_TYPE = RDF + "type"
 RDF_REIFIES = RDF + "reifies"
@@ -115,6 +116,10 @@ def mitre_campaign_iri(mitre_id: str) -> str:
 
 def product_iri(vendor: str, product: str) -> str:
     return f"{ID}product/{slug(vendor)}/{slug(product)}"
+
+
+def package_iri(ecosystem: str, name: str) -> str:
+    return f"{ID}package/{slug(ecosystem)}/{slug(name, max_len=120)}"
 
 
 def source_iri(key: str) -> str:

@@ -222,6 +222,9 @@ const _REL_PREDS = {
   exploited: ["exploits"],
   uses: ["usesTechnique", "usesSoftware"],
   "attributed to": ["attributedTo"],
+  "affects package": ["affectsPackage"],
+  "rebrand of": ["rebrandOf"],
+  "succeeded by": ["rebrandOf"],
 };
 
 async function loadStaticEntityClaims(subjectKey, objectKey, relVerb) {
@@ -316,8 +319,23 @@ SELECT ?p ?o ?oname ?grade ?speaker ?src ?srcname ?url ?quote ?date WHERE {
     host.replaceChildren(el("p", { class: "note", text: "No claims found for this attack." }));
     return;
   }
-  host.replaceChildren(...[...byFact.values()].map((f) =>
-    el("div", { class: "claim" }, el("strong", { text: `${f.p}: ${f.o}` }), ...f.claims.map(renderClaimEntry))));
+  const byPred = new Map();
+  for (const f of byFact.values()) {
+    (byPred.get(f.p) || byPred.set(f.p, []).get(f.p)).push(f);
+  }
+  const sections = [];
+  for (const [p, items] of byPred.entries()) {
+    if (items.length >= 2 && ["attackDate", "recordsLeaked", "ransomDemandedUSD", "attackedBy", "directedBy"].includes(p)) {
+      sections.push(el("div", { class: "claim claim-disputed" },
+        el("strong", { text: `Competing claims across sources · ${p} (${items.length} values)` }),
+        ...items.map((f) => el("div", { class: "claim" }, el("strong", { text: `${f.p}: ${f.o}` }), ...f.claims.map(renderClaimEntry)))));
+    } else {
+      for (const f of items) {
+        sections.push(el("div", { class: "claim" }, el("strong", { text: `${f.p}: ${f.o}` }), ...f.claims.map(renderClaimEntry)));
+      }
+    }
+  }
+  host.replaceChildren(...sections);
 }
 
 // ------------------------------------------------------------------ Hugging Face Space status & wake-up

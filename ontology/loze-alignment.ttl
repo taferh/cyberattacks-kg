@@ -35,7 +35,14 @@ cy:Vulnerability rdfs:subClassOf loze:SchematicParticular .
 cy:Weakness rdfs:subClassOf loze:SchematicParticular .
 cy:Technique rdfs:subClassOf loze:SchematicParticular , loze:Eventuality .
 cy:Mitigation rdfs:subClassOf loze:SchematicParticular , loze:InformationArtefact .
+cy:Package rdfs:subClassOf loze:SchematicParticular , loze:InformationArtefact .
 cy:Source rdfs:subClassOf loze:Text .
+
+# ---------------------------------------------------------------- temporal and lineage alignments (ADR 0047)
+
+cy:firstSeen rdfs:subPropertyOf loze:fromTime .
+cy:lastSeen rdfs:subPropertyOf loze:untilTime .
+cy:rebrandOf rdfs:subPropertyOf loze:succeeds .
 
 # ---------------------------------------------------------------- social entities
 

@@ -45,6 +45,8 @@ DEFAULT_CONFIG = {
          "url": "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json"},
         {"converter": "misp-threat-actor",
          "url": "https://raw.githubusercontent.com/MISP/misp-galaxy/main/clusters/threat-actor.json"},
+        {"converter": "misp-ransomware",
+         "url": "https://raw.githubusercontent.com/MISP/misp-galaxy/main/clusters/ransomware.json"},
         # leak-site listings since 2020 from yearly archives (feeds.ransomware_live_years; past years cached)
         {"converter": "leaksite", "tracker": "ransomware.live", "fetch": "ransomware-live-years",
          "tracker_url": "https://www.ransomware.live/"},
@@ -61,9 +63,10 @@ DEFAULT_CONFIG = {
         # Academic non-commercial backbone datasets (ADR 0023, ADR 0043)
         {"converter": "eurepoc", "fetch": "eurepoc"},
         {"converter": "cissm", "fetch": "cissm"},
-        # for the CVEs named by the sources above (and earlier news): CVE records and EPSS scores (ADR 0036)
+        # for the CVEs named by the sources above (and earlier news): CVE records, EPSS scores and OSV packages (ADR 0036, ADR 0047)
         {"converter": "cvelist", "fetch": "cve-list"},
         {"converter": "epss", "fetch": "epss"},
+        {"converter": "osv", "fetch": "osv"},
     ],
     "translation": True,
     "fetch_workers": 16,
@@ -100,7 +103,7 @@ def _rl_press(run: "Run", spec: dict, name: str):
 
 
 def _graph_cves(run: "Run") -> set[str]:
-    return feeds.cves_in([f for f in run.rdf_files() if f.stem not in ("cvelist", "epss")])
+    return feeds.cves_in([f for f in run.rdf_files() if f.stem not in ("cvelist", "epss", "osv")])
 
 
 def _cve_list(run: "Run", spec: dict, name: str):
@@ -109,6 +112,10 @@ def _cve_list(run: "Run", spec: dict, name: str):
 
 def _epss(run: "Run", spec: dict, name: str):
     return feeds.epss_scores(_graph_cves(run), url=spec.get("url", feeds.EPSS_API))
+
+
+def _osv(run: "Run", spec: dict, name: str):
+    return feeds.osv_advisories(_graph_cves(run), run.p(f"raw/structured/{name}"))
 
 
 def _eurepoc(run: "Run", spec: dict, name: str):
@@ -120,8 +127,8 @@ def _cissm(run: "Run", spec: dict, name: str):
 
 
 FETCHERS = {"ransomware-live-years": _ransomware_live, "hhs-ocr": _hhs, "ransomware-live-groups": _rl_groups,
-            "ransomware-live-press": _rl_press, "cve-list": _cve_list, "epss": _epss, "eurepoc": _eurepoc,
-            "cissm": _cissm}
+            "ransomware-live-press": _rl_press, "cve-list": _cve_list, "epss": _epss, "osv": _osv,
+            "eurepoc": _eurepoc, "cissm": _cissm}
 
 
 class Run:

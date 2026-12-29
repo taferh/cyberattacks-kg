@@ -46,6 +46,10 @@ def cve_passages(text: str, limit: int = 400) -> dict[str, str]:
 _AI_TERM = re.compile(r"\b(artificial intelligence|ai agents?|autonomous[^.]*\bagents?\b|large language models?|\bllm\b)\b", re.I)
 _AI_ESCAPE = re.compile(r"\b(escaped|broke out|break\s*out|evaluation environment|outside[^.]*sandbox)\b", re.I)
 _AI_WEAPON = re.compile(r"\b(ai-orchestrated|ai-assisted|manipulated claude|used claude code|used [^.]*\bgpt-[\w.]+\b[^.]*to perform)\b", re.I)
+_REBRAND_SENT = re.compile(
+    r"(?:is\s+(?:a|the)\s+(?:possible\s+)?successor\s+(?:to|of)|rebranded\s+resources\s+from)"
+    r"\s+([A-Z][A-Za-z0-9._ -]{2,35}?)(?:\s+(?:Ransomware|\(formerly[^)]*\)))?(?:[.,;()\s]|$)"
+)
 
 
 def ai_role_passages(text: str, limit: int = 400) -> dict[str, str]:
@@ -83,7 +87,7 @@ def convert(bundle: dict[str, Any], retrieved: str | None = None) -> Batch:
     src.describe(batch)
     by_stix_id: dict[str, IRI] = {}
     kind_of: dict[str, str] = {}
-    stats = {"groups": 0, "campaigns": 0, "software": 0, "mitigations": 0, "techniques": 0, "cve links": 0}
+    stats = {"groups": 0, "campaigns": 0, "software": 0, "mitigations": 0, "techniques": 0, "cve links": 0, "rebrands": 0}
 
     def claim(s: IRI, p: str, o, record: str, quote: str | None = None) -> None:
         batch.claim(Claim(s, IRI(ns.cy(p)), o, src.iri, "attributed", EXTRACTOR,
@@ -155,6 +159,49 @@ def convert(bundle: dict[str, Any], retrieved: str | None = None) -> Batch:
             batch.label(m, obj["name"])
             batch.state(m, ns.cy("mitreId"), Literal(mid))
             stats["mitigations"] += 1
+
+    from ..merge import group_key
+
+    live_entities: dict[str, tuple[str, str, IRI]] = {}
+    for obj in objects:
+        kind, mid = obj.get("type"), _mitre_id(obj)
+        if not mid or not _live(obj) or kind not in ("intrusion-set", "malware"):
+            continue
+        nm = (obj.get("name") or "").strip()
+        if not nm:
+            continue
+        grp_iri = IRI(ns.mitre_group_iri(mid)) if kind == "intrusion-set" else IRI(ns.group_iri(nm))
+        live_entities[nm.lower()] = (kind, nm, grp_iri)
+
+    for obj in objects:
+        kind, mid = obj.get("type"), _mitre_id(obj)
+        if not mid or not _live(obj) or kind not in ("intrusion-set", "malware"):
+            continue
+        src_name = (obj.get("name") or "").strip()
+        desc = obj.get("description") or ""
+        if not src_name or not desc:
+            continue
+        src_grp = IRI(ns.mitre_group_iri(mid)) if kind == "intrusion-set" else IRI(ns.group_iri(src_name))
+        seen_tgt: set[str] = set()
+        for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z\[])", plain(desc)):
+            clipped = sent if len(sent) <= 300 else sent[:299] + "…"
+            for m in _REBRAND_SENT.finditer(sent):
+                cand = m.group(1).strip()
+                hit = live_entities.get(cand.lower())
+                if not hit:
+                    continue
+                _, tgt_name, tgt_grp = hit
+                if ns.slug(src_name) == ns.slug(tgt_name) or group_key(src_name) == group_key(tgt_name):
+                    continue
+                if tgt_grp.value in seen_tgt:
+                    continue
+                seen_tgt.add(tgt_grp.value)
+                batch.typed(src_grp, "AttackerGroup")
+                batch.label(src_grp, src_name)
+                batch.typed(tgt_grp, "AttackerGroup")
+                batch.label(tgt_grp, tgt_name)
+                claim(src_grp, "rebrandOf", tgt_grp, mid, clipped)
+                stats["rebrands"] += 1
 
     for obj in objects:
         if obj.get("type") != "relationship" or not _live(obj):
