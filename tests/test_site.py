@@ -550,3 +550,220 @@ globalThis.d3 = {
     assert "ALL_PLAYBOOKS_OK" in r.stdout
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_current_month_shown_in_dashboard_and_explorer(tmp_path):
+    """Dashboard #c-month extends its solid line and shaded area through the current calendar month (even with
+    0 attacks so far), and Explorer shows every month through the current month without truncating at 50."""
+    shim = r"""
+"use strict";
+class ClassList {
+  constructor(el) { this._el = el; this._set = new Set(); }
+  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
+  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
+  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
+  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
+  toggle(c, force) {
+    const on = force === undefined ? !this._set.has(c) : Boolean(force);
+    if (on) this._set.add(c); else this._set.delete(c);
+    this._syncToAttr();
+    return on;
+  }
+  contains(c) { return this._set.has(c); }
+}
+class FakeNode {
+  constructor(tag, ns = null) {
+    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
+    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
+    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
+    this.value = ""; this.checked = false; this.clientWidth = 560;
+  }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
+  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
+  get className() { return this._attrs.class || ""; }
+  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
+  setAttribute(k, v) {
+    this._attrs[k] = String(v);
+    if (k === "class") this.classList._syncFromAttr(String(v));
+    if (k === "hidden") this.hidden = true;
+    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
+  }
+  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (n === undefined) continue;
+      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
+      child.parentNode = this;
+      this.children.push(child);
+    }
+  }
+  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
+  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+  dispatch(ev, evtObj = {}) {
+    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
+    for (const fn of this.listeners[ev] || []) fn(e);
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    const out = [];
+    const match = (n) => {
+      if (sel.startsWith(".")) {
+        const classes = sel.slice(1).split(".").filter(Boolean);
+        return classes.every((c) => n.classList.contains(c));
+      }
+      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
+      return n.tagName.toLowerCase() === sel.toLowerCase();
+    };
+    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
+    walk(this);
+    return out;
+  }
+  focus() {}
+  scrollIntoView() {}
+}
+globalThis.Node = FakeNode;
+const ELEMENTS = new Map();
+for (const id of [
+  "c-highlights", "c-month", "c-map", "filters", "f-from", "f-to", "f-sector", "f-country",
+  "f-type", "f-group", "f-grade", "f-named", "f-region", "tip", "detail", "detail-body",
+  "detail-close", "pop", "meta", "builder", "view", "query", "model", "claims",
+]) {
+  const n = new FakeNode("div");
+  n.setAttribute("id", id);
+  if (id === "query") n.append(new FakeNode("div"));
+  ELEMENTS.set(id, n);
+}
+globalThis.document = {
+  createElement: (t) => new FakeNode(t),
+  createElementNS: (ns, t) => new FakeNode(t, ns),
+  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
+  getElementById: (id) => ELEMENTS.get(id) || null,
+  querySelector: (sel) => ELEMENTS.get(sel.replace(/^#/, "")) || null,
+  addEventListener: () => {},
+  body: new FakeNode("body"),
+};
+globalThis.window = globalThis;
+globalThis.location = { search: "", hash: "", pathname: "/index.html", href: "https://example.test/index.html", origin: "https://example.test" };
+globalThis.history = { replaceState: () => {} };
+globalThis.innerWidth = 1280;
+globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
+"""
+    common_js = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "graph.js"))
+    app_src = (SITE / "app.js").read_text(encoding="utf-8")
+    assert app_src.rstrip().endswith("main();")
+    app_driver = r"""
+(() => {
+  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
+  const sampleRows = [
+    { id: "attack/1", date: "2020-01-15", date_kind: "attack", victim: "A", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+    { id: "attack/2", date: "2026-11-10", date_kind: "attack", victim: "B", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+    { id: "attack/3", date: "2026-12-20", date_kind: "attack", victim: "C", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+  ];
+  // 1. Mid-December 2026 with attacks in 2026-12
+  globalThis.CYBERKG_NOW = "2026-12-30T12:00:00Z";
+  DATA = {
+    meta: { attacks: 3, first_date: "2020-01-15", last_date: "2026-12-20", generated: "2026-12-30T10:00:00Z" },
+    dict: { "sector/healthcare": { name: "Healthcare" } },
+    campaigns: [],
+    rows: sampleRows,
+  };
+  VIEW = sampleRows; VIEW_ALL = sampleRows;
+  $("f-from").value = "2020"; $("f-to").value = "2026"; $("f-grade").value = "claimed";
+  renderGraphTab();
+
+  const cm = $("c-month");
+  const marks = cm.querySelectorAll(".mark");
+  assert(marks.length === 84, "Expected 84 marks, got " + marks.length);
+  assert(cm.querySelectorAll(".line.partial").length === 0, "No .line.partial segment expected");
+  const lastCircle = marks[83].querySelector(".pt.partial");
+  assert(lastCircle, "84th mark should have .pt.partial");
+  const lastCx = Number(lastCircle.getAttribute("cx")).toFixed(1);
+  const lineD = cm.querySelector(".line").getAttribute("d");
+  const areaD = cm.querySelector(".area").getAttribute("d");
+  assert(lineD.includes(`L${lastCx},`), `Solid line ${lineD.slice(-40)} should reach x=${lastCx}`);
+  assert(areaD.includes(`L${lastCx},`), `Shaded area ${areaD.slice(-40)} should reach x=${lastCx}`);
+  assert(marks[83].getAttribute("aria-label").startsWith("December 2026, so far:"), "84th aria-label: " + marks[83].getAttribute("aria-label"));
+
+  const toggleBtn = cm.querySelector("button");
+  assert(toggleBtn && toggleBtn.textContent === "Table", "Table toggle button missing");
+  toggleBtn.dispatch("click");
+  const trs = cm.querySelector("tbody").querySelectorAll("tr");
+  assert(trs.length === 84, "Expected 84 table rows, got " + trs.length);
+  assert(trs[0].querySelector("td").textContent === "2026-12 (so far)", "First table row should be 2026-12 (so far), got " + trs[0].querySelector("td").textContent);
+
+  // 2. Turn of month: January 2027 with 0 attacks so far (last_date still 2026-12-30)
+  globalThis.CYBERKG_NOW = "2027-01-02T08:00:00Z";
+  DATA.meta.last_date = "2026-12-30";
+  DATA.meta.generated = "2027-01-02T08:00:00Z";
+  $("f-to").value = "2027";
+  renderGraphTab();
+
+  const marks2 = $("c-month").querySelectorAll(".mark");
+  assert(marks2.length === 85, "Expected 85 marks at turn of month, got " + marks2.length);
+  assert(marks2[83].getAttribute("aria-label").startsWith("December 2026:"), "Dec 2026 should now be finished: " + marks2[83].getAttribute("aria-label"));
+  assert(!marks2[83].querySelector(".pt.partial"), "Dec 2026 should not be .pt.partial");
+  assert(marks2[84].getAttribute("aria-label") === "January 2027, so far: 0 attacks", "85th mark wrong: " + marks2[84].getAttribute("aria-label"));
+  assert(marks2[84].querySelector(".pt.partial"), "Jan 2027 should be .pt.partial");
+  console.log("DASHBOARD_MONTH_OK");
+})();
+"""
+    app_bundle = tmp_path / "dashboard_month_smoke.js"
+    app_bundle.write_text(shim + "\n" + common_js + "\n" + app_src.rstrip()[:-len("main();")] + "\n" + app_driver, encoding="utf-8")
+    r_app = subprocess.run(["node", str(app_bundle)], capture_output=True, text=True)
+    assert r_app.returncode == 0, f"Dashboard month smoke failed:\nSTDOUT: {r_app.stdout}\nSTDERR: {r_app.stderr}"
+    assert "DASHBOARD_MONTH_OK" in r_app.stdout
+
+    explore_src = (SITE / "explore.js").read_text(encoding="utf-8")
+    assert explore_src.rstrip().endswith("main();")
+    explore_driver = r"""
+(() => {
+  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
+  globalThis.CYBERKG_NOW = "2027-01-02T08:00:00Z";
+  D = {
+    lo: 2020,
+    hi: 2027,
+    meta: { attacks: 2, first_date: "2020-01-15", last_date: "2026-12-30", generated: "2027-01-02T08:00:00Z", id_base: "https://example.org/id/", vocab_base: "https://example.org/vocab/" },
+    dict: { "group/alpha": { name: "AlphaLock" }, "sector/healthcare": { name: "Healthcare" } },
+    ent: { groups: {}, techniques: {}, vulns: {}, mitigations: {}, campaigns: {}, weaknesses: {}, categories: {}, software: {} },
+    rows: [
+      { id: "attack/1", date: "2020-01-15", victim: "A", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+      { id: "attack/2", date: "2026-12-30", victim: "B", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+    ],
+    victims: new Map(),
+  };
+  S.from = 2020; S.to = 2027; S.grade = "claimed"; S.region = ""; S.narrow = [];
+
+  // 1. Month Table view: all 85 rows shown, ending with 2027-01 (so far) with 0 attacks, no Show pagination button
+  setRow("month");
+  const tbody = $("view").querySelector("tbody");
+  const trs = tbody.querySelectorAll("tr");
+  assert(trs.length === 85, "Expected 85 month rows in Explorer table, got " + trs.length);
+  const lastRowTds = trs[84].querySelectorAll("td");
+  assert(lastRowTds[0].textContent === "2027-01 (so far)", "Last table row label: " + lastRowTds[0].textContent);
+  assert(lastRowTds[1].textContent === "0", "Last table row attacks should be 0, got " + lastRowTds[1].textContent);
+  assert(!$("view").querySelectorAll("button").some((b) => b.textContent.startsWith("Show ")), "No Show pagination button expected for month table");
+
+  // 2. Month Chart view: all 85 bars, last labeled 2027-01 (so far)
+  S.layout = "chart";
+  update();
+  const marks = $("view").querySelectorAll(".mark");
+  assert(marks.length === 85, "Expected 85 bars in Explorer chart, got " + marks.length);
+  assert(marks[84].getAttribute("aria-label") === "2027-01 (so far): 0 attacks", "Last bar aria-label: " + marks[84].getAttribute("aria-label"));
+
+  // 3. Cross-table group x month: 12 trailing month columns ending with 2027-01 (so far)
+  S.row = "group"; S.cols = ["month"]; S.layout = "cross";
+  update();
+  const ths = $("view").querySelector("thead").querySelectorAll("th");
+  assert(ths.length === 13, "Expected 1 rowhead + 12 month columns, got " + ths.length);
+  assert(ths[12].textContent === "2027-01 (so far)", "Last cross-table col should be 2027-01 (so far), got " + ths[12].textContent);
+  assert(ths[1].textContent === "2026-02", "First cross-table col should be 2026-02, got " + ths[1].textContent);
+  console.log("EXPLORER_MONTH_OK");
+})();
+"""
+    explore_bundle = tmp_path / "explorer_month_smoke.js"
+    explore_bundle.write_text(shim + "\n" + common_js + "\n" + explore_src.rstrip()[:-len("main();")] + "\n" + explore_driver, encoding="utf-8")
+    r_exp = subprocess.run(["node", str(explore_bundle)], capture_output=True, text=True)
+    assert r_exp.returncode == 0, f"Explorer month smoke failed:\nSTDOUT: {r_exp.stdout}\nSTDERR: {r_exp.stderr}"
+    assert "EXPLORER_MONTH_OK" in r_exp.stdout
+
+

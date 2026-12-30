@@ -242,6 +242,14 @@ function loadUrl() {
 
 function aggregate(sel) {
   const groups = new Map(), of = DIMS[S.row].of, cols = S.cols.map((c) => DIMS[c].of);
+  if (S.row === "month" && sel.length) {
+    const curMonth = currentMonthKey(D.meta);
+    outer: for (let y = S.from; y <= S.to; y++) for (let m = 1; m <= 12; m++) {
+      const k = `${y}-${String(m).padStart(2, "0")}`;
+      if (k > curMonth) break outer;
+      groups.set(k, { key: k, attacks: 0, named: 0, first: null, last: null, records: 0, cols: cols.map(() => new Map()) });
+    }
+  }
   for (const r of sel) {
     for (const k of of(r)) {
       let g = groups.get(k);
@@ -318,9 +326,13 @@ function drawView(sel) {
     const body = el("div");
     box.replaceChildren(body, ...[note, gap].filter(Boolean));
     const ordered = DIMS[S.row].order === "key";  // years and months stay in time order
-    const top = ordered ? [...rows].sort((a, b) => (a.key < b.key ? -1 : 1)).slice(-100) : [...rows].sort((a, b) => b.attacks - a.attacks).slice(0, 30);
-    bars(body, top.map((g) => ({ label: dimName(S.row, g.key), value: g.attacks, unit: "attacks", key: g.key })),
-      { labelWidth: 220, onClick: (d) => entity(S.row, d.key) });
+    const curMonth = currentMonthKey(D.meta);
+    const top = ordered ? [...rows].sort((a, b) => (a.key < b.key ? -1 : 1)) : [...rows].sort((a, b) => b.attacks - a.attacks).slice(0, 30);
+    bars(body, top.map((g) => {
+      const isCur = S.row === "month" && g.key === curMonth;
+      return { label: dimName(S.row, g.key) + (isCur ? " (so far)" : ""), value: g.attacks, unit: "attacks", key: g.key,
+        extra: isCur ? "Current month still in progress" : null };
+    }), { labelWidth: 220, onClick: (d) => entity(S.row, d.key) });
     if (rows.length > top.length) body.append(el("p", { class: "note", text: ordered ? `The last ${top.length} of ${fmt.format(rows.length)}.` : `The 30 with most attacks, of ${fmt.format(rows.length)}.` }));
     return;
   }
@@ -342,8 +354,9 @@ function drawView(sel) {
     h.append(b);
     return h;
   });
+  const limit = DIMS[S.row].order === "key" ? Math.max(S.shown, shown.length) : S.shown;
   const tbody = el("tbody");
-  for (const g of shown.slice(0, S.shown)) {
+  for (const g of shown.slice(0, limit)) {
     const tr = el("tr", { class: "click", tabindex: "0" },
       el("td", {}, labelCell(S.row, g.key)), el("td", { class: "n", text: fmt.format(g.attacks) }),
       S.row === "victim" ? null : el("td", { class: "n", text: fmt.format(g.named) }),
@@ -354,7 +367,7 @@ function drawView(sel) {
     tr.addEventListener("keydown", (e) => { if (e.key === "Enter") entity(S.row, g.key); });
     tbody.append(tr);
   }
-  const more = shown.length > S.shown ? el("button", { type: "button", class: "toggle", text: `Show ${Math.min(50, shown.length - S.shown)} more of ${fmt.format(shown.length - S.shown)}`,
+  const more = shown.length > limit ? el("button", { type: "button", class: "toggle", text: `Show ${Math.min(50, shown.length - limit)} more of ${fmt.format(shown.length - limit)}`,
     onclick: () => { S.shown += 50; drawView(sel); } }) : null;
   box.replaceChildren(el("div", { class: "explorer-tools" }, search, el("span", { class: "note", text: `${fmt.format(shown.length)} ${DIMS[S.row].plural}` })),
     el("div", { class: "tablewrap tall" }, el("table", { class: "data" }, el("thead", {}, el("tr", {}, th)), tbody)),
@@ -365,28 +378,45 @@ function drawView(sel) {
 function crossTable(sel, rows) {
   const c = S.cols[0], counts = new Map();
   for (const g of rows) for (const [k, v] of g.cols[0]) counts.set(k, (counts.get(k) || 0) + v);
-  const keys = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k]) => k);
-  if (DIMS[c].order === "key") keys.sort();
-  const shown = rows.slice(0, 40);
+  const curMonth = currentMonthKey(D.meta);
+  let keys;
+  if (c === "month") {
+    const all = new Set(counts.keys());
+    outer: for (let y = S.from; y <= S.to; y++) for (let m = 1; m <= 12; m++) {
+      const k = `${y}-${String(m).padStart(2, "0")}`;
+      if (k > curMonth) break outer;
+      all.add(k);
+    }
+    keys = [...all].sort().slice(-12);
+  } else if (DIMS[c].order === "key") {
+    keys = [...counts.keys()].sort().slice(-12);
+  } else {
+    keys = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k]) => k);
+  }
+  const shown = DIMS[S.row].order === "key" ? rows : rows.slice(0, 40);
+  const colLabel = (k) => dimName(c, k) + (c === "month" && k === curMonth ? " (so far)" : "");
+  const rowLabel = (k) => dimName(S.row, k) + (S.row === "month" && k === curMonth ? " (so far)" : "");
   let max = 0;
   for (const g of shown) for (const k of keys) max = Math.max(max, g.cols[0].get(k) || 0);
   const step = (v) => Math.min(7, 1 + Math.floor((6 * Math.sqrt(v)) / Math.sqrt(Math.max(max, 1))));  // square root: a few pairs dominate
   const table = el("table", { class: "data cross" },
-    el("thead", {}, el("tr", {}, el("th", { text: `${DIMS[S.row].label} \\ ${DIMS[c].label}` }), keys.map((k) => el("th", { class: "n", text: dimName(c, k) })))),
-    el("tbody", {}, shown.map((g) => el("tr", {}, el("th", { scope: "row", class: "rowhead", text: dimName(S.row, g.key), onclick: () => entity(S.row, g.key) }),
+    el("thead", {}, el("tr", {}, el("th", { text: `${DIMS[S.row].label} \\ ${DIMS[c].label}` }), keys.map((k) => el("th", { class: "n", text: colLabel(k) })))),
+    el("tbody", {}, shown.map((g) => el("tr", {}, el("th", { scope: "row", class: "rowhead", text: rowLabel(g.key), onclick: () => entity(S.row, g.key) }),
       keys.map((k) => {
         const v = g.cols[0].get(k) || 0;
         const td = el("td", { class: "n" + (v ? " cell" : ""), text: v ? fmt.format(v) : "", style: v ? `background: var(--seq-${step(v)}); color: ${step(v) >= 6 ? "#000" : "#fff"}` : null,
-          title: v ? `${fmt.format(v)} attacks: ${dimName(S.row, g.key)} · ${dimName(c, k)}` : null });
+          title: v ? `${fmt.format(v)} attacks: ${rowLabel(g.key)} · ${colLabel(k)}` : null });
         if (v) td.addEventListener("click", () => { S.narrow = [...S.narrow, { dim: S.row, key: g.key }, { dim: c, key: k }]; setRow("attack"); });
         return td;
       })))));
+  const colSummary = DIMS[c].order === "key" ? `the latest ${keys.length} ${DIMS[c].plural}` : `the ${keys.length} most frequent ${DIMS[c].plural}`;
   return el("div", {}, el("div", { class: "tablewrap tall" }, table),
-    el("p", { class: "note", text: `Attacks per pair; the ${keys.length} most frequent ${DIMS[c].plural} and the first ${shown.length} rows in the current order. Click a number to list those attacks.` }));
+    el("p", { class: "note", text: `Attacks per pair; ${colSummary} and the first ${shown.length} rows in the current order. Click a number to list those attacks.` }));
 }
 
 // victims: their logo and, when no source confirms them, the "claimed" mark (ADR 0035)
 function labelCell(dim, key) {
+  if (dim === "month" && key === currentMonthKey(D.meta)) return `${dimName(dim, key)} (so far)`;
   if (dim !== "victim") return dimName(dim, key);
   const v = D.victims.get(key) || {};
   return el("span", { class: "victim" }, v.logo ? el("img", { src: logoUrl(v.logo), alt: "", loading: "lazy" }) : el("span", { class: "glyph", "aria-hidden": "true", text: key.slice(0, 2) }),

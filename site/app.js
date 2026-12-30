@@ -149,7 +149,7 @@ function setupMoreViews() {
 
 // ------------------------------------------------------------------ charts
 
-// Line + subtle area chart over time; dashed trailing segment for the current partial month
+// Line + subtle area chart over time; open endpoint marks the current month in progress
 function lineSeries(body, items) {
   if (!items.length) return empty(body);
   const W = Math.max(body.clientWidth || 560, 320), H = 230, top = 14, bottom = 26, left = 42, right = 14;
@@ -167,22 +167,12 @@ function lineSeries(body, items) {
       el("svg:text", { x: left - 6, y: y + 4, "text-anchor": "end", text: compact.format(v) }));
   }
 
-  const lastIsPartial = items.length > 1 && items[items.length - 1].partial;
-  const solidEnd = lastIsPartial ? items.length - 1 : items.length;
-
-  if (solidEnd >= 2) {
-    const pts = items.slice(0, solidEnd).map((d, i) => `${sx(i).toFixed(1)},${sy(d.value).toFixed(1)}`);
-    const areaD = `M${sx(0).toFixed(1)},${base.toFixed(1)}L${pts.join("L")}L${sx(solidEnd - 1).toFixed(1)},${base.toFixed(1)}Z`;
+  if (items.length >= 2) {
+    const pts = items.map((d, i) => `${sx(i).toFixed(1)},${sy(d.value).toFixed(1)}`);
+    const areaD = `M${sx(0).toFixed(1)},${base.toFixed(1)}L${pts.join("L")}L${sx(items.length - 1).toFixed(1)},${base.toFixed(1)}Z`;
     svg.append(
       el("svg:path", { class: "area", d: areaD }),
       el("svg:path", { class: "line", d: `M${pts.join("L")}` }));
-  }
-  if (lastIsPartial) {
-    const i0 = items.length - 2, i1 = items.length - 1;
-    svg.append(el("svg:path", {
-      class: "line partial",
-      d: `M${sx(i0).toFixed(1)},${sy(items[i0].value).toFixed(1)}L${sx(i1).toFixed(1)},${sy(items[i1].value).toFixed(1)}`,
-    }));
   }
 
   const hitW = items.length > 1 ? plotW / (items.length - 1) : plotW;
@@ -736,18 +726,19 @@ function renderGraphTab() {
   const R = VIEW, n = R.length, f = readFilters();
   const months = new Map();
   for (const r of R) if (r.date) { const m = r.date.slice(0, 7); months.set(m, (months.get(m) || 0) + 1); }
+  const curMonth = currentMonthKey(DATA.meta);
   const series = [];
-  for (let y = f.from; y <= f.to; y++) for (let m = 1; m <= 12; m++) {
+  outer: for (let y = f.from; y <= f.to; y++) for (let m = 1; m <= 12; m++) {
     const key = `${y}-${String(m).padStart(2, "0")}`;
-    if (y === f.to && key > (DATA.meta.last_date || "9999").slice(0, 7)) break;
-    const partial = key === (DATA.meta.last_date || "").slice(0, 7);
+    if (key > curMonth) break outer;
+    const partial = key === curMonth;
     series.push({ label: monthName(key) + (partial ? ", so far" : ""), value: months.get(key) || 0, tick: m === 1 ? String(y) : null, key, partial });
   }
   const byCountry = new Map(countBy(R, "country"));
 
   card("c-month", "Monthly attack trend", "By date of attack; if unknown, by leak-site listing or disclosure date.",
-    (b) => lineSeries(b, series), () => ({ head: ["Month", "Attacks"], rows: series.map((d) => [d.key, d.value]), numeric: [1] }),
-    `${pct(R.filter((r) => r.date_kind === "attack").length, n)} carry a reported attack date. Dashed trailing segment marks the current partial month.`);
+    (b) => lineSeries(b, series), () => ({ head: ["Month", "Attacks"], rows: [...series].reverse().map((d) => [d.partial ? `${d.key} (so far)` : d.key, d.value]), numeric: [1] }),
+    `${pct(R.filter((r) => r.date_kind === "attack").length, n)} carry a reported attack date. Open endpoint marks the current month in progress.`);
 
   card("c-map", "Global victim footprint", "Attacks by victim country. Click any shaded country to filter.",
     (b) => worldMap(b, byCountry, (code) => { $("f-country").value = code; apply(); }, f.region),

@@ -30,6 +30,14 @@ const DEFAULT_GRADE = "claimed";
 const pct = (a, b) => (b ? Math.round((100 * a) / b) + "%" : "–");
 const median = (xs) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+function currentMonthKey(meta) {
+  const override = globalThis.CYBERKG_NOW || (typeof window !== "undefined" && window.CYBERKG_NOW);
+  const nowSrc = override ? new Date(override) : new Date();
+  const nowMonth = Number.isNaN(nowSrc.getTime()) ? "" : nowSrc.toISOString().slice(0, 7);
+  const genMonth = meta && meta.generated ? String(meta.generated).slice(0, 7) : "";
+  const lastMonth = meta && meta.last_date ? String(meta.last_date).slice(0, 7) : "";
+  return [nowMonth, genMonth, lastMonth].filter((m) => /^\d{4}-\d{2}$/.test(m)).sort().pop() || "9999-12";
+}
 function countBy(rows, key, many = false) {
   const m = new Map();
   for (const r of rows) for (const k of many ? r[key] : [r[key]]) if (k != null && k !== "") m.set(k, (m.get(k) || 0) + 1);
