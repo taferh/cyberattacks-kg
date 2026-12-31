@@ -800,6 +800,85 @@ function parallelSets(body, triples, axes) {
   body.append(svg);
 }
 
+function renderInlineProofChain(hops, { links = [], claimLookupArgs = null } = {}) {
+  const rank = { speculative: 0, inferred: 1, claimed: 2, attributed: 3, confirmed: 4 };
+  let weakIdx = -1, minSc = Infinity;
+  hops.forEach((h, i) => { const sc = rank[h.evGrade] ?? 2; if (sc < minSc) { minSc = sc; weakIdx = i; } });
+  const showWeak = hops.length > 1 && weakIdx >= 0 && minSc < 4;
+  const quoteEls = [];
+
+  const chain = el("div", { class: "ws-chain" }, hops.map((h, i) => {
+    const isLast = i === hops.length - 1;
+    const isWeak = showWeak && i === weakIdx;
+    const gr = h.evGrade && h.evGrade in rank ? h.evGrade : "claimed";
+    const srcEl = el("p", { class: "ws-step-src" },
+      el("strong", { text: `${h.src || "Knowledge graph"}: ` }),
+      el("span", { text: h.note || "" }));
+    quoteEls.push(srcEl);
+    return el("div", { class: "ws-step-row" },
+      el("div", { class: "ws-step-rail" },
+        el("span", { class: "ws-hop-badge" + (isWeak ? " weak" : ""), text: `Hop ${i + 1}` }),
+        !isLast ? el("div", { class: `ws-step-line ${gr}` }) : null),
+      el("div", { class: "ws-step-body" },
+        el("div", { class: "ws-step-card" + (isWeak ? " weak" : "") },
+          el("div", { class: "ws-step-top" },
+            el("span", { class: "ws-chip", text: h.from }),
+            el("span", { class: "ws-verb-pill", text: `${h.verb} →` }),
+            el("span", { class: "ws-chip", text: h.to }),
+            el("span", { class: "ws-step-right" },
+              isWeak ? el("span", { class: "ws-weakest", text: "Weakest link" }) : null,
+              el("span", { class: `ws-grade g-${gr}` }, el("span", { class: "ws-grade-dot", "aria-hidden": "true" }), gr))),
+          srcEl,
+          h.rdf ? el("div", { class: "ws-step-rdf", text: h.rdf }) : null)));
+  }));
+
+  if (claimLookupArgs && typeof loadStaticEntityClaims === "function") {
+    const { hopIdx, subjectKey, objectKey, verb } = claimLookupArgs;
+    loadStaticEntityClaims(subjectKey, objectKey, verb).then((hits) => {
+      const hit = hits && hits.find((c) => c.quote);
+      if (hit && quoteEls[hopIdx]) {
+        quoteEls[hopIdx].replaceChildren(
+          el("strong", { text: `${hit.srcname || "Claim source"}: ` }),
+          el("span", { text: `“${hit.quote}”` }));
+      }
+    }).catch(() => {});
+  }
+
+  return el("div", {}, chain, links.length ? el("div", { class: "why-actions" }, links) : null);
+}
+
+function expandableProofTable({ head, rows, numeric = [], buildProof }) {
+  if (!rows.length) return el("p", { class: "empty", text: "Nothing in the current selection." });
+  const tbody = el("tbody");
+  const colCount = head.length + 1;
+  rows.forEach((r, idx) => {
+    const btn = el("button", { type: "button", class: "why-btn", "aria-expanded": "false", text: "Why? (3 hops)" });
+    let proofTr = null;
+    btn.addEventListener("click", () => {
+      const open = btn.getAttribute("aria-expanded") === "true";
+      if (open) {
+        if (proofTr) proofTr.remove();
+        proofTr = null;
+        btn.setAttribute("aria-expanded", "false");
+        btn.textContent = "Why? (3 hops)";
+      } else {
+        proofTr = el("tr", { class: "why-proof-row" }, el("td", { colspan: String(colCount) }, buildProof(idx)));
+        tr.after(proofTr);
+        btn.setAttribute("aria-expanded", "true");
+        btn.textContent = "Hide proof";
+      }
+    });
+    const tr = el("tr", {},
+      r.map((c, i) => c instanceof Node ? el("td", { class: numeric.includes(i) ? "n" : null }, c)
+        : el("td", { class: numeric.includes(i) ? "n" : null, text: c ?? "–" })),
+      el("td", { class: "n" }, btn));
+    tbody.append(tr);
+  });
+  return el("div", { class: "tablewrap" }, el("table", { class: "data" },
+    el("thead", {}, el("tr", {}, head.map((h, i) => el("th", { class: numeric.includes(i) ? "n" : null, text: h })), el("th", { class: "n", text: "Graph proof" }))),
+    tbody));
+}
+
 function renderPatchTab() {
   const Rall = VIEW_ALL, E = KG.ent, I = KG.idx, f = readFilters();
 
@@ -822,11 +901,31 @@ function renderPatchTab() {
     by.sort((a, b) => (I.groupAttacks.get(b) || []).length - (I.groupAttacks.get(a) || []).length);
     return { k, v, by, s: stated.get(k) || 0, p: possible.get(k) || 0 };
   }).sort((a, b) => b.s + b.p - (a.s + a.p)).slice(0, 20);
-  card("c-patch", "Which vulnerabilities to patch first? (CQ1, CQ5)", "Ranked by attacks linked to each CVE; click a CVE, group or product category to trace it in the graph.",
-    (b) => b.append(tableView({ head: ["CVE", "Product", "Category", "CVSS", "EPSS", "Ransomware (KEV)", "Exploited by", "Attacks: stated", "possibly"],
+  card("c-patch", "Which vulnerabilities to patch first? (CQ1, CQ5)", "Ranked by attacks linked to each CVE; expand Why? for the 3-hop causal proof or trace it in the Path Finder.",
+    (b) => b.append(expandableProofTable({
+      head: ["CVE", "Product", "Category", "CVSS", "EPSS", "Ransomware (KEV)", "Exploited by", "Attacks: stated", "possibly"],
       rows: vrows.map((d) => [kgLink("vuln", d.k), [d.v.vendor, d.v.product].filter(Boolean).join(" ") || null,
         d.v.category ? kgLink("category", d.v.category) : null, d.v.cvss, d.v.epss != null ? (100 * d.v.epss).toFixed(0) + "%" : null,
-        d.v.ransomware ? "yes" : d.v.kev ? "not known" : "not in KEV", linkList("group", d.by), d.s, d.p]), numeric: [3, 4, 7, 8] })),
+        d.v.ransomware ? "yes" : d.v.kev ? "not known" : "not in KEV", linkList("group", d.by), d.s, d.p]),
+      numeric: [3, 4, 7, 8],
+      buildProof: (idx) => {
+        const d = vrows[idx];
+        const cve = KG.name("vuln", d.k);
+        const topG = d.by[0] || null;
+        const gLabel = topG ? KG.name("group", topG) : "Active groups";
+        const gGrade = topG ? ((I.vulnBy.get(d.k) || new Map()).get(topG) || "claimed") : "claimed";
+        const prod = [d.v.vendor, d.v.product].filter(Boolean).join(" ") || "Affected product";
+        const links = [
+          el("a", { class: "ws-btn ws-btn-sm", href: `explore.html#ws=dossiers&e=${encodeURIComponent("vuln:" + d.k)}`, text: "360° Dossier →" }),
+          topG ? el("a", { class: "ws-btn ws-btn-sm primary", href: `explore.html#ws=paths&from=${encodeURIComponent("group:" + topG)}&to=${encodeURIComponent("vuln:" + d.k)}`, text: "Trace in Path Finder →" }) : null,
+        ].filter(Boolean);
+        return renderInlineProofChain([
+          { from: `${fmt.format(Rall.length)} attacks in lens`, verb: "includes attacks linked to", to: gLabel, evGrade: readFilters().grade || "claimed", src: "Current filter aggregate", note: `${fmt.format(d.s)} stated + ${fmt.format(d.p)} inferred links to ${cve}.` },
+          { from: gLabel, verb: "exploits vulnerability", to: cve, evGrade: gGrade, src: "Group profile / ATT&CK", note: `Links ${gLabel} to ${cve}.`, rdf: `RDF: ${gLabel} ──cy:exploits──▶ ${cve}` },
+          { from: cve, verb: "affects product", to: prod, evGrade: "confirmed", src: "CVE List V5 / CISA KEV", note: `Published ${d.v.published || "unknown"}${d.v.kev ? `; added to KEV ${d.v.kev}` : ""}.`, rdf: `RDF: ${cve} ──cy:affectsProduct──▶ ${prod}` },
+        ], { links, claimLookupArgs: topG ? { hopIdx: 1, subjectKey: topG, objectKey: d.k, verb: "exploits" } : null });
+      },
+    })),
     null, `${pct(Rall.filter((r) => r.vulns.length || r.vulns_inferred.length).length, Rall.length)} of attacks here are linked to a CVE; ${pct(Rall.filter((r) => r.vulns.length).length, Rall.length)} by a source's statement. EPSS: estimated chance of exploitation in the next 30 days.`);
 
   // CQ4: High EPSS, not yet in CISA KEV
@@ -1018,12 +1117,34 @@ function renderThreatsTab() {
       for (const t of (E.groups[g] || {}).techniques || []) for (const m of (E.techniques[t] || {}).mitigations || []) s.set(m, (s.get(m) || 0) + 1);
       return [...s].sort((a, b) => b[1] - a[1]).map(([m]) => m);
     };
-    card("c-groups-in", "How active groups get in: techniques, CVEs, tools and mitigations", "Initial-access techniques, CVEs and tools linked to each active group, plus top covering mitigations.",
-      (b) => b.append(tableView({ head: ["Group", "Attacks", "Ways in (ATT&CK)", "CVEs", "Tools", "Top mitigations"],
+    card("c-groups-in", "How active groups get in: techniques, CVEs, tools and mitigations", "Initial-access techniques, CVEs and tools linked to each active group, plus top covering mitigations. Expand Why? for the 3-hop causal proof.",
+      (b) => b.append(expandableProofTable({
+        head: ["Group", "Attacks", "Ways in (ATT&CK)", "CVEs", "Tools", "Top mitigations"],
         rows: topG.map(([g, cnt]) => {
           const e = E.groups[g] || {}, cves = Object.keys(e.cves || {}), soft = e.software || [];
           return [kgLink("group", g, name(g)), cnt, linkList("technique", ways(g), 3), cves.length ? linkList("vuln", cves, 2) : "–", soft.length ? linkList("software", soft, 3) : "–", linkList("mitigation", mitScore(g), 3)];
-        }), numeric: [1] })), null,
+        }),
+        numeric: [1],
+        buildProof: (idx) => {
+          const [g, cnt] = topG[idx];
+          const gLabel = name(g);
+          const gWays = ways(g);
+          const topT = gWays[0] || ((E.groups[g] || {}).techniques || [])[0] || null;
+          const tLabel = topT ? KG.name("technique", topT) : "Known ATT&CK techniques";
+          const tMits = topT ? ((E.techniques[topT] || {}).mitigations || []) : [];
+          const topM = tMits[0] || mitScore(g)[0] || null;
+          const mLabel = topM ? KG.name("mitigation", topM) : "Covering ATT&CK mitigation";
+          const links = [
+            el("a", { class: "ws-btn ws-btn-sm", href: `explore.html#ws=dossiers&e=${encodeURIComponent("group:" + g)}`, text: "360° Dossier →" }),
+            topM ? el("a", { class: "ws-btn ws-btn-sm primary", href: `explore.html#ws=paths&from=${encodeURIComponent("group:" + g)}&to=${encodeURIComponent("mitigation:" + topM)}`, text: "Trace in Path Finder →" }) : null,
+          ].filter(Boolean);
+          return renderInlineProofChain([
+            { from: `${fmt.format(Rall.length)} attacks in lens`, verb: "includes attacks linked to", to: gLabel, evGrade: readFilters().grade || "claimed", src: "Current filter aggregate", note: `${fmt.format(cnt)} attack${cnt === 1 ? "" : "s"} in the current selection attribute activity to ${gLabel}.` },
+            { from: gLabel, verb: "uses initial-access technique", to: tLabel, evGrade: "attributed", src: "MITRE ATT&CK / ransomware.live", note: gWays.length ? `${gLabel} maps to ${gWays.length} initial-access technique${gWays.length === 1 ? "" : "s"} in ATT&CK.` : "No initial-access technique mapped yet for this group.", rdf: `RDF: ${gLabel} ──cy:usesTechnique──▶ ${tLabel}` },
+            { from: tLabel, verb: "is mitigated by", to: mLabel, evGrade: topM ? "attributed" : "speculative", src: "MITRE ATT&CK mitigation mapping", note: topM ? `${mLabel} disrupts ${tLabel} across ATT&CK coverage.` : "No mitigation mapping recorded in ATT&CK for this technique.", rdf: `RDF: ${mLabel} ──cy:mitigates──▶ ${tLabel}` },
+          ], { links, claimLookupArgs: topT ? { hopIdx: 1, subjectKey: g, objectKey: topT, verb: "usesTechnique" } : null });
+        },
+      })), null,
       "A blank means no source here describes it for that group, not that the group does not use it.");
   } else {
     for (const id of ["c-mitigations", "c-groups-in"])
@@ -1321,8 +1442,10 @@ function renderAskTab() {
         el("pre", { text: ex.q }));
     });
     sparqlCard.replaceChildren(
-      el("div", { class: "head" }, el("div", {}, el("h3", { text: "Query directly with SPARQL" }),
-        el("p", { class: "sub", text: "Every fact is stored as an RDF 1.2 claim (one named graph per claim in QLever) with source, evidence grade, speaker and quote." }))),
+      el("div", { class: "head" },
+        el("div", {}, el("h3", { text: "Query directly with SPARQL" }),
+          el("p", { class: "sub", text: "Every fact is stored as an RDF 1.2 claim (one named graph per claim in QLever) with source, evidence grade, speaker and quote." })),
+        el("a", { class: "ws-btn ws-btn-sm primary", href: "explore.html#ws=builder", text: "Open Visual Query Builder →" })),
       ...items);
   }
 }

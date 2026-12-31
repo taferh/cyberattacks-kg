@@ -48,3 +48,5 @@
 | [0044](0044-ai-role-and-ai-incident-sources.md) | Expand AI involvement with an explicit AI role, and connect structured AI-incident sources |
 | [0045](0045-loze-upper-level-alignment.md) | Align cyberattacks-kg to the Loze upper-level ontology without rewriting claims |
 | [0046](0046-actionable-exposure-to-defence-graph.md) | Actionable layered Exposure-to-Defence graph and guided playbooks as the default explorer view |
+| [0047](0047-graph-native-use-cases.md) | Graph-native use-cases (conflict adjudication, 5-hop paths, OSV packages, group lineage) |
+| [0048](0048-graph-workspace-pathfinder-and-visual-sparql.md) | Graph Workspace (360° dossiers, multi-hop path finder, visual SPARQL builder), inline dashboard proofs, and /sparql workbench |

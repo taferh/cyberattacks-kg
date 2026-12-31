@@ -2149,7 +2149,9 @@ function drawGraph() {
 }
 
 function syncGraph() {
-  KG.build(D.ent, topSelection(), D.entClaims);
+  const sel = topSelection();
+  KG.build(D.ent, sel, D.entClaims);
+  if (typeof WS !== "undefined") WS.sync(sel);
   if (KG_UI.mode === "action") {
     if (AGVIEW) renderActionFlow();
     return;
@@ -2468,7 +2470,7 @@ async function main() {
     D = { rows: decodeRows(attacks), dict: attacks.dict, meta, ent: ent || {}, entClaims: entClaims || null };
     D.victims = new Map();  // name → its logo and best evidence grade, for the victim rows
     for (const r of D.rows) {
-      for (const f of ["source_kinds", "vulns", "vulns_inferred", "later_reported", "groups", "techniques", "types", "campaigns", "entry", "ai_roles"]) if (!r[f]) r[f] = [];
+      for (const f of ["source_kinds", "vulns", "vulns_inferred", "later_reported", "groups", "techniques", "types", "campaigns", "entry", "ai_roles", "disputed"]) if (!r[f]) r[f] = [];
       if (!r.named) continue;
       const v = D.victims.get(r.victim) || D.victims.set(r.victim, { logo: null, grade: null }).get(r.victim);
       v.logo = v.logo || r.logo;
@@ -2489,8 +2491,9 @@ async function main() {
     $("sparql-link").remove();
   }
   setupFilters();
-  D.ent = KG.build(D.ent, topSelection(), D.entClaims).ent;
-  drawGraph();
+  const initialSel = topSelection();
+  D.ent = KG.build(D.ent, initialSel, D.entClaims).ent;
+  if (typeof WS !== "undefined") WS.init(D, topSelection);
   drawClaims();
   update();
   const fromHash = () => {
@@ -2498,21 +2501,40 @@ async function main() {
     if (!raw) return;
     const params = new URLSearchParams(raw);
     const preferFree = params.get("mode") === "free";
+    const ws = params.get("ws");
+    const parseEnt = (s) => {
+      if (!s || !s.includes(":")) return null;
+      const idx = s.indexOf(":");
+      const kind = s.slice(0, idx), key = s.slice(idx + 1);
+      return (kind === "attack" || KG.KINDS[kind]) && key ? { kind, key } : null;
+    };
+
+    if (ws === "builder") {
+      if (typeof WS !== "undefined") WS.setTab("builder", { updateHash: false });
+      return;
+    }
+    if (ws === "paths") {
+      if (typeof WS !== "undefined") WS.openPaths(parseEnt(params.get("from")), parseEnt(params.get("to")));
+      return;
+    }
+    if (ws === "dossiers") {
+      const ent = parseEnt(params.get("e"));
+      if (typeof WS !== "undefined") {
+        if (ent) WS.openDossier(ent.kind, ent.key);
+        else WS.setTab("dossiers", { updateHash: false });
+      }
+      return;
+    }
 
     const pb = params.get("playbook");
     if (pb && PLAYBOOKS.some((x) => x.id === pb)) {
+      if (typeof WS !== "undefined") WS.setTab("canvas", { updateHash: false });
       KG_UI.mode = "action";
       KG_UI.playbook = pb;
       if (params.get("sector")) KG_UI.sector = params.get("sector");
       if (params.get("category")) KG_UI.category = params.get("category");
       if (params.get("cve")) KG_UI.cve = params.get("cve");
       if (params.has("role")) KG_UI.aiRole = params.get("role") || "";
-      const parseEnt = (s) => {
-        if (!s || !s.includes(":")) return null;
-        const idx = s.indexOf(":");
-        const kind = s.slice(0, idx), key = s.slice(idx + 1);
-        return KG.KINDS[kind] && key ? { kind, key } : null;
-      };
       const fEnt = parseEnt(params.get("from")), tEnt = parseEnt(params.get("to"));
       if (fEnt) KG_UI.connectFrom = fEnt;
       if (tEnt) KG_UI.connectTo = tEnt;
@@ -2525,18 +2547,24 @@ async function main() {
       return;
     }
 
+    if (ws === "canvas" || preferFree) {
+      if (typeof WS !== "undefined") WS.setTab("canvas", { updateHash: false });
+    }
+
     const pathParam = params.get("path");
     if (pathParam && pathParam.includes("~")) {
       const [rawA, rawB] = pathParam.split("~");
-      const ia = rawA.indexOf(":"), ib = rawB.indexOf(":");
-      const a = { kind: rawA.slice(0, ia), key: rawA.slice(ia + 1) };
-      const b = { kind: rawB.slice(0, ib), key: rawB.slice(ib + 1) };
-      if (KG.KINDS[a.kind] && a.key && KG.KINDS[b.kind] && b.key) {
+      const a = parseEnt(rawA), b = parseEnt(rawB);
+      if (a && b) {
         if (preferFree) {
+          if (typeof WS !== "undefined") WS.setTab("canvas", { updateHash: false });
           PATH.from = a; PATH.to = b;
           setGraphMode("free");
           if (PATH.inputs) { PATH.inputs.start.value = KG.name(a.kind, a.key); PATH.inputs.to.value = KG.name(b.kind, b.key); }
           connect();
+          document.querySelector(".kg-section").scrollIntoView({ behavior: "smooth", block: "start" });
+        } else if (typeof WS !== "undefined") {
+          WS.openPaths(a, b);
         } else {
           KG_UI.mode = "action";
           KG_UI.playbook = "connect";
@@ -2546,17 +2574,21 @@ async function main() {
           if (GV_FREE_HOST) GV_FREE_HOST.hidden = true;
           renderActionFlow();
         }
-        document.querySelector(".kg-section").scrollIntoView({ behavior: "smooth", block: "start" });
         return;
       }
     }
 
     const h = params.get("e");
     if (!h) return;
-    const i = h.indexOf(":"), kind = h.slice(0, i), key = h.slice(i + 1);
-    if (KG.KINDS[kind] && key) {
-      routeToEntity(kind, key, { preferFree });
-      document.querySelector(".kg-section").scrollIntoView({ behavior: "smooth", block: "start" });
+    const ent = parseEnt(h);
+    if (ent) {
+      if (!preferFree && ws !== "canvas" && typeof WS !== "undefined") {
+        WS.openDossier(ent.kind, ent.key);
+      } else if (ent.kind !== "attack") {
+        if (typeof WS !== "undefined") WS.setTab("canvas", { updateHash: false });
+        routeToEntity(ent.kind, ent.key, { preferFree });
+        document.querySelector(".kg-section").scrollIntoView({ behavior: "smooth", block: "start" });
+      }
     }
   };
   fromHash();

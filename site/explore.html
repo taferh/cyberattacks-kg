@@ -14,16 +14,14 @@
 <script src="vendor/d3-force.min.js" defer></script>
 <script src="graphview.js" defer></script>
 <script src="actiongraph.js" defer></script>
+<script src="workspace.js" defer></script>
 <script src="explore.js" defer></script>
 </head>
 <body class="viz-root">
 <header class="top">
   <div>
     <h1>Explore the graph</h1>
-    <p class="lede">The knowledge graph links attacks to the groups behind them, the weak points they come through, how they
-      operate and what stops them. Start from anything, open its links, and follow them; or ask how two things are
-      connected. Every line says how strong the evidence for it is. Below, build tables from the data model without
-      writing a query.</p>
+    <p class="lede">Inspect 360° entity dossiers with competing source claims, trace multi-hop paths between any two entities, build SHACL-guided SPARQL queries with automatic <code>GRAPH ?claim</code> evidence filters, or open the layered graph and model map.</p>
     <p class="meta" id="meta">Loading…</p>
   </div>
   <nav>
@@ -49,38 +47,53 @@
 </form>
 
 <main id="main">
-  <section class="kg-section">
-    <h2>The knowledge graph <span class="q">exposure to defence, with claim provenance on every link</span></h2>
-    <div class="card wide">
-      <div class="gv-tools" id="gv-tools"></div>
-      <div class="gv-action-strip" id="gv-action-strip" aria-live="polite"></div>
-      <div class="gv-wrap">
-        <div class="gv-canvas" id="gv"></div>
-        <aside class="gv-panel" id="gv-panel" aria-live="polite"></aside>
+  <div class="tabs-bar">
+    <div class="tabs" id="ws-tabs" role="tablist" aria-label="Graph workspace views">
+      <button type="button" role="tab" id="tab-ws-dossiers" aria-controls="panel-ws-dossiers" aria-selected="true" data-ws="dossiers" tabindex="0">1 · 360° Entity Dossiers</button>
+      <button type="button" role="tab" id="tab-ws-paths" aria-controls="panel-ws-paths" aria-selected="false" data-ws="paths" tabindex="-1">2 · Multi-Hop Path Finder</button>
+      <button type="button" role="tab" id="tab-ws-builder" aria-controls="panel-ws-builder" aria-selected="false" data-ws="builder" tabindex="-1">3 · Visual Query Builder (SPARQL)</button>
+      <button type="button" role="tab" id="tab-ws-canvas" aria-controls="panel-ws-canvas" aria-selected="false" data-ws="canvas" tabindex="-1">4 · Layered Graph &amp; Model Map</button>
+    </div>
+  </div>
+
+  <div role="tabpanel" id="panel-ws-dossiers" aria-labelledby="tab-ws-dossiers" class="ws-panel"></div>
+  <div role="tabpanel" id="panel-ws-paths" aria-labelledby="tab-ws-paths" class="ws-panel" hidden></div>
+  <div role="tabpanel" id="panel-ws-builder" aria-labelledby="tab-ws-builder" class="ws-panel" hidden></div>
+
+  <div role="tabpanel" id="panel-ws-canvas" aria-labelledby="tab-ws-canvas" class="ws-panel" hidden>
+    <section class="kg-section">
+      <h2>The knowledge graph <span class="q">exposure to defence, with claim provenance on every link</span></h2>
+      <div class="card wide">
+        <div class="gv-tools" id="gv-tools"></div>
+        <div class="gv-action-strip" id="gv-action-strip" aria-live="polite"></div>
+        <div class="gv-wrap">
+          <div class="gv-canvas" id="gv"></div>
+          <aside class="gv-panel" id="gv-panel" aria-live="polite"></aside>
+        </div>
+        <div class="gv-legend" id="gv-legend"></div>
+        <details class="gv-list" id="gv-list"><summary>What is on screen, as a list</summary><div></div></details>
       </div>
-      <div class="gv-legend" id="gv-legend"></div>
-      <details class="gv-list" id="gv-list"><summary>What is on screen, as a list</summary><div></div></details>
-    </div>
-  </section>
+    </section>
 
-  <section>
-    <h2>Build a table from the data model <span class="q">click a box</span></h2>
-    <figure class="card wide model" id="model"></figure>
-  </section>
+    <section>
+      <h2>Build a table from the data model <span class="q">click a box</span></h2>
+      <figure class="card wide model" id="model"></figure>
+    </section>
 
-  <section>
-    <h2>Your view</h2>
-    <div class="card wide">
-      <div class="builder" id="builder"></div>
-      <div id="view"></div>
-      <details class="query" id="query"><summary>The query behind this view (SPARQL)</summary><div></div></details>
-    </div>
-  </section>
+    <section>
+      <h2>Your view</h2>
+      <div class="card wide">
+        <div class="builder" id="builder"></div>
+        <div id="view"></div>
+        <details class="query" id="query"><summary>The query behind this view (SPARQL)</summary><div></div></details>
+      </div>
+    </section>
 
-  <section>
-    <h2>What each link is made of</h2>
-    <figure class="card wide" id="claims"></figure>
-  </section>
+    <section>
+      <h2>What each link is made of</h2>
+      <figure class="card wide" id="claims"></figure>
+    </section>
+  </div>
 </main>
 
 <aside id="detail" class="detail" hidden aria-label="Details">
@@ -89,7 +102,7 @@
 </aside>
 <div id="pop" class="pop" hidden role="dialog" aria-label="What to do with this box"></div>
 <div id="tip" class="tip" role="tooltip" hidden></div>
-<footer>Data: public sources, refreshed weekly. Code and decisions:
+<footer>Data: public sources, refreshed daily. Code and decisions:
   <a href="https://github.com/taferh/cyberattacks-kg">github.com/taferh/cyberattacks-kg</a>.</footer>
 </body>
 </html>

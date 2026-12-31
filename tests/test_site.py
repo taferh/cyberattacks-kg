@@ -24,7 +24,7 @@ def test_local_assets_exist(page):
 def test_scripts_parse_and_share_one_scope(tmp_path):
     """The pages load common.js and graph.js first, then their own script, as classic scripts sharing one global
     scope: a name declared twice would break the page, so they are checked together."""
-    common = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "graph.js", "graphview.js", "actiongraph.js"))
+    common = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "graph.js", "graphview.js", "actiongraph.js", "workspace.js"))
     for own in ("app.js", "explore.js"):
         both = tmp_path / f"common+graph+{own}"
         both.write_text(common + "\n" + (SITE / own).read_text(encoding="utf-8"), encoding="utf-8")
@@ -765,5 +765,305 @@ globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({})
     r_exp = subprocess.run(["node", str(explore_bundle)], capture_output=True, text=True)
     assert r_exp.returncode == 0, f"Explorer month smoke failed:\nSTDOUT: {r_exp.stdout}\nSTDERR: {r_exp.stderr}"
     assert "EXPLORER_MONTH_OK" in r_exp.stdout
+
+
+def test_dashboard_inline_why_proof_chains():
+    """Dashboard tables c-patch and c-groups-in expose expandable 3-hop Why? proofs and deep links to Graph Workspace."""
+    js = (SITE / "app.js").read_text(encoding="utf-8")
+    for token in (
+        "function renderInlineProofChain(",
+        "function expandableProofTable(",
+        "Why? (3 hops)",
+        "explore.html#ws=dossiers&e=",
+        "explore.html#ws=paths&from=",
+        "explore.html#ws=builder",
+    ):
+        assert token in js, f"Missing {token!r} in site/app.js"
+    html = (SITE / "explore.html").read_text(encoding="utf-8")
+    for token in ("tab-ws-dossiers", "tab-ws-paths", "tab-ws-builder", "tab-ws-canvas", "panel-ws-dossiers", "panel-ws-paths", "panel-ws-builder", "panel-ws-canvas"):
+        assert f'id="{token}"' in html, f"Missing #{token} in site/explore.html"
+    assert html.index('src="workspace.js"') < html.index('src="explore.js"')
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_workspace_dossiers_pathfinder_and_visual_sparql_dom_smoke(tmp_path):
+    """End-to-end Node.js DOM smoke test for workspace.js: 360° dossiers (rebrandOf, CVE timeline, conflict ledger),
+    multi-hop BFS path finder (multi-route, claimed vs attributed, swap verb reversal, honest no-path frontier skipping
+    taxonomy hubs), and SHACL-guided visual SPARQL builder (ADR 0020 GRAPH ?claim vs naive union leak detection,
+    angle-bracket IRIs with no slashes in prefixed names, and Trace path handoff)."""
+    harness = r"""
+"use strict";
+class ClassList {
+  constructor(el) { this._el = el; this._set = new Set(); }
+  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
+  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
+  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
+  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
+  toggle(c, force) {
+    const on = force === undefined ? !this._set.has(c) : Boolean(force);
+    if (on) this._set.add(c); else this._set.delete(c);
+    this._syncToAttr();
+    return on;
+  }
+  contains(c) { return this._set.has(c); }
+}
+class FakeNode {
+  constructor(tag, ns = null) {
+    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
+    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
+    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
+    this.value = ""; this.checked = false; this.clientWidth = 900;
+  }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
+  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
+  get className() { return this._attrs.class || ""; }
+  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
+  setAttribute(k, v) {
+    this._attrs[k] = String(v);
+    if (k === "class") this.classList._syncFromAttr(String(v));
+    if (k === "aria-selected") this._attrs["aria-selected"] = String(v);
+    if (k === "hidden") this.hidden = true;
+    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
+  }
+  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (n == null || n === false) continue;
+      if (Array.isArray(n)) { this.append(...n); continue; }
+      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
+      child.parentNode = this;
+      this.children.push(child);
+    }
+  }
+  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
+  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+  dispatch(ev, evtObj = {}) {
+    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
+    for (const fn of this.listeners[ev] || []) fn(e);
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    const out = [];
+    const match = (n) => {
+      if (sel.startsWith("[role=") && sel.endsWith("]")) {
+        const want = sel.slice(6, -1).replace(/^"|"$/g, "");
+        return n.getAttribute("role") === want;
+      }
+      if (sel.startsWith(".")) {
+        const classes = sel.slice(1).split(".").filter(Boolean);
+        return classes.every((c) => n.classList.contains(c));
+      }
+      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
+      return n.tagName.toLowerCase() === sel.toLowerCase();
+    };
+    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
+    walk(this);
+    return out;
+  }
+  focus() {}
+  scrollIntoView() {}
+}
+globalThis.Node = FakeNode;
+const ELEMENTS = new Map();
+function makeEl(id, tag = "div") {
+  const n = new FakeNode(tag);
+  n.setAttribute("id", id);
+  ELEMENTS.set(id, n);
+  return n;
+}
+const wsTabs = makeEl("ws-tabs");
+for (const [key, lbl] of [["dossiers", "1"], ["paths", "2"], ["builder", "3"], ["canvas", "4"]]) {
+  const b = new FakeNode("button");
+  b.setAttribute("id", "tab-ws-" + key);
+  b.setAttribute("role", "tab");
+  b.dataset.ws = key;
+  b.textContent = lbl;
+  wsTabs.append(b);
+  ELEMENTS.set("tab-ws-" + key, b);
+  makeEl("panel-ws-" + key, "section");
+}
+makeEl("tip");
+globalThis.document = {
+  createElement: (t) => new FakeNode(t),
+  createElementNS: (ns, t) => new FakeNode(t, ns),
+  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
+  getElementById: (id) => ELEMENTS.get(id) || null,
+  querySelector: (sel) => ELEMENTS.get(sel.replace(/^#/, "")) || null,
+  addEventListener: () => {},
+  body: new FakeNode("body"),
+};
+globalThis.window = globalThis;
+globalThis.location = { search: "", hash: "", pathname: "/explore.html", href: "https://example.test/explore.html", origin: "https://example.test" };
+globalThis.history = { replaceState: (_s, _t, u) => { if (u) globalThis.location.hash = u.includes("#") ? u.slice(u.indexOf("#")) : ""; } };
+Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async () => {} } }, configurable: true });
+globalThis.CYBERKG_CONFIG = { sparql: "https://space.example/sparql" };
+globalThis.SpaceWake = { wake: (opts) => opts && opts.onReady && opts.onReady() };
+globalThis.fetch = async (url) => {
+  if (String(url).includes("claims/attacks/")) {
+    return { ok: true, json: async () => ({
+      sources: { "src/a": { name: "Source A" }, "src/b": { name: "Source B" } },
+      attacks: {
+        "attack/conf1": {
+          claims: [
+            { p: "attackedBy", o: "Conti", g: "claimed", s: "src/a", q: "Conti leak post listed victim." },
+            { p: "attackedBy", o: "BlackBasta", g: "attributed", s: "src/b", q: "Researcher attributed incident to Black Basta." },
+          ],
+        },
+      },
+    }) };
+  }
+  return { ok: false, status: 404, json: async () => ({}) };
+};
+"""
+    scripts = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "graph.js", "workspace.js"))
+    driver = r"""
+(async () => {
+  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
+  const D = {
+    meta: {
+      attacks: 3, first_date: "2023-01-01", last_date: "2026-12-30",
+      id_base: "https://taferh.github.io/cyberattack-dashboard/id/",
+      vocab_base: "https://taferh.github.io/cyberattack-dashboard/vocab/",
+    },
+    dict: {
+      "group/conti": { name: "Conti" },
+      "group/blackbasta": { name: "BlackBasta" },
+      "group/lockbit": { name: "LockBit" },
+      "vuln/cve-2023-48022": { name: "CVE-2023-48022" },
+      "vuln/cve-2023-34362": { name: "CVE-2023-34362" },
+      "vuln/cve-2025-99999": { name: "CVE-2025-99999" },
+      "package/pypi/ray": { name: "pypi/ray" },
+      "package/gh/tj-actions": { name: "tj-actions/changed-files" },
+      "technique/t1190": { name: "Exploit Public-Facing Application" },
+      "technique/t1078": { name: "Valid Accounts" },
+      "mitigation/m1051": { name: "Update Software" },
+      "mitigation/m1026": { name: "Privileged Account Management" },
+      "sector/healthcare": { name: "Healthcare" },
+      "category/ci-cd": { name: "CI/CD" },
+      "weakness/cwe-284": { name: "CWE-284" },
+      "ai-role/unsanctioned-agent": { name: "Unsanctioned agent" },
+    },
+    ent: {
+      groups: {
+        "group/conti": { name: "Conti", first: "2020-01", last: "2022-05", cves: { "vuln/cve-2023-48022": "attributed" }, techniques: ["technique/t1190", "technique/t1078"], software: [], rebrand_of: [] },
+        "group/blackbasta": { name: "BlackBasta", first: "2022-04", last: "2026-12", cves: { "vuln/cve-2023-48022": "claimed" }, techniques: ["technique/t1190", "technique/t1078"], software: [], rebrand_of: ["group/conti"] },
+        "group/lockbit": { name: "LockBit", first: "2019-09", last: "2026-12", cves: { "vuln/cve-2023-34362": "confirmed" }, techniques: ["technique/t1190"], software: [], rebrand_of: [] },
+      },
+      vulns: {
+        "vuln/cve-2023-48022": { cve: "CVE-2023-48022", cvss: 9.8, kev: "2023-12-01", published: "2023-11-15", vendor: "Anyscale", product: "Ray", category: "category/ci-cd", cwe: ["weakness/cwe-284"], packages: ["package/pypi/ray"] },
+        "vuln/cve-2023-34362": { cve: "CVE-2023-34362", cvss: 9.8, kev: "2023-06-02", published: "2023-05-31", vendor: "Progress", product: "MOVEit", category: "category/ci-cd", cwe: [], packages: [] },
+        "vuln/cve-2025-99999": { cve: "CVE-2025-99999", cvss: 8.5, kev: null, published: "2025-03-14", vendor: "tj-actions", product: "changed-files", category: "category/ci-cd", cwe: [], packages: ["package/gh/tj-actions"] },
+      },
+      packages: {
+        "package/pypi/ray": { name: "ray", purl: "pkg:pypi/ray", ecosystem: "PyPI", vulns: ["vuln/cve-2023-48022"] },
+        "package/gh/tj-actions": { name: "tj-actions/changed-files", purl: "pkg:github/tj-actions/changed-files", ecosystem: "GitHub Actions", vulns: ["vuln/cve-2025-99999"] },
+      },
+      techniques: {
+        "technique/t1190": { name: "Exploit Public-Facing Application", tactics: ["initial-access"], mitigations: ["mitigation/m1051"] },
+        "technique/t1078": { name: "Valid Accounts", tactics: ["initial-access"], mitigations: ["mitigation/m1026"] },
+      },
+      mitigations: {
+        "mitigation/m1051": { id: "M1051", name: "Update Software" },
+        "mitigation/m1026": { id: "M1026", name: "Privileged Account Management" },
+      },
+      campaigns: {},
+      weaknesses: { "weakness/cwe-284": { name: "CWE-284" } },
+      categories: { "category/ci-cd": { name: "CI/CD" } },
+      software: {},
+    },
+    entClaims: {
+      sources: { "src/misp": { name: "MISP Galaxy" } },
+      entities: {
+        "group/blackbasta": [{ p: "rebrandOf", o: "group/conti", g: "attributed", s: "src/misp", q: "Black Basta emerged as a Conti successor." }],
+      },
+    },
+    rows: [
+      { id: "attack/conf1", date: "2024-02-01", victim: "Mercy Health", named: true, victim_grade: "claimed", group_grade: "claimed", sector: "sector/healthcare", country: "US", groups: ["group/conti"], vulns: ["vuln/cve-2023-48022"], vulns_inferred: [], techniques: ["technique/t1190"], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [], disputed: ["attackedBy"] },
+      { id: "attack/ai1", date: "2025-05-01", victim: "AgentCo", named: true, victim_grade: "confirmed", group_grade: "attributed", sector: "sector/healthcare", country: "US", groups: ["group/blackbasta"], vulns: [], vulns_inferred: [], techniques: ["technique/t1078"], entry: [], types: [], campaigns: [], ai_roles: ["ai-role/unsanctioned-agent"], swarm: [], source_kinds: [], disputed: [] },
+    ],
+  };
+
+  D.ent = KG.build(D.ent, D.rows, D.entClaims).ent;
+  WS.init(D, () => D.rows);
+
+  // 1. Tab 1: 360° Dossiers (rebrandOf lineage + Attack Claim Conflict Ledger)
+  WS.openDossier("group", "group/conti");
+  await new Promise((r) => setTimeout(r, 15));
+  const dText = $("panel-ws-dossiers").textContent;
+  assert(dText.includes("BlackBasta"), "Conti dossier shows rebrand successor BlackBasta");
+  assert(dText.includes("Conflict"), "Dossier surfaces Attack Claim Conflict Ledger for disputed attack");
+
+  WS.openDossier("vuln", "vuln/cve-2023-48022");
+  const vText = $("panel-ws-dossiers").textContent;
+  assert(vText.includes("2023-11-15") && vText.includes("2023-12-01"), "Vuln dossier shows published and KEV exploitation timeline");
+
+  // 2. Tab 2: Multi-Hop Path Finder
+  const rayToMit = WS.findPaths("package|package/pypi/ray", "mitigation|mitigation/m1051", 5, "speculative");
+  assert(rayToMit.routes.length >= 1, "pypi/ray reaches M1051");
+  assert(rayToMit.routes[0].length === 4, "Expected 4-hop ray->CVE->group->T1190->M1051, got " + rayToMit.routes[0].length);
+
+  // Swap direction keeps plain-English verbs and never emits "← ... →"
+  const rev = WS.findPaths("mitigation|mitigation/m1051", "package|package/pypi/ray", 5, "speculative");
+  assert(rev.routes.length >= 1 && rev.routes[0].length === 4, "Reversed path still 4 hops");
+  for (const st of rev.routes[0].steps) {
+    const v = WS.verbFor(st.p, st.dir);
+    assert(!v.includes("←") && !v.includes("→"), "Verb must be plain English without arrows: " + v);
+  }
+
+  // Conti -> Healthcare (2 hops via Mercy Health) respects claimed vs attributed floor
+  const chClaimed = WS.findPaths("group|group/conti", "sector|sector/healthcare", 2, "claimed");
+  const chAttr = WS.findPaths("group|group/conti", "sector|sector/healthcare", 2, "attributed");
+  assert(chClaimed.routes.length >= 1, "Conti connects to Healthcare at claimed+");
+  assert(chClaimed.routes[0].weakestGrade === "claimed", "Weakest hop is claimed");
+  assert(chAttr.routes.length === 0 && chAttr.filteredOutCount > 0, "Attributed filter hides claimed path and reports filteredOutCount");
+
+  // Honest graph boundary: isolated package tj-actions MUST NOT bridge to LockBit via shared category/ci-cd
+  const iso = WS.findPaths("package|package/gh/tj-actions", "group|group/lockbit", 5, "speculative");
+  assert(iso.routes.length === 0, "tj-actions must NOT bridge to LockBit through category/ci-cd taxonomy hub");
+  assert(iso.frontier && iso.frontier.totalReachable >= 1, "Frontier reports reachable CVE neighbor");
+
+  // 3. Tab 3: Visual Query Builder (SPARQL compiler & live evaluator)
+  const qbp = WS._qbPresets();
+  const notPreset = qbp.find((p) => p.id === "unexploited-osv-cves").spec;
+  const notSql = WS.compileSparql(notPreset).sparql;
+  assert(notSql.includes("FILTER NOT EXISTS"), "OSV unexploited preset emits FILTER NOT EXISTS");
+  const notRes = WS.evaluateQuery(notPreset);
+  assert(notRes.rows.some((r) => r.root && r.root.key === "package/gh/tj-actions"), "tj-actions matches unexploited OSV query");
+  assert(!notRes.rows.some((r) => r.root && r.root.key === "package/pypi/ray"), "pypi/ray excluded because CVE-2023-48022 is exploited");
+
+  // ADR 0020 GRAPH ?claim vs Naive Union leak detection
+  const cveSpec = qbp.find((p) => p.id === "groups-exploiting-cves").spec;
+  const namedSql = WS.compileSparql(cveSpec).sparql;
+  const unionSql = WS.compileSparql({ ...cveSpec, sparqlMode: "union" }).sparql;
+  const namedNoComments = namedSql.split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
+  const unionNoComments = unionSql.split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
+  assert(/GRAPH \?c\d+/.test(namedNoComments) && namedNoComments.includes("FILTER (?g"), "Named-graph SPARQL wraps hops in GRAPH ?cN + FILTER");
+  assert(!/GRAPH \?c/.test(unionNoComments), "Naive union SPARQL omits GRAPH ?c");
+  assert(!/cy:\w*\/|vocab:\w*\//.test(namedNoComments), "Prefixed local names must not contain slashes");
+
+  const leakNamed = WS.evaluateQuery({ ...cveSpec, sparqlMode: "named-graphs", minGrade: "attributed" });
+  const leakUnion = WS.evaluateQuery({ ...cveSpec, sparqlMode: "union", minGrade: "attributed" });
+  assert(leakUnion.rows.length > leakNamed.rows.length, "Naive union leaks BlackBasta claimed CVE edge");
+  assert(leakUnion.rows.some((r) => r.root && r.root.key === "group/blackbasta") && !leakNamed.rows.some((r) => r.root && r.root.key === "group/blackbasta"), "BlackBasta claimed CVE edge appears only in naive union mode");
+
+  // OPTIONAL + sector cy:victim indirection
+  const optSpec = qbp.find((p) => p.id === "conti-rebrand-attacks").spec;
+  const optSql = WS.compileSparql(optSpec).sparql;
+  assert(optSql.includes("OPTIONAL {") && optSql.includes("cy:victim") && optSql.includes("cy:sector"), "Emits OPTIONAL + cy:victim/cy:sector indirection");
+  assert(optSql.includes("<https://taferh.github.io/cyberattack-dashboard/id/group/conti>"), "Uses angle-bracket IRI for group/conti");
+
+  // Trace path -> handoff switches to Path Finder tab
+  WS.openPaths({ kind: "group", key: "group/conti" }, { kind: "mitigation", key: "mitigation/m1051" });
+  assert(WS._state.tab === "paths" && WS._state.pathFrom === "group|group/conti" && WS._state.pathTo === "mitigation|mitigation/m1051", "openPaths handoff sets tab and endpoints");
+
+  console.log("WORKSPACE_SMOKE_OK");
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+    bundle = tmp_path / "workspace_smoke.js"
+    bundle.write_text(harness + "\n" + scripts + "\n" + driver, encoding="utf-8")
+    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
+    assert r.returncode == 0, f"Workspace smoke test failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
+    assert "WORKSPACE_SMOKE_OK" in r.stdout
 
 
