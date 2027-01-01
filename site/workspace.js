@@ -158,6 +158,7 @@ const WS = (() => {
     qbPresetId: "conti-rebrand-attacks",
     qb: null,
     qbCopied: false,
+    qbLens: "query",
     canvasReady: false,
   };
 
@@ -1430,12 +1431,47 @@ const WS = (() => {
         }))))
         : el("p", { class: "ws-sub", style: "padding:12px;", text: `0 matching results at “${qb.minGrade}” or better.` });
     }
+    const qbLensChoices = [
+      ["query", "Query Table"],
+      ["map", "World Map"],
+      ["trend", "Monthly Trend"],
+      ["bars", "Top Breakdown"],
+      ["matrix", "Coverage Matrix"],
+    ];
+    const hasCharts = typeof Charts !== "undefined";
+    const activeQbLens = hasCharts ? (S.qbLens || "query") : "query";
+    const qbLensBar = hasCharts ? el("div", { class: "ws-qb-lens-bar lens-bar", role: "tablist", "aria-label": "Query result visualization lens" },
+      qbLensChoices.map(([lk, lbl]) => el("button", {
+        type: "button",
+        role: "tab",
+        class: "lens-pill" + (activeQbLens === lk ? " on" : ""),
+        "data-lens": lk,
+        "aria-selected": String(activeQbLens === lk),
+        text: lbl,
+        onclick: () => { S.qbLens = lk; renderBuilder(); },
+      }))) : null;
+
+    let resContent = body;
+    if (hasCharts && activeQbLens !== "query") {
+      const lensHost = el("div", { class: "ws-qb-lens-host", style: "padding:12px 16px;" });
+      Charts.renderLensCard(lensHost, {
+        scope: { mode: "qb", qb },
+        lens: activeQbLens,
+        rows: selRows,
+        meta: dataRef && dataRef.meta,
+        onLensChange: (l) => { S.qbLens = l === "table" ? "query" : l; },
+        onOpenAttack: (r) => { if (typeof openAttackDetail === "function") openAttackDetail(r); },
+      });
+      resContent = lensHost;
+    }
+
     const resCard = el("div", { class: "ws-card", style: "padding:0;overflow:hidden;" },
       el("div", { class: "ws-card-head", style: "padding:12px 16px;margin:0;border-bottom:1px solid var(--grid);" },
         el("div", {}, el("h3", { text: "3. Live results (browser preview over full view)" }),
           el("p", { class: "ws-sub", text: `Runs instantly over ${fmt.format(selRows.length)} filtered attacks and ${fmt.format(nodesMap.size)} graph nodes.` })),
         el("strong", { text: qb.aggMode === "count" ? `${(res.grouped || []).length} groups` : `${fmt.format(res.rows.length)} rows${res.rows.length > 100 ? " (first 100)" : ""}` })),
-      body);
+      qbLensBar,
+      resContent);
 
     host.replaceChildren(intro, el("div", { class: "ws-qb-layout" }, treeCard, sparqlCard), resCard);
   }

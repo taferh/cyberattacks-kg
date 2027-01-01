@@ -1947,8 +1947,44 @@ function inspectInFreeGraph(kind, key) {
   setGraphMode("free", { focus: { kind, key } });
 }
 
+const LENS_STATE = { scope: { mode: "entities", entities: [] }, lens: null };
+const LENS_SKIP_KINDS = new Set(["more", "context"]);
+
+function _nodesToScope(nodes) {
+  const ents = [];
+  const seen = new Set();
+  for (const nd of nodes || []) {
+    if (!nd || !nd.kind || !nd.key || LENS_SKIP_KINDS.has(nd.kind)) continue;
+    const id = `${nd.kind}|${nd.key}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    ents.push({ kind: nd.kind, key: nd.key });
+  }
+  return { mode: "entities", entities: ents };
+}
+
+function renderLensDock(scopeOverride) {
+  if (typeof Charts === "undefined") return;
+  const dock = $("gv-lens-dock");
+  if (!dock || !D) return;
+  if (scopeOverride !== undefined) LENS_STATE.scope = scopeOverride;
+  const scope = LENS_STATE.scope || { mode: "entities", entities: [] };
+  Charts.renderLensCard(dock, {
+    scope,
+    lens: LENS_STATE.lens || undefined,
+    rows: topSelection(),
+    meta: D.meta,
+    region: S.region,
+    fromYear: S.from,
+    toYear: S.to,
+    onLensChange: (l) => { LENS_STATE.lens = l; },
+    onOpenAttack: (r) => openAttackDetail(r),
+  });
+}
+
 async function actionNodePanel(node, ctx) {
   drawList();
+  renderLensDock(node ? _nodesToScope([node]) : { mode: "entities", entities: [] });
   const panel = $("gv-panel");
   if (!node) {
     renderPlaybookBrief(CURRENT_PB);
@@ -2101,6 +2137,7 @@ function renderActionFlow({ selectNodeId = null } = {}) {
   } else {
     renderPlaybookBrief(pb);
     drawList();
+    renderLensDock({ mode: "entities", entities: [] });
   }
   renderGraphLegend();
 }
@@ -2248,16 +2285,22 @@ function drawGraph() {
 }
 
 function syncGraph() {
+  const prevScope = LENS_STATE.scope;
   const sel = topSelection();
   KG.build(D.ent, sel, D.entClaims);
   if (typeof WS !== "undefined") WS.sync(sel);
   if (KG_UI.mode === "action") {
     if (AGVIEW) renderActionFlow();
+    if (prevScope && prevScope.entities && prevScope.entities.length) renderLensDock(prevScope);
     return;
   }
-  if (!GVIEW) return;
-  if (GVIEW.mode === "paths" && PATH.from && PATH.to) { connect(); return; }
-  if (PATH.from) { GVIEW.focus(PATH.from.kind, PATH.from.key); return; }
+  if (!GVIEW) { renderLensDock(prevScope); return; }
+  if (GVIEW.selectedSet && GVIEW.selectedSet.size > 1) {
+    renderLensDock(prevScope);
+    return;
+  }
+  if (GVIEW.mode === "paths" && PATH.from && PATH.to) { connect(); renderLensDock(prevScope); return; }
+  if (PATH.from) { GVIEW.focus(PATH.from.kind, PATH.from.key); renderLensDock(prevScope); return; }
   const sectors = KG.all("sector"), first = sectors.find(([k]) => k === "sector/healthcare") || sectors[0];
   if (first) {
     PATH.from = { kind: "sector", key: first[0] };
@@ -2267,6 +2310,7 @@ function syncGraph() {
     GVIEW.clear();
     graphPanel(null, null, null);
   }
+  renderLensDock(prevScope);
 }
 
 function connect() {
@@ -2394,7 +2438,27 @@ async function edgePanel(link, nodeA, nodeB) {
 function graphPanel(kind, key, n) {
   drawList();
   const panel = $("gv-panel");
+  if (GVIEW && GVIEW.selectedSet && GVIEW.selectedSet.size > 1) {
+    const selNodes = [...GVIEW.selectedSet].map((sid) => GVIEW.nodes.get(sid)).filter(Boolean);
+    const scope = _nodesToScope(selNodes);
+    renderLensDock(scope);
+    const proj = typeof Charts !== "undefined" ? Charts.projectScope(scope, topSelection(), D && D.meta) : null;
+    const dockEl = $("gv-lens-dock");
+    return panel.replaceChildren(...[
+      el("p", { class: "sub", text: `Multi-selection (${selNodes.length} nodes)` }),
+      el("h3", { text: `${selNodes.length} entities selected` }),
+      el("p", { class: "note", text: "Combined with OR within the same kind and AND across distinct kinds." }),
+      proj ? el("p", { text: `${fmt.format(proj.rows.length)} matching attack${proj.rows.length === 1 ? "" : "s"} in the current filter window.` }) : null,
+      proj && proj.indirect ? el("p", { class: "lens-indirect-note", text: `Indirect projection via: ${proj.via}` }) : null,
+      el("p", { class: "tags" }, selNodes.slice(0, 12).map((nd) =>
+        el("span", { class: `tag fam-${agFamily(nd)}` }, el("span", { class: "glyph", text: agGlyph(nd) }), nd.label))),
+      el("p", { class: "actions" },
+        el("button", { type: "button", class: "toggle", text: "Visualize below ↓", onclick: () => { if (dockEl) dockEl.scrollIntoView({ behavior: "smooth", block: "start" }); } }),
+        el("button", { type: "button", class: "toggle", text: "Hide selected", onclick: () => { GVIEW.hideSelected(); drawList(); } })),
+    ].filter(Boolean));
+  }
   if (!kind) {
+    renderLensDock({ mode: "entities", entities: [] });
     if (GVIEW && GVIEW.mode === "paths") return;
     return panel.replaceChildren(el("p", { class: "sub", text: "Nothing selected" }),
       el("p", { text: "Click a node to inspect it, or click any edge to read its supporting claims. Double-click a node, or use “Show its links”, to open its neighbours." }),
@@ -2404,6 +2468,7 @@ function graphPanel(kind, key, n) {
           el("span", { class: "glyph", text: KG.glyph(k, top[0]) }), `${d.label}: ${KG.name(k, top[0])}`) : null;
       })));
   }
+  renderLensDock(_nodesToScope([{ kind, key }]));
   const id = gvId(kind, key), pairs = KG.facts(kind, key).filter(([, v]) => v != null && v !== "");
   const blocks = KG.links(kind, key);
   const notable = notableAttacksBlock(attacksForEntity(kind, key), { limit: 6, title: "Notable attacks" });
@@ -2565,7 +2630,11 @@ async function main() {
   document.body.classList.add("loading");
   try {
     const get = async (f, optional) => { const r = await fetch(CFG.data + f); if (!r.ok) { if (optional) return null; throw new Error(`${f}: ${r.status}`); } return r.json(); };
-    const [attacks, meta, ent, entClaims] = await Promise.all([get("attacks.json"), get("meta.json"), get("entities.json", true), get("claims/entities.json", true)]);
+    const [attacks, meta, ent, entClaims, world] = await Promise.all([
+      get("attacks.json"), get("meta.json"), get("entities.json", true), get("claims/entities.json", true),
+      fetch("world.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
+    if (typeof Charts !== "undefined") Charts.setWorld(world);
     D = { rows: decodeRows(attacks), dict: attacks.dict, meta, ent: ent || {}, entClaims: entClaims || null };
     D.victims = new Map();  // name → its logo and best evidence grade, for the victim rows
     for (const r of D.rows) {

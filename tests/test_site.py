@@ -24,7 +24,7 @@ def test_local_assets_exist(page):
 def test_scripts_parse_and_share_one_scope(tmp_path):
     """The pages load common.js and graph.js first, then their own script, as classic scripts sharing one global
     scope: a name declared twice would break the page, so they are checked together."""
-    common = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "graph.js", "graphview.js", "actiongraph.js", "workspace.js"))
+    common = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js", "graphview.js", "actiongraph.js", "workspace.js"))
     for own in ("app.js", "explore.js"):
         both = tmp_path / f"common+graph+{own}"
         both.write_text(common + "\n" + (SITE / own).read_text(encoding="utf-8"), encoding="utf-8")
@@ -204,12 +204,14 @@ def test_dashboard_progressive_disclosure_and_more_filters():
 
 
 def test_dashboard_line_chart_and_daily_footer():
-    """Monthly trend uses an SVG line chart (lineSeries) and the footer reflects daily refresh."""
+    """Monthly trend uses an SVG line chart (lineSeries) from charts.js and the footer reflects daily refresh."""
     html = (SITE / "index.html").read_text(encoding="utf-8")
-    js = (SITE / "app.js").read_text(encoding="utf-8")
-    assert "function lineSeries(" in js
-    assert "lineSeries(b, series)" in js
-    assert 'el("svg:path", { class: "line"' in js
+    charts_js = (SITE / "charts.js").read_text(encoding="utf-8")
+    app_js = (SITE / "app.js").read_text(encoding="utf-8")
+    combined = charts_js + "\n" + app_js
+    assert "function lineSeries(" in combined
+    assert "lineSeries(b, series)" in app_js
+    assert 'el("svg:path", { class: "line"' in combined
     assert "refreshed daily" in html
     assert "refreshed weekly" not in html
 
@@ -648,7 +650,7 @@ globalThis.history = { replaceState: () => {} };
 globalThis.innerWidth = 1280;
 globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
 """
-    common_js = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "graph.js"))
+    common_js = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js"))
     app_src = (SITE / "app.js").read_text(encoding="utf-8")
     assert app_src.rstrip().endswith("main();")
     app_driver = r"""
@@ -1497,6 +1499,576 @@ globalThis.d3 = {
     r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
     assert r.returncode == 0, f"GraphView full patterns smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
     assert "GRAPHVIEW_FULL_PATTERNS_OK" in r.stdout
+
+
+def test_charts_js_extracted_and_loaded_in_order():
+    """Shared chart primitives (monthName, lineSeries, worldMap) live once in site/charts.js and both
+    index.html and explore.html load charts.js after common.js and before their page scripts."""
+    charts_js = (SITE / "charts.js").read_text(encoding="utf-8")
+    app_js = (SITE / "app.js").read_text(encoding="utf-8")
+    for fn in ("function monthName(", "function lineSeries(", "function worldMap("):
+        assert fn in charts_js, f"{fn} missing from site/charts.js"
+        assert fn not in app_js, f"{fn} still duplicated in site/app.js"
+    assert "const Charts =" in charts_js
+    assert "Charts.setWorld(WORLD)" in app_js
+
+    idx_html = (SITE / "index.html").read_text(encoding="utf-8")
+    assert idx_html.index('src="common.js"') < idx_html.index('src="charts.js"') < idx_html.index('src="app.js"')
+
+    exp_html = (SITE / "explore.html").read_text(encoding="utf-8")
+    assert exp_html.index('src="common.js"') < exp_html.index('src="charts.js"') < exp_html.index('src="explore.js"')
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_charts_project_scope_algebra_and_indirect_bridges(tmp_path):
+    """Charts.projectScope implements conjunct-of-disjuncts (OR within same kind, AND across distinct kinds),
+    bridges indirect reference entities (package, weakness, category, vendor, software, technique, mitigation,
+    mcampaign) onto Attacks with indirect: true and a descriptive via string, and projects Visual Query Builder
+    specs via WS.evaluateQuery."""
+    shim = r"""
+"use strict";
+globalThis.window = globalThis;
+globalThis.document = {
+  createElement: () => ({ setAttribute() {}, append() {}, replaceChildren() {}, addEventListener() {}, style: {} }),
+  createElementNS: () => ({ setAttribute() {}, append() {}, addEventListener() {}, style: {} }),
+  createTextNode: (t) => ({ _text: String(t) }),
+  getElementById: () => null,
+};
+globalThis.innerWidth = 1280;
+"""
+    scripts = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js"))
+    driver = r"""
+(() => {
+  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
+  const ent = {
+    groups: {
+      "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-1": "attributed" }, techniques: ["technique/t1190"], software: ["software/s01"] },
+      "group/beta":  { name: "BetaSpider", cves: { "vuln/cve-2": "claimed" }, techniques: ["technique/t1078"], software: [] },
+      "group/gamma": { name: "GammaCrew", cves: {}, techniques: ["technique/t1059"], software: [] },
+    },
+    vulns: {
+      "vuln/cve-1": { cve: "CVE-2025-1111", vendor: "AcmeNet", category: "product-category/vpn", cwe: ["weakness/cwe-78"], packages: ["pkg/libvpn"] },
+      "vuln/cve-2": { cve: "CVE-2025-2222", vendor: "MailCorp", category: "product-category/email", cwe: ["weakness/cwe-89"], packages: [] },
+    },
+    packages: {
+      "pkg/libvpn": { purl: "pkg:npm/libvpn", name: "libvpn", vulns: ["vuln/cve-1"] },
+    },
+    weaknesses: { "weakness/cwe-78": "OS Command Injection", "weakness/cwe-89": "SQL Injection" },
+    categories: { "product-category/vpn": "VPN", "product-category/email": "Email" },
+    software: { "software/s01": { name: "CobaltFake" } },
+    techniques: {
+      "technique/t1190": { id: "T1190", name: "Exploit Public-Facing App", mitigations: ["mitigation/m1048"] },
+      "technique/t1078": { id: "T1078", name: "Valid Accounts", mitigations: ["mitigation/m1032"] },
+      "technique/t1059": { id: "T1059", name: "Command Interpreter", mitigations: [] },
+    },
+    mitigations: {
+      "mitigation/m1048": { id: "M1048", name: "App Isolation" },
+      "mitigation/m1032": { id: "M1032", name: "MFA" },
+    },
+    campaigns: {
+      "campaign/c0001": { id: "C0001", name: "VPN Storm", first: "2026-01", last: "2026-03", groups: ["group/alpha"], cves: { "vuln/cve-1": "attributed" } },
+    },
+  };
+  const rows = [
+    { id: "attack/1", date: "2026-01-10", victim: "HealthOne", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: ["vuln/cve-1"], vulns_inferred: [], techniques: ["technique/t1190"], entry: ["entry-point/phish"], types: ["attack-type/ransomware"], campaigns: ["camp/1"], ai_roles: ["ai-role/weapon"] },
+    { id: "attack/2", date: "2026-02-10", victim: "FinOne",    named: true, victim_grade: "claimed",   sector: "sector/finance",    country: "GB", groups: ["group/alpha"], vulns: [], vulns_inferred: ["vuln/cve-1"], techniques: [], entry: [], types: ["attack-type/ransomware"], campaigns: [], ai_roles: [] },
+    { id: "attack/3", date: "2026-03-10", victim: "SECRET PERSON", named: false, victim_grade: "confirmed", sector: "sector/healthcare", country: "DE", groups: ["group/beta"], vulns: ["vuln/cve-2"], vulns_inferred: [], techniques: ["technique/t1078"], entry: [], types: ["attack-type/theft"], campaigns: [], ai_roles: [] },
+    { id: "attack/4", date: "2026-04-10", victim: "TechOne",   named: true, victim_grade: "attributed", sector: "sector/tech",       country: "FR", groups: ["group/gamma"], vulns: [], vulns_inferred: [], techniques: ["technique/t1059"], entry: [], types: ["attack-type/theft"], campaigns: [], ai_roles: [] },
+  ];
+  const meta = { last_date: "2026-04-10", generated: "2026-04-12T00:00:00Z" };
+  globalThis.D = { dict: { "sector/healthcare": { name: "Healthcare" }, "sector/finance": { name: "Finance" }, "sector/tech": { name: "Tech" }, "ai-role/weapon": { name: "Weapon" } }, ent };
+  KG.build(ent, rows, null);
+
+  // 1. OR within same kind
+  const orGroups = Charts.projectScope({ mode: "entities", entities: [{ kind: "group", key: "group/alpha" }, { kind: "group", key: "group/beta" }] }, rows, meta);
+  assert(orGroups.rows.map((r) => r.id).join(",") === "attack/1,attack/2,attack/3", "OR within group failed: " + orGroups.rows.map((r) => r.id));
+  assert(orGroups.indirect === false, "Direct group projection must have indirect=false");
+
+  // 2. AND across distinct kinds (conjunct-of-disjuncts)
+  const andScope = Charts.projectScope({
+    mode: "entities",
+    entities: [
+      { kind: "group", key: "group/alpha" },
+      { kind: "group", key: "group/beta" },
+      { kind: "sector", key: "sector/healthcare" },
+    ],
+  }, rows, meta);
+  assert(andScope.rows.map((r) => r.id).join(",") === "attack/1,attack/3", "Conjunct-of-disjuncts failed: " + andScope.rows.map((r) => r.id));
+  assert(andScope.indirect === false, "Direct group+sector must have indirect=false");
+
+  // 3. Direct kinds: region, entry, type, campaign, attack, ai_role
+  assert(Charts.projectScope({ mode: "entities", entities: [{ kind: "region", key: "europe" }] }, rows, meta).rows.map((r) => r.id).join(",") === "attack/2,attack/3,attack/4", "region filter");
+  assert(Charts.projectScope({ mode: "entities", entities: [{ kind: "entry", key: "entry-point/phish" }] }, rows, meta).rows.map((r) => r.id).join(",") === "attack/1", "entry filter");
+  assert(Charts.projectScope({ mode: "entities", entities: [{ kind: "type", key: "attack-type/theft" }] }, rows, meta).rows.map((r) => r.id).join(",") === "attack/3,attack/4", "type filter");
+  assert(Charts.projectScope({ mode: "entities", entities: [{ kind: "campaign", key: "camp/1" }] }, rows, meta).rows.map((r) => r.id).join(",") === "attack/1", "campaign filter");
+  assert(Charts.projectScope({ mode: "entities", entities: [{ kind: "attack", key: "attack/4" }] }, rows, meta).rows.map((r) => r.id).join(",") === "attack/4", "attack filter");
+
+  // 4. Indirect reference kinds via KG
+  const checkIndirect = (kind, key, expectedIds) => {
+    const p = Charts.projectScope({ mode: "entities", entities: [{ kind, key }] }, rows, meta);
+    assert(p.indirect === true, `${kind} must set indirect=true`);
+    assert(typeof p.via === "string" && p.via.length > 0, `${kind} must provide via bridge path`);
+    assert(p.rows.map((r) => r.id).join(",") === expectedIds, `${kind}:${key} expected ${expectedIds}, got ${p.rows.map((r) => r.id)}`);
+  };
+  checkIndirect("package", "pkg/libvpn", "attack/1,attack/2");
+  checkIndirect("weakness", "weakness/cwe-78", "attack/1,attack/2");
+  checkIndirect("category", "product-category/email", "attack/3");
+  checkIndirect("vendor", "AcmeNet", "attack/1,attack/2");
+  checkIndirect("software", "software/s01", "attack/1,attack/2");
+  checkIndirect("technique", "technique/t1059", "attack/4");
+  checkIndirect("mitigation", "mitigation/m1032", "attack/3");
+  checkIndirect("mcampaign", "campaign/c0001", "attack/1,attack/2");
+
+  // 5. QB mode (attack root & group root)
+  globalThis.WS = {
+    evaluateQuery: (qb) => {
+      if (qb.rootKind === "attack") return { rows: [{ root: { kind: "attack", key: "attack/1" } }, { root: { kind: "attack", key: "attack/3" } }] };
+      return { rows: [{ root: { kind: "group", key: "group/beta" } }] };
+    },
+  };
+  const qbAtk = Charts.projectScope({ mode: "qb", qb: { rootKind: "attack" } }, rows, meta);
+  assert(qbAtk.rows.map((r) => r.id).join(",") === "attack/1,attack/3", "qb attack root projection");
+  const qbGrp = Charts.projectScope({ mode: "qb", qb: { rootKind: "group" } }, rows, meta);
+  assert(qbGrp.rows.map((r) => r.id).join(",") === "attack/3", "qb group root projection");
+
+  // Empty entities => all rows
+  const all = Charts.projectScope({ mode: "entities", entities: [] }, rows, meta);
+  assert(all.rows.length === 4 && all.indirect === false, "empty scope returns all rows");
+
+  console.log("PROJECT_SCOPE_OK");
+})();
+"""
+    bundle = tmp_path / "charts_scope.js"
+    bundle.write_text(shim + "\n" + scripts + "\n" + driver, encoding="utf-8")
+    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
+    assert r.returncode == 0, f"projectScope test failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
+    assert "PROJECT_SCOPE_OK" in r.stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_charts_lenses_and_render_lens_card_dom_smoke(tmp_path):
+    """Charts.availableLenses and Charts.renderLensCard render World Map, Monthly Trend (.partial marker),
+    Top Breakdown (skipping pinned single-value dimension), Coverage Matrix heatmap, Attack Table
+    (anonymous victim masking + claimedMark), Chart/Table toggle, indirect notice, and Pin button."""
+    shim = r"""
+"use strict";
+class ClassList {
+  constructor(el) { this._el = el; this._set = new Set(); }
+  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
+  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
+  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
+  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
+  toggle(c, force) {
+    const on = force === undefined ? !this._set.has(c) : Boolean(force);
+    if (on) this._set.add(c); else this._set.delete(c);
+    this._syncToAttr();
+    return on;
+  }
+  contains(c) { return this._set.has(c); }
+}
+class FakeNode {
+  constructor(tag, ns = null) {
+    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
+    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
+    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
+    this.value = ""; this.clientWidth = 640;
+  }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
+  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
+  get className() { return this._attrs.class || ""; }
+  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
+  setAttribute(k, v) {
+    this._attrs[k] = String(v);
+    if (k === "class") this.classList._syncFromAttr(String(v));
+    if (k === "hidden") this.hidden = true;
+    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
+  }
+  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
+  removeAttribute(k) { delete this._attrs[k]; }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (n == null) continue;
+      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
+      child.parentNode = this;
+      this.children.push(child);
+    }
+  }
+  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
+  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+  dispatch(ev, evtObj = {}) {
+    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
+    for (const fn of this.listeners[ev] || []) fn(e);
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    const out = [];
+    const match = (n) => {
+      if (sel.startsWith(".")) return sel.slice(1).split(".").every((c) => n.classList.contains(c));
+      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
+      const attrM = sel.match(/^(\w+)\[data-([a-z]+)\]$/);
+      if (attrM) return n.tagName.toLowerCase() === attrM[1] && (`data-${attrM[2]}` in n._attrs);
+      return n.tagName.toLowerCase() === sel.toLowerCase();
+    };
+    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
+    walk(this);
+    return out;
+  }
+  getBBox() { return { x: 10, y: 10, width: 40, height: 30 }; }
+}
+globalThis.Node = FakeNode;
+globalThis.document = {
+  createElement: (t) => new FakeNode(t),
+  createElementNS: (ns, t) => new FakeNode(t, ns),
+  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
+  getElementById: (id) => (id === "tip" ? new FakeNode("div") : null),
+};
+globalThis.window = globalThis;
+globalThis.innerWidth = 1280;
+globalThis.CYBERKG_NOW = "2026-04-15T12:00:00Z";
+"""
+    scripts = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js"))
+    driver = r"""
+(() => {
+  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
+  const fakeWorld = {
+    viewBox: "0 0 1000 500",
+    countries: { US: "M10,10L20,10L20,20Z", DE: "M30,10L40,10L40,20Z", FR: "M50,10L60,10L60,20Z" },
+    other: ["M0,0L5,0L5,5Z"],
+  };
+  Charts.setWorld(fakeWorld);
+  const ent = {
+    groups: {
+      "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-1": "attributed" }, techniques: ["technique/t1190"] },
+      "group/beta": { name: "BetaSpider", cves: {}, techniques: ["technique/t1078"] },
+    },
+    vulns: { "vuln/cve-1": { cve: "CVE-2025-1111", category: "product-category/vpn" } },
+    techniques: {
+      "technique/t1190": { id: "T1190", name: "Exploit App", mitigations: ["mitigation/m1048"] },
+      "technique/t1078": { id: "T1078", name: "Valid Accounts", mitigations: [] },
+    },
+    mitigations: { "mitigation/m1048": { id: "M1048", name: "App Isolation" } },
+    categories: { "product-category/vpn": "VPN" },
+    weaknesses: {}, software: {}, campaigns: {}, packages: {},
+  };
+  const rows = [
+    { id: "attack/1", date: "2026-02-10", victim: "ClaimedCo", named: true, victim_grade: "claimed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: ["vuln/cve-1"], vulns_inferred: [], techniques: ["technique/t1190"], entry: ["entry-point/phish"], types: ["attack-type/ransomware"], campaigns: [], ai_roles: [] },
+    { id: "attack/2", date: "2026-03-10", victim: "PRIVATE INDIVIDUAL", named: false, victim_grade: "confirmed", sector: "sector/healthcare", country: "DE", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: ["technique/t1190"], entry: [], types: ["attack-type/theft"], campaigns: [], ai_roles: [] },
+    { id: "attack/3", date: "2026-04-02", victim: "VerifiedOrg", named: true, victim_grade: "confirmed", sector: "sector/finance", country: "US", groups: ["group/alpha"], vulns: ["vuln/cve-1"], vulns_inferred: [], techniques: [], entry: [], types: ["attack-type/ransomware"], campaigns: [], ai_roles: [] },
+  ];
+  const meta = { last_date: "2026-04-02", generated: "2026-04-15T00:00:00Z" };
+  globalThis.D = { dict: { "sector/healthcare": { name: "Healthcare" }, "sector/finance": { name: "Finance" }, "attack-type/ransomware": { name: "Ransomware" }, "attack-type/theft": { name: "Theft" } }, ent };
+  KG.build(ent, rows, null);
+
+  const scopeGrp = { mode: "entities", entities: [{ kind: "group", key: "group/alpha" }] };
+  const projGrp = Charts.projectScope(scopeGrp, rows, meta);
+  const avail = Charts.availableLenses(projGrp, { scope: scopeGrp });
+  assert(["map", "trend", "bars", "matrix", "table"].every((l) => avail.includes(l)), "Expected all 5 lenses, got " + avail);
+
+  // Without world data, map is omitted
+  Charts.setWorld(null);
+  assert(!Charts.availableLenses(projGrp, { scope: scopeGrp }).includes("map"), "map omitted when world missing");
+  Charts.setWorld(fakeWorld);
+
+  // 1. World Map lens + Pin + LensChange
+  const host = new FakeNode("div");
+  let pinned = null, lastLens = null, openedAttack = null;
+  Charts.renderLensCard(host, {
+    scope: scopeGrp, lens: "map", rows, meta, fromYear: 2026, toYear: 2026,
+    onPin: (spec) => { pinned = spec; },
+    onLensChange: (l) => { lastLens = l; },
+    onOpenAttack: (r) => { openedAttack = r; },
+  });
+  const paths = host.querySelectorAll("path[data-code]");
+  assert(paths.length === 3, "World Map rendered 3 country paths");
+  const usPath = paths.find((p) => p.dataset.code === "US");
+  assert(usPath && String(usPath.getAttribute("style") || "").includes("var(--seq-"), "US path is shaded");
+  const pinBtn = host.querySelectorAll("button").find((b) => b.textContent.includes("Pin to My Dashboard"));
+  assert(pinBtn, "Pin button rendered when onPin supplied");
+  pinBtn.dispatch("click");
+  assert(pinned && pinned.lens === "map", "onPin called with lens spec");
+
+  // Chart/Table toggle on Map
+  const tblToggle = host.querySelectorAll("button").find((b) => b.textContent === "Table");
+  assert(tblToggle, "Chart/Table toggle button present");
+  tblToggle.dispatch("click");
+  assert(host.querySelector("table") && host.querySelector("tbody").querySelectorAll("tr").length === 2, "Map table view shows US and DE");
+
+  // 2. Monthly Trend lens with .partial current-month marker
+  Charts.renderLensCard(host, { scope: scopeGrp, lens: "trend", rows, meta, fromYear: 2026, toYear: 2026 });
+  assert(host.querySelector("svg") && host.querySelector(".line"), "Trend SVG line rendered");
+  assert(host.querySelector(".pt.partial"), "Current month in progress has .partial open circle marker");
+
+  // 3. Top Breakdown skips pinned single-value dimension (group is pinned to 1 value => default != group)
+  Charts.renderLensCard(host, { scope: scopeGrp, lens: "bars", rows, meta });
+  const dimSel = host.querySelector("select");
+  assert(dimSel && dimSel.value !== "group", "Breakdown default skips pinned single-value group dim, got " + (dimSel && dimSel.value));
+  assert(host.querySelector("svg") && host.querySelector(".bar"), "Top Breakdown bars SVG rendered");
+
+  // 4. Coverage Matrix heatmap
+  Charts.renderLensCard(host, { scope: scopeGrp, lens: "matrix", rows, meta });
+  assert(host.querySelector("svg") && host.querySelectorAll(".cell").length >= 4, "Coverage Matrix heatmap rendered");
+
+  // 5. Attack Table masks anonymous victims & shows claimedMark
+  Charts.renderLensCard(host, { scope: scopeGrp, lens: "table", rows, meta, onOpenAttack: (r) => { openedAttack = r; } });
+  const tableText = host.textContent;
+  assert(!tableText.includes("PRIVATE INDIVIDUAL"), "Anonymous victim name leaked in Attack Table!");
+  assert(tableText.includes("ClaimedCo") && host.querySelector(".claimed"), "Claimed victim displays claimedMark");
+  const trClick = host.querySelector("tbody").querySelectorAll("tr")[0];
+  trClick.dispatch("click");
+  assert(openedAttack && openedAttack.id, "Clicking Attack Table row fires onOpenAttack");
+
+  // 6. Indirect entity scope shows explicit bridge notice badge
+  const scopeMit = { mode: "entities", entities: [{ kind: "mitigation", key: "mitigation/m1048" }] };
+  Charts.renderLensCard(host, { scope: scopeMit, lens: "bars", rows, meta });
+  const note = host.querySelector(".lens-indirect-note");
+  assert(note && note.textContent.includes("Mitigation"), "Indirect projection notice rendered: " + (note && note.textContent));
+
+  console.log("LENSES_CARD_OK");
+})();
+"""
+    bundle = tmp_path / "charts_lenses.js"
+    bundle.write_text(shim + "\n" + scripts + "\n" + driver, encoding="utf-8")
+    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
+    assert r.returncode == 0, f"renderLensCard test failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
+    assert "LENSES_CARD_OK" in r.stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_explore_lens_dock_and_qb_lens_switcher_dom_smoke(tmp_path):
+    """#gv-lens-dock sits beneath #gv-legend inside #panel-ws-canvas, updates from ActionGraph selection,
+    GraphView single and multi-select (with multi-select summary + Visualize below button in #gv-panel),
+    and top #filters changes. Visual Query Builder Section 3 exposes a Lens switcher bar rendering
+    World Map / Monthly Trend / Top Breakdown / Coverage Matrix alongside its Query Table."""
+    html = (SITE / "explore.html").read_text(encoding="utf-8")
+    assert html.index('id="gv-legend"') < html.index('id="gv-lens-dock"') < html.index('id="gv-list"')
+
+    harness = r"""
+"use strict";
+class ClassList {
+  constructor(el) { this._el = el; this._set = new Set(); }
+  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
+  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
+  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
+  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
+  toggle(c, force) {
+    const on = force === undefined ? !this._set.has(c) : Boolean(force);
+    if (on) this._set.add(c); else this._set.delete(c);
+    this._syncToAttr();
+    return on;
+  }
+  contains(c) { return this._set.has(c); }
+}
+class FakeNode {
+  constructor(tag, ns = null) {
+    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
+    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
+    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
+    this.value = ""; this.clientWidth = 800;
+  }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
+  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
+  get className() { return this._attrs.class || ""; }
+  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
+  setAttribute(k, v) {
+    this._attrs[k] = String(v);
+    if (k === "class") this.classList._syncFromAttr(String(v));
+    if (k === "hidden") this.hidden = true;
+    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
+  }
+  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
+  removeAttribute(k) { delete this._attrs[k]; }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (n == null) continue;
+      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
+      child.parentNode = this;
+      this.children.push(child);
+    }
+  }
+  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
+  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+  dispatch(ev, evtObj = {}) {
+    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
+    for (const fn of this.listeners[ev] || []) fn(e);
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    const out = [];
+    const match = (n) => {
+      if (sel.startsWith(".")) return sel.slice(1).split(".").every((c) => n.classList.contains(c));
+      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
+      const attrM = sel.match(/^(\w+)\[data-([a-z]+)\]$/);
+      if (attrM) return n.tagName.toLowerCase() === attrM[1] && (`data-${attrM[2]}` in n._attrs);
+      return n.tagName.toLowerCase() === sel.toLowerCase();
+    };
+    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
+    walk(this);
+    return out;
+  }
+  closest(sel) {
+    let cur = this;
+    while (cur) {
+      if (sel.startsWith(".") && cur.classList.contains(sel.slice(1))) return cur;
+      cur = cur.parentNode;
+    }
+    return null;
+  }
+  focus() {}
+  scrollIntoView() {}
+  getBBox() { return { x: 10, y: 10, width: 40, height: 30 }; }
+}
+globalThis.Node = FakeNode;
+const ELEMENTS = new Map();
+for (const id of [
+  "gv-tools", "gv-action-strip", "gv", "gv-panel", "gv-legend", "gv-lens-dock", "gv-list",
+  "panel-ws-dossiers", "panel-ws-paths", "panel-ws-builder", "panel-ws-canvas", "ws-tabs",
+  "tip", "detail", "detail-body", "detail-close", "pop", "meta", "builder", "view", "query", "model", "claims",
+]) {
+  const n = new FakeNode("div");
+  n.setAttribute("id", id);
+  if (id === "gv-list" || id === "query") n.append(new FakeNode("div"));
+  ELEMENTS.set(id, n);
+}
+globalThis.document = {
+  createElement: (t) => new FakeNode(t),
+  createElementNS: (ns, t) => new FakeNode(t, ns),
+  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
+  getElementById: (id) => ELEMENTS.get(id) || null,
+  querySelector: (sel) => sel === ".kg-section" ? new FakeNode("section") : ELEMENTS.get(sel.replace(/^#/, "")) || null,
+  addEventListener: () => {},
+  body: new FakeNode("body"),
+};
+globalThis.window = globalThis;
+globalThis.location = { search: "", hash: "", pathname: "/explore.html", href: "https://example.test/explore.html", origin: "https://example.test" };
+globalThis.history = { replaceState: () => {} };
+globalThis.matchMedia = () => ({ matches: true });
+globalThis.innerWidth = 1280;
+globalThis.CYBERKG_NOW = "2026-04-15T12:00:00Z";
+globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
+const fakeForce = () => {
+  const f = () => {};
+  for (const m of ["id", "distance", "strength", "distanceMax", "iterations", "links", "x", "y"]) f[m] = () => f;
+  return f;
+};
+globalThis.d3 = {
+  forceSimulation: () => {
+    const forces = new Map();
+    const sim = {
+      force: (k, fn) => (fn !== undefined ? (forces.set(k, fn), sim) : (forces.get(k) || fakeForce())),
+      alphaDecay: () => sim, on: () => sim, stop: () => sim, restart: () => sim,
+      nodes: () => sim, alpha: () => 0, alphaMin: () => 0.01, tick: () => {},
+    };
+    return sim;
+  },
+  forceLink: fakeForce, forceManyBody: fakeForce, forceCollide: fakeForce, forceX: fakeForce, forceY: fakeForce,
+};
+"""
+    scripts = [(SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js", "graphview.js", "actiongraph.js", "workspace.js")]
+    explore_src = (SITE / "explore.js").read_text(encoding="utf-8")
+    assert explore_src.rstrip().endswith("main();")
+    scripts.append(explore_src.rstrip()[:-len("main();")])
+
+    driver = r"""
+(async () => {
+  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
+  Charts.setWorld({
+    viewBox: "0 0 1000 500",
+    countries: { US: "M10,10L20,10L20,20Z", DE: "M30,10L40,10L40,20Z", FR: "M50,10L60,10L60,20Z" },
+    other: [],
+  });
+  D = {
+    lo: 2020, hi: 2026,
+    meta: { attacks: 3, first_date: "2026-01-10", last_date: "2026-04-05", generated: "2026-04-15T00:00:00Z", id_base: "https://example.org/id/", vocab_base: "https://example.org/vocab/" },
+    dict: {
+      "sector/healthcare": { name: "Healthcare" },
+      "sector/finance": { name: "Finance" },
+      "group/alpha": { name: "AlphaLock" },
+      "group/beta": { name: "BetaSpider" },
+      "attack-type/encryption": { name: "Encryption" },
+    },
+    ent: {
+      groups: {
+        "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-1": "attributed" }, techniques: ["technique/t1190"] },
+        "group/beta": { name: "BetaSpider", cves: {}, techniques: ["technique/t1078"] },
+      },
+      vulns: { "vuln/cve-1": { cve: "CVE-2025-1111", category: "product-category/vpn", cvss: 9.8, kev: "2025-02-01" } },
+      techniques: {
+        "technique/t1190": { id: "T1190", name: "Exploit App", mitigations: ["mitigation/m1048"] },
+        "technique/t1078": { id: "T1078", name: "Valid Accounts", mitigations: ["mitigation/m1032"] },
+      },
+      mitigations: {
+        "mitigation/m1048": { id: "M1048", name: "App Isolation" },
+        "mitigation/m1032": { id: "M1032", name: "MFA" },
+      },
+      categories: { "product-category/vpn": "VPN" },
+      weaknesses: {}, software: {}, campaigns: {}, packages: {},
+    },
+    rows: [
+      { id: "attack/1", date: "2026-02-10", victim: "HealthOne", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: ["vuln/cve-1"], vulns_inferred: [], techniques: ["technique/t1190"], entry: [], types: ["attack-type/encryption"], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+      { id: "attack/2", date: "2026-03-10", victim: "ClinicDE", named: true, victim_grade: "claimed", sector: "sector/healthcare", country: "DE", groups: ["group/beta"], vulns: [], vulns_inferred: [], techniques: ["technique/t1078"], entry: [], types: ["attack-type/encryption"], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+      { id: "attack/3", date: "2026-04-05", victim: "FinBank", named: true, victim_grade: "attributed", sector: "sector/finance", country: "FR", groups: ["group/alpha"], vulns: ["vuln/cve-1"], vulns_inferred: [], techniques: [], entry: [], types: ["attack-type/encryption"], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+    ],
+    victims: new Map(),
+  };
+  S.from = 2020; S.to = 2026; S.grade = "claimed"; S.region = "";
+  KG.build(D.ent, topSelection(), null);
+  WS.init(D, topSelection);
+  drawGraph();
+
+  // 1. ActionGraph node select updates #gv-lens-dock
+  const alphaAg = AGVIEW.nodes.get("group|group/alpha");
+  assert(alphaAg, "AlphaLock node exists in ActionGraph");
+  alphaAg.g.dispatch("click");
+  await new Promise((r) => setTimeout(r, 10));
+  const dock = $("gv-lens-dock");
+  assert(dock.querySelector(".lens-card"), "ActionGraph selection populated #gv-lens-dock");
+  assert(dock.textContent.includes("AlphaLock"), "Lens dock shows selected AlphaLock scope");
+  assert(dock.textContent.includes("2 attacks"), "AlphaLock matches 2 attacks, got: " + dock.textContent);
+
+  // 2. GraphView single select & multi-select
+  setGraphMode("free", { focus: { kind: "group", key: "group/alpha" } });
+  GVIEW.select("group|group/alpha");
+  assert(dock.textContent.includes("AlphaLock") && dock.textContent.includes("2 attacks"), "Free Graph single select updates dock");
+
+  // Add sector/healthcare node to canvas and multi-select both -> AND scope (1 attack!)
+  GVIEW.reveal("group|group/alpha", "sector", "sector/healthcare", "targeted", "confirmed");
+  GVIEW.selectMultiple(["group|group/alpha", "sector|sector/healthcare"]);
+  assert($("gv-panel").textContent.includes("Visualize below ↓"), "Multi-select summary renders Visualize below ↓ button in #gv-panel");
+  assert(dock.textContent.includes("1 attack"), "Multi-select AND scope (AlphaLock AND Healthcare) matches 1 attack, got: " + dock.textContent);
+
+  // 3. Top filter change (e.g. region = europe) refreshes #gv-lens-dock (US dropped -> 0 matches for AlphaLock AND Healthcare!)
+  S.region = "europe";
+  syncGraph();
+  assert(dock.textContent.includes("0 attacks"), "Filter change refreshed #gv-lens-dock to 0 attacks, got: " + dock.textContent);
+
+  // 4. Visual Query Builder Lens switcher bar
+  S.region = "";
+  syncGraph();
+  WS._state.qb = { rootKind: "attack", clauses: [], aggMode: "rows", minGrade: "claimed", sparqlMode: "named-graphs" };
+  WS.setTab("builder");
+  const qbHost = $("panel-ws-builder");
+  const qbLensBar = qbHost.querySelector(".ws-qb-lens-bar");
+  assert(qbLensBar, "Visual Query Builder Section 3 renders .ws-qb-lens-bar");
+  for (const lbl of ["Query Table", "World Map", "Monthly Trend", "Top Breakdown", "Coverage Matrix"]) {
+    assert(qbLensBar.textContent.includes(lbl), "QB lens bar missing " + lbl);
+  }
+  const mapBtn = qbLensBar.querySelectorAll("button").find((b) => b.textContent === "World Map");
+  mapBtn.dispatch("click");
+  assert(qbHost.querySelector("path[data-code]"), "QB World Map lens rendered SVG country paths");
+  const trendBtn = qbHost.querySelector(".ws-qb-lens-bar").querySelectorAll("button").find((b) => b.textContent === "Monthly Trend");
+  trendBtn.dispatch("click");
+  assert(qbHost.querySelector(".line"), "QB Monthly Trend lens rendered SVG line chart");
+
+  console.log("EXPLORE_AND_QB_LENSES_OK");
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+    bundle = tmp_path / "explore_lens_dock_smoke.js"
+    bundle.write_text(harness + "\n" + "\n".join(scripts) + "\n" + driver, encoding="utf-8")
+    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
+    assert r.returncode == 0, f"Explore/QB lens smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
+    assert "EXPLORE_AND_QB_LENSES_OK" in r.stdout
 
 
 

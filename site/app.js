@@ -149,46 +149,6 @@ function setupMoreViews() {
 
 // ------------------------------------------------------------------ charts
 
-// Line + subtle area chart over time; open endpoint marks the current month in progress
-function lineSeries(body, items) {
-  if (!items.length) return empty(body);
-  const W = Math.max(body.clientWidth || 560, 320), H = 230, top = 14, bottom = 26, left = 42, right = 14;
-  const plotW = W - left - right, plotH = H - top - bottom;
-  const { max, step } = axis(Math.max(...items.map((d) => d.value), 1));
-  const sx = (i) => (items.length > 1 ? left + (plotW * i) / (items.length - 1) : left + plotW / 2);
-  const sy = (v) => top + plotH * (1 - v / max);
-  const base = sy(0);
-  const svg = el("svg:svg", { class: "ts", viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": "Monthly attacks trend line" });
-
-  for (let v = 0; v <= max; v += step) {
-    const y = sy(v);
-    svg.append(
-      el("svg:line", { class: v ? "gridline" : "axis", x1: left, x2: W - right, y1: y, y2: y }),
-      el("svg:text", { x: left - 6, y: y + 4, "text-anchor": "end", text: compact.format(v) }));
-  }
-
-  if (items.length >= 2) {
-    const pts = items.map((d, i) => `${sx(i).toFixed(1)},${sy(d.value).toFixed(1)}`);
-    const areaD = `M${sx(0).toFixed(1)},${base.toFixed(1)}L${pts.join("L")}L${sx(items.length - 1).toFixed(1)},${base.toFixed(1)}Z`;
-    svg.append(
-      el("svg:path", { class: "area", d: areaD }),
-      el("svg:path", { class: "line", d: `M${pts.join("L")}` }));
-  }
-
-  const hitW = items.length > 1 ? plotW / (items.length - 1) : plotW;
-  items.forEach((d, i) => {
-    const x = sx(i), y = sy(d.value), g = el("svg:g", { class: "mark" });
-    g.append(
-      el("svg:rect", { class: "hit", x: Math.max(left, x - hitW / 2), y: top, width: hitW, height: plotH }),
-      el("svg:line", { class: "vline", x1: x, x2: x, y1: top, y2: base }),
-      el("svg:circle", { class: "pt" + (d.partial || items.length === 1 ? " partial" : ""), cx: x, cy: y, r: d.partial ? 4 : 3.5 }));
-    hover(g, fmt.format(d.value) + " attacks", d.label, d.partial ? "Current month still in progress" : null);
-    svg.append(g);
-    if (d.tick) svg.append(el("svg:text", { x, y: H - 6, "text-anchor": "middle", text: d.tick }));
-  });
-  body.append(svg);
-}
-
 // Horizontal bars with 90-day trend badges on the right (CQ6)
 function groupTrendBars(body, items, { onClick } = {}) {
   if (!items.length) return empty(body);
@@ -253,53 +213,6 @@ function epssBars(body, items) {
     svg.append(g);
   });
   body.append(svg);
-}
-
-function worldMap(body, counts, onClick, region) {
-  if (!WORLD) return empty(body, "The map could not be loaded.");
-  const max = Math.max(0, ...counts.values());
-  const edges = [1, 2, 3, 4, 5, 6, 7].map((k) => Math.max(k, Math.ceil(max ** ((k - 1) / 7))));
-  const step = (v) => { let s = 0; for (let k = 0; k < 7; k++) if (v >= edges[k]) s = k + 1; return s; };
-  const svg = el("svg:svg", { viewBox: WORLD.viewBox, width: "100%", role: "img", "aria-label": "Attacks by country of the victim; the table view lists them" });
-  for (const d of WORLD.other) svg.append(el("svg:path", { class: "land none", d }));
-  for (const [code, d] of Object.entries(WORLD.countries)) {
-    const v = counts.get(code) || 0, g = el("svg:g", { class: "mark" });
-    const outside = region && REGION[code] !== region;
-    g.append(el("svg:path", { class: "land" + (v ? "" : " none") + (outside ? " outside" : ""), d, style: v ? `fill: var(--seq-${step(v)})` : null, "data-code": code }));
-    hover(g, v ? fmt.format(v) + " attacks" : "no attacks", country(code));
-    if (v && onClick) { g.style.cursor = "pointer"; g.addEventListener("click", () => onClick(code)); g.addEventListener("keydown", (e) => { if (e.key === "Enter") onClick(code); }); }
-    else g.removeAttribute("tabindex");
-    svg.append(g);
-  }
-  const used = edges.filter((e, i) => i === 0 || e > edges[i - 1] && e <= max);
-  body.append(svg);
-  if (region) {  // zoom to the region; shapes that wrap round the map (Russia, Pacific islands) are left out of the frame
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    const probe = el("svg:path", {});
-    svg.append(probe);
-    for (const p of svg.querySelectorAll("path[data-code]")) {
-      if (REGION[p.dataset.code] !== region) continue;
-      let b = null;
-      for (const ring of p.getAttribute("d").split(/(?=M)/)) {
-        probe.setAttribute("d", ring);
-        const r = probe.getBBox();
-        if (!b || r.width * r.height > b.width * b.height) b = r;
-      }
-      if (!b || !b.width || b.width > 300) continue;
-      x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.width); y1 = Math.max(y1, b.y + b.height);
-    }
-    probe.remove();
-    if (x1 > x0) {
-      const [, , VW, VH] = WORLD.viewBox.split(" ").map(Number), ratio = VH / VW, pad = 12;
-      let w = x1 - x0 + 2 * pad, h = y1 - y0 + 2 * pad;
-      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-      if (h / w > ratio) w = h / ratio; else h = w * ratio;
-      svg.setAttribute("viewBox", `${cx - w / 2} ${cy - h / 2} ${w} ${h}`);
-    }
-  }
-  if (max) body.append(el("div", { class: "scale" }, el("span", { class: "sw", style: "background: var(--grid)" }), "none",
-    ...used.map((e, i) => [el("span", { class: "sw", style: `background: var(--seq-${step(e)})` }), (i === used.length - 1 && e < max ? `${fmt.format(e)}–${fmt.format(max)}` : fmt.format(e))]).flat(),
-    el("span", { text: "attacks (log scale)" })));
 }
 
 function meters(body, items) {
@@ -1450,10 +1363,6 @@ function renderAskTab() {
   }
 }
 
-// ------------------------------------------------------------------ date helper
-
-function monthName(key) { return new Date(key + "-01T00:00:00Z").toLocaleDateString("en", { month: "long", year: "numeric", timeZone: "UTC" }); }
-
 // ------------------------------------------------------------------ attack claim provenance drawer
 
 function closeDetail() {
@@ -1541,6 +1450,7 @@ async function main() {
     const [attacks, campaigns, meta, ent] = await Promise.all([get("attacks.json"), get("campaigns.json"), get("meta.json"),
       get("entities.json").catch(() => null)]);
     WORLD = await fetch("world.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (typeof Charts !== "undefined") Charts.setWorld(WORLD);
     DATA = { rows: decodeRows(attacks), dict: attacks.dict, campaigns, meta };
     for (const r of DATA.rows) for (const c of ["vulns_inferred", "later_reported", "source_kinds", "ai_roles", "entry"]) r[c] = r[c] || [];
     KG.build(ent, DATA.rows);
