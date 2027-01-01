@@ -50,3 +50,4 @@
 | [0046](0046-actionable-exposure-to-defence-graph.md) | Actionable layered Exposure-to-Defence graph and guided playbooks as the default explorer view |
 | [0047](0047-graph-native-use-cases.md) | Graph-native use-cases (conflict adjudication, 5-hop paths, OSV packages, group lineage) |
 | [0048](0048-graph-workspace-pathfinder-and-visual-sparql.md) | Graph Workspace (360° dossiers, multi-hop path finder, visual SPARQL builder), inline dashboard proofs, and /sparql workbench |
+| [0049](0049-graph-lenses-custom-dashboard-and-mcp-server.md) | Graph-driven visualization Lenses, stateless Custom Dashboard, and dual-adapter MCP Endpoint |

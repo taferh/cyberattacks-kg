@@ -174,6 +174,26 @@ and is written for executives (see ADR 0022).
   3. the same kind of activity coming from many sessions at once;
   4. attack code or infrastructure that coordinates several agents.
 
+**Selection Scope**
+: A set of entities or a structured query chosen on the **Knowledge graph** that determines which **Attacks** and linked facts are projected. Entities of the same kind combine with OR; entities of different kinds combine with AND.
+  _Avoid_: Filter state, active query
+
+**Lens**
+: A visual projection of a **Selection Scope** (World Map, Monthly Trend, Top Breakdown, Coverage Matrix, or Attack Table) offered whenever the projected data carries the required dimensions.
+  _Avoid_: Chart type, widget template
+
+**Pinned Widget**
+: A saved pairing of a **Selection Scope** and a **Lens** placed onto a **Custom Dashboard**.
+  _Avoid_: Saved card, bookmark
+
+**Custom Dashboard**
+: A user-composed collection of **Pinned Widgets** carried inside a shareable URL fragment without server-side accounts or storage.
+  _Avoid_: Workspace view, saved report
+
+**MCP Endpoint**
+: A read-only Model Context Protocol interface exposing provenance-graded **Knowledge graph** queries, **Ontology** resources, and **Competency question** prompts to external AI clients.
+  _Avoid_: Plugin API, tool webhook
+
 ## Open questions
 
 None. All questions raised so far are decided in docs/adr.
