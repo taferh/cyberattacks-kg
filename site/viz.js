@@ -310,7 +310,7 @@
     const W = 720;
     const H = 220;
     const padL = 44;
-    const padR = 16;
+    const padR = 26;
     const padT = 18;
     const padB = 34;
     const innerW = W - padL - padR;
@@ -444,11 +444,14 @@
       group.addEventListener("mouseleave", hideTip);
       svg.appendChild(group);
 
-      if (idx % labelEvery === 0 || idx === months.length - 1) {
+      const isLast = idx === months.length - 1;
+      const lastCx = padL + (months.length - 1) * step + step / 2;
+      const farEnoughFromLast = (lastCx - cx) >= 72;
+      if (isLast || (idx % labelEvery === 0 && farEnoughFromLast)) {
         svg.appendChild(svgEl("text", {
-          x: String(cx.toFixed(1)),
+          x: String((isLast ? Math.min(W - 6, cx + barW / 2) : cx).toFixed(1)),
           y: String(H - 10),
-          "text-anchor": "middle",
+          "text-anchor": isLast ? "end" : "middle",
           "font-size": "12",
           fill: "var(--text-muted)",
           class: "mono",

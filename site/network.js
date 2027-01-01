@@ -877,16 +877,18 @@
     const seenSigs = new Set();
     const penalized = new Set();
 
-    // Enumerate simple paths up to maxHops bounded carefully so dense graphs stay instant
+    // Fast index-pointer BFS prioritizing reference entities over high-fanout attack nodes
     const searchOnce = (penalizeSet) => {
-      // Dijkstra-like small queue prioritizing fewer hops & avoiding reused intermediate nodes
-      const pq = [{ id: fromId, cost: 0, hops: 0, nodes: [fromId], steps: [] }];
-      const bestCost = new Map([[`${fromId}|0`, 0]]);
+      const refQueue = [{ id: fromId, hops: 0, nodes: [fromId], steps: [] }];
+      const atkQueue = [];
+      let rHead = 0;
+      let aHead = 0;
+      const visitedDepth = new Map([[fromId, 0]]);
       let expansions = 0;
+      const MAX_EXPANSIONS = 12000;
 
-      while (pq.length && expansions < 6000) {
-        pq.sort((a, b) => a.cost - b.cost || a.hops - b.hops);
-        const cur = pq.shift();
+      while ((rHead < refQueue.length || aHead < atkQueue.length) && expansions < MAX_EXPANSIONS) {
+        const cur = rHead < refQueue.length ? refQueue[rHead++] : atkQueue[aHead++];
         expansions++;
         if (cur.id === toId) {
           const sig = cur.nodes.join("->");
@@ -898,7 +900,9 @@
         }
         if (cur.hops >= maxHops) continue;
 
-        for (const entry of index.adj.get(cur.id) || []) {
+        const adjList = index.adj.get(cur.id) || [];
+        for (let i = 0; i < adjList.length; i++) {
+          const entry = adjList[i];
           if (!allowedEdge(entry.edge)) continue;
           const nextId = entry.neighbor;
           if (cur.nodes.includes(nextId)) continue;
@@ -906,21 +910,17 @@
           if (!nextNode) continue;
           // Strict hub-transit exclusion: hub kinds may be start/end, NEVER intermediate!
           if (nextId !== toId && HUB_TRANSIT_EXCLUDED_KINDS.has(nextNode.kind)) continue;
+          // For diversity on subsequent routes, defer penalized middle nodes unless direct target
+          if (nextId !== toId && penalizeSet.has(nextId)) continue;
 
           const nextHops = cur.hops + 1;
-          const reusePenalty = (nextId !== toId && penalizeSet.has(nextId)) ? 4.5 : 0;
-          const gradePenalty = gradeRank(entry.edge.grade) * 0.15;
-          const nextCost = cur.cost + 1 + reusePenalty + gradePenalty;
-          const stateKey = `${nextId}|${nextHops}`;
-          if (bestCost.has(stateKey) && bestCost.get(stateKey) <= nextCost - 0.01 && seenSigs.size > 0) {
-            // Allow alternative diverse paths when searching subsequent routes
-            if (penalizeSet.size === 0) continue;
-          }
-          bestCost.set(stateKey, Math.min(bestCost.get(stateKey) ?? Infinity, nextCost));
+          const prevDepth = visitedDepth.get(nextId);
+          if (nextId !== toId && prevDepth !== undefined && prevDepth < nextHops) continue;
+          if (nextId !== toId && prevDepth === nextHops && rHead + aHead > 2000) continue;
+          visitedDepth.set(nextId, Math.min(prevDepth ?? nextHops, nextHops));
 
-          pq.push({
+          const nextState = {
             id: nextId,
-            cost: nextCost,
             hops: nextHops,
             nodes: cur.nodes.concat(nextId),
             steps: cur.steps.concat({
@@ -935,7 +935,18 @@
               label: entry.edge.label,
               claims: entry.edge.claims || [],
             }),
-          });
+          };
+          if (nextId === toId) {
+            const sig = nextState.nodes.join("->");
+            if (!seenSigs.has(sig)) {
+              seenSigs.add(sig);
+              return nextState;
+            }
+          } else if (nextNode.kind === "attack") {
+            if (atkQueue.length < 2500) atkQueue.push(nextState);
+          } else {
+            refQueue.push(nextState);
+          }
         }
       }
       return null;
@@ -1006,7 +1017,7 @@
 
   // ------------------------------------------------------------------ Layout helpers
 
-  function layoutCausalLayers(nodes, width = 920, height = 520) {
+  function layoutCausalLayers(nodes, width = 960, height = 560) {
     const pos = new Map();
     const cols = [[], [], [], [], []];
     for (const n of nodes) {
@@ -1014,15 +1025,17 @@
       const col = Math.max(0, Math.min(4, km.col));
       cols[col].push(n);
     }
-    const padX = 95;
-    const padY = 60;
+    const padX = 104;
+    const headerClearance = 84;
+    const padBottom = 56;
     const colStep = (width - padX * 2) / 4;
     cols.forEach((list, c) => {
       list.sort((a, b) => (b.isSeed ? 1 : 0) - (a.isSeed ? 1 : 0) || (b.doi || 0) - (a.doi || 0) || a.label.localeCompare(b.label));
       const x = padX + c * colStep;
-      const stepY = list.length > 1 ? Math.max(46, Math.min(92, (height - padY * 2) / (list.length - 1))) : 0;
+      const availH = Math.max(120, height - headerClearance - padBottom);
+      const stepY = list.length > 1 ? Math.max(70, Math.min(96, availH / (list.length - 1))) : 0;
       const totalH = stepY * Math.max(0, list.length - 1);
-      const startY = (height - totalH) / 2;
+      const startY = Math.max(headerClearance, headerClearance + (availH - totalH) / 2);
       list.forEach((n, idx) => {
         pos.set(n.id, { x: Math.round(x), y: Math.round(startY + idx * stepY), col: c });
       });
@@ -1282,8 +1295,16 @@
   }
 
   function _renderPathsSection(index, store, onUpdate) {
-    const allNodes = [...index.nodes.values()]
-      .sort((a, b) => (b.degree || 0) - (a.degree || 0) || a.label.localeCompare(b.label));
+    const refNodes = [];
+    const atkNodes = [];
+    for (const n of index.nodes.values()) {
+      if (n.kind === "attack") atkNodes.push(n);
+      else refNodes.push(n);
+    }
+    refNodes.sort((a, b) => (b.degree || 0) - (a.degree || 0) || a.label.localeCompare(b.label));
+    atkNodes.sort((a, b) => (b.degree || 0) - (a.degree || 0) || a.label.localeCompare(b.label));
+    const optionNodes = refNodes.concat(atkNodes.slice(0, 150));
+    const optionIds = new Set(optionNodes.map((n) => n.id));
     const presets = buildPathPresets(index);
 
     if (!_state.pathFrom && presets[0]) _state.pathFrom = presets[0].from;
@@ -1291,7 +1312,11 @@
 
     const makeOptions = (selectedId) => {
       const opts = [el("option", { value: "", text: "Select entity…" })];
-      for (const n of allNodes) {
+      if (selectedId && !optionIds.has(selectedId) && index.nodes.has(selectedId)) {
+        const sn = index.nodes.get(selectedId);
+        opts.push(el("option", { value: sn.id, selected: true, text: `[${sn.monogram}] ${sn.label}` }));
+      }
+      for (const n of optionNodes) {
         const opt = el("option", { value: n.id, selected: n.id === selectedId, text: `[${n.monogram}] ${n.label}` });
         opts.push(opt);
       }
@@ -1631,8 +1656,14 @@
       maxNodes: DEFAULT_MAX_NODES,
     });
 
-    const width = 920;
-    const height = 520;
+    const width = 960;
+    const colCounts = [0, 0, 0, 0, 0];
+    for (const n of subgraph.nodes) {
+      const km = kindMeta(n.foldedKind || n.targetKind || n.kind);
+      colCounts[Math.max(0, Math.min(4, km.col))]++;
+    }
+    const maxColLen = Math.max(1, ...colCounts);
+    const height = _state.layout === "layers" ? Math.max(560, (maxColLen - 1) * 70 + 160) : 560;
     const tier = zoomTier(_state.zoom);
     const positions = _state.layout === "force"
       ? layoutForceNeighborhood(subgraph.nodes, subgraph.edges, width, height, _state.pinnedPos, _state.layoutPos)
@@ -1874,7 +1905,7 @@
       // Column headers in Causal Layers mode
       if (_state.layout === "layers") {
         const layerLabels = ["Adversary / Campaign", "Intrusion / Context", "Exposure / Weak Point", "Behaviour / Arsenal", "Defence"];
-        const padX = 95;
+        const padX = 104;
         const colStep = (width - padX * 2) / 4;
         const headerG = svgEl("g", { class: "net-layer-headers", "aria-hidden": "true" });
         layerLabels.forEach((lbl, idx) => {
