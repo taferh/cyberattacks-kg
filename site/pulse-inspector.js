@@ -108,7 +108,7 @@
       if (g === "confirmed" || g === "attributed" || g === "claimed" || g === "speculative") {
         bucket[g]++;
       } else {
-        bucket.speculative++;
+        bucket.claimed++;
       }
     }
     return [...byMonth.values()].sort((a, b) => a.ym.localeCompare(b.ym));
@@ -562,7 +562,7 @@
         p: raw.p || "",
         o: raw.o != null ? String(raw.o) : "",
         oname: raw.oname || null,
-        grade: raw.grade || null,
+        grade: raw.grade || raw.g || null,
         speaker: raw.speaker || null,
         srcname: raw.srcname || "Source",
         sourceKind: raw.sourceKind || null,
@@ -646,25 +646,28 @@
     if (!disputedMap || disputedMap.size === 0) return null;
     const sections = [];
     for (const [pred, list] of disputedMap.entries()) {
-      const sorted = [...list].sort((a, b) => (a.o.localeCompare(b.o)) || (CKG.gradeRank(a.grade) - CKG.gradeRank(b.grade)));
-      const table = el("table", { class: "data ach-table" },
-        el("thead", null,
-          el("tr", null,
-            el("th", { scope: "col", text: "Candidate Value" }),
-            el("th", { scope: "col", text: "Source" }),
-            el("th", { scope: "col", text: "Source Kind" }),
-            el("th", { scope: "col", text: "Evidence Grade" }),
-            el("th", { scope: "col", text: "Speaker" }),
-            el("th", { scope: "col", text: "Date" }),
-            el("th", { scope: "col", text: "Rule" }),
-            el("th", { scope: "col", text: "Verbatim Quote" }),
-            el("th", { scope: "col", text: "Link" })
-          )
-        ),
-        el("tbody", null,
-          sorted.map((c) =>
+      const byValue = new Map();
+      for (const c of list) {
+        const key = String(c.o);
+        if (!byValue.has(key)) byValue.set(key, []);
+        byValue.get(key).push(c);
+      }
+      const valueEntries = [...byValue.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+      const groupBodies = valueEntries.map(([valKey, valClaims]) => {
+        const ordered = [...valClaims].sort((a, b) => CKG.gradeRank(a.grade) - CKG.gradeRank(b.grade));
+        const valLabel = _claimValueLabel(ordered[0], dict, isAnonymousVictim);
+        const countLabel = ordered.length === 1 ? "1 source" : `${fmt.format(ordered.length)} agreeing sources`;
+        return el("tbody", { class: "ach-value-group", "data-value": valKey },
+          el("tr", { class: "ach-value-header" },
+            el("th", { scope: "colgroup", colspan: "8" },
+              el("div", { class: "ach-value-head-inner" },
+                el("span", { class: "mono", text: valLabel }),
+                el("span", { class: "badge badge-subtle num", text: countLabel })
+              )
+            )
+          ),
+          ...ordered.map((c) =>
             el("tr", null,
-              el("td", { class: "mono", text: _claimValueLabel(c, dict, isAnonymousVictim) }),
               el("td", { text: c.srcname || "Source" }),
               el("td", { text: c.sourceKind ? dictLabel(c.sourceKind, dict) : "–" }),
               el("td", null, _gradeBadge(c.grade) || el("span", { text: "–" })),
@@ -675,14 +678,29 @@
               el("td", null, _renderClaimLink(c, isAnonymousVictim))
             )
           )
-        )
+        );
+      });
+      const table = el("table", { class: "data ach-table" },
+        el("thead", null,
+          el("tr", null,
+            el("th", { scope: "col", text: "Source" }),
+            el("th", { scope: "col", text: "Source Kind" }),
+            el("th", { scope: "col", text: "Evidence Grade" }),
+            el("th", { scope: "col", text: "Speaker" }),
+            el("th", { scope: "col", text: "Date" }),
+            el("th", { scope: "col", text: "Rule" }),
+            el("th", { scope: "col", text: "Verbatim Quote" }),
+            el("th", { scope: "col", text: "Link" })
+          )
+        ),
+        ...groupBodies
       );
       sections.push(
         el("div", { class: "ach-group", "data-predicate": pred },
           el("div", { class: "ach-group-head" },
             el("span", { class: "badge badge-conflict", text: "⚠ Disputed" }),
             el("strong", { class: "mono", text: pred }),
-            el("span", { class: "card-note", text: `${new Set(sorted.map((x) => x.o)).size} distinct values across ${sorted.length} claims` })
+            el("span", { class: "card-note", text: `${valueEntries.length} distinct values across ${list.length} claims` })
           ),
           el("div", { class: "table-wrap" }, table)
         )
@@ -1024,9 +1042,10 @@
 
     if (target.kind === "attack") {
       const row = store.getRows().find((r) => r.id === target.id) || null;
-      const isAnon = Boolean(row && !row.named);
+      const isAnon = !row || !row.named;
       const title = row ? _victimDisplay(row, dict) : (target.label || target.id);
       const logoUrl = row && row.named && row.logo ? safeLogoUrl(row.logo, cfg) : null;
+      const showClaimedCaveat = Boolean(row && (row.victim_grade === "claimed" || row.victim_grade === "speculative"));
 
       const head = el("div", { class: "dossier-head" },
         el("span", { class: "kpi-label", text: isAnon ? "Anonymous Attack (Redacted)" : "Attack Dossier" }),
@@ -1048,6 +1067,14 @@
           : null
       );
 
+      const caveat = showClaimedCaveat
+        ? el("div", {
+            class: "dossier-caveat",
+            role: "note",
+            text: "Not confirmed: the attackers claim this, usually on their leak site. Such claims are sometimes false, recycled or exaggerated.",
+          })
+        : null;
+
       const summary = row
         ? el("dl", { class: "dossier-dl" },
             _kvRow("Sector", row.sector ? dictLabel(row.sector, dict) : null),
@@ -1064,10 +1091,7 @@
       );
 
       container.replaceChildren(
-        head,
-        _pivotActions(target, store, row),
-        summary,
-        claimsMount
+        ...[head, caveat, _pivotActions(target, store, row), summary, claimsMount].filter(Boolean)
       );
 
       let claims = [];

@@ -3778,6 +3778,443 @@ globalThis.fetch = async (url) => {{
     assert "T23_CYCLE4_OK" in out
 
 
+# ------------------------------------------------------------------ Code-Review Batch 1 Regression Tests
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_batch1_core_helpers_security_and_a11y(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    script = core_js + r"""
+(async () => {
+  const env = createDomEnv({
+    config: { data: "data/", sparql: "//evil.example/sparql", login: "javascript:alert(1)" },
+  });
+  buildWorkbenchDom(env.doc);
+
+  // 1. labelOf handles plain object { name, extra } from views.py without "[object Object]"
+  const dict = {
+    "sector/healthcare": { name: "Healthcare & Hospitals", extra: { note: "x" } },
+    "sector/empty": { extra: {} },
+    "sector/plain": "Plain Label",
+  };
+  assert.strictEqual(CKG.labelOf("sector/healthcare", dict), "Healthcare & Hospitals");
+  assert.strictEqual(CKG.labelOf("sector/empty", dict), "Empty");
+  assert.ok(!CKG.labelOf("sector/empty", dict).includes("[object Object]"));
+  assert.strictEqual(CKG.labelOf("sector/plain", dict), "Plain Label");
+
+  // 2. Shared domain helpers on CKG
+  assert.strictEqual(CKG.monthEndDate("2024-02"), "2024-02-29");
+  assert.strictEqual(CKG.monthEndDate("2025-02"), "2025-02-28");
+  assert.strictEqual(CKG.monthEndDate("2026-04"), "2026-04-30");
+  assert.strictEqual(CKG.monthEndDate("2026-01"), "2026-01-31");
+  assert.strictEqual(CKG.monthEndDate("bad"), null);
+
+  assert.strictEqual(CKG.gradeGlyph("confirmed"), "●");
+  assert.strictEqual(CKG.gradeGlyph("attributed"), "◐");
+  assert.strictEqual(CKG.gradeGlyph("claimed"), "○");
+  assert.strictEqual(CKG.gradeGlyph("speculative"), "?");
+  assert.strictEqual(CKG.gradeGlyph("inferred"), "◇");
+  assert.strictEqual(CKG.gradeGlyph("unknown"), "○");
+  assert.strictEqual(CKG.gradeGlyph(null), "○");
+
+  assert.strictEqual(CKG.victimDisplay(null, dict), "Anonymous victim · Unknown sector · Unknown country · Unknown size");
+  assert.strictEqual(
+    CKG.victimDisplay({ named: false, victim: "SECRET_NAME", sector: "sector/healthcare", country: "US", size: "large" }, dict),
+    "Anonymous victim · Healthcare & Hospitals · United States · Large"
+  );
+  assert.strictEqual(
+    CKG.victimDisplay({ named: true, victim: "Acme Corp", sector: "sector/healthcare", country: "US", size: "large" }, dict),
+    "Acme Corp"
+  );
+
+  // 3. safeEndpointUrl strict allowlist
+  assert.strictEqual(CKG.safeEndpointUrl("/sparql"), "/sparql");
+  assert.strictEqual(CKG.safeEndpointUrl("/login?next=/"), "/login?next=/");
+  assert.strictEqual(CKG.safeEndpointUrl("https://space.example/sparql"), "https://space.example/sparql");
+  assert.strictEqual(CKG.safeEndpointUrl("http://localhost:7001/sparql"), "http://localhost:7001/sparql");
+  for (const bad of [
+    "//evil.example/sparql",
+    "///evil.example/sparql",
+    "http://abc.onion/sparql",
+    "https://abc.i2p/sparql",
+    "/proxy/foo.onion/sparql",
+    "/proxy/foo.i2p?x=1",
+    "javascript:alert(1)",
+    "data:text/html,hi",
+    "",
+    null,
+  ]) {
+    assert.strictEqual(CKG.safeEndpointUrl(bad), null, "must reject unsafe endpoint: " + String(bad));
+  }
+
+  // 4. Prototype-key stripping recursively in fromFragment for decodedExtra
+  const store = CKG.createStore([]);
+  const poisonedExtra = JSON.parse('{"focus":"g/1","__proto__":{"polluted":true},"nested":{"constructor":{"x":1},"prototype":{"y":2},"ok":42},"arr":[{"__proto__":{"z":3},"keep":true}]}');
+  const xParam = CKG.encodeFragmentObj(poisonedExtra);
+  store.fromFragment("#x=" + xParam);
+  const stExtra = store.getState().extra;
+  assert.strictEqual(stExtra.focus, "g/1");
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(stExtra, "__proto__"), false);
+  assert.strictEqual(({}).polluted, undefined);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(stExtra.nested, "constructor"), false);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(stExtra.nested, "prototype"), false);
+  assert.strictEqual(stExtra.nested.ok, 42);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(stExtra.arr[0], "__proto__"), false);
+  assert.strictEqual(stExtra.arr[0].keep, true);
+
+  // 5. store.setFacetsBatch updates multiple facets with single undo snapshot and single notify
+  let notifies = 0;
+  store.subscribe(() => { notifies++; });
+  store.setFacetsBatch({ sector: "sector/healthcare", country: ["US", "DE"], bogus_key: "nope" });
+  assert.strictEqual(notifies, 1, "setFacetsBatch must emit exactly once");
+  assert.strictEqual(store.getUndoDepth(), 1, "setFacetsBatch must push exactly one undo entry");
+  assert.deepStrictEqual(store.getState().facets.sector, ["sector/healthcare"]);
+  assert.deepStrictEqual(store.getState().facets.country, ["US", "DE"]);
+  store.setFacetsBatch({ sector: "sector/healthcare" });
+  assert.strictEqual(notifies, 1, "unchanged batch must not emit");
+  assert.strictEqual(store.getUndoDepth(), 1, "unchanged batch must not push undo");
+  store.undo();
+  assert.deepStrictEqual(store.getState().facets.sector, []);
+  assert.deepStrictEqual(store.getState().facets.country, []);
+  assert.strictEqual(store.getUndoDepth(), 0);
+
+  // 6. buildSearchIndex indexes packages.advisories array and advisory_id fallback
+  const idx = CKG.buildSearchIndex({
+    rows: [],
+    dict: {},
+    entities: {
+      packages: {
+        "pkg/a": { name: "alpha", ecosystem: "PyPI", advisories: ["GHSA-1111-aaaa", "PYSEC-2026-99"] },
+        "pkg/b": { name: "beta", ecosystem: "npm", advisory_id: "GHSA-2222-bbbb" },
+      },
+    },
+  });
+  assert.strictEqual(CKG.searchIndex(idx, "GHSA-1111-aaaa")[0].id, "pkg/a");
+  assert.strictEqual(CKG.searchIndex(idx, "PYSEC-2026-99")[0].id, "pkg/a");
+  assert.strictEqual(CKG.searchIndex(idx, "GHSA-2222-bbbb")[0].id, "pkg/b");
+
+  // 7. Omnibox modal focus trap (Tab & Shift+Tab)
+  const omnibox = CKG.initOmnibox(env.doc, idx, () => {});
+  const omniInput = env.doc.getElementById("omnibox-input");
+  const omniClose = env.doc.getElementById("omnibox-close");
+  omnibox.open(env.doc.getElementById("omnibox-open"));
+  assert.strictEqual(env.doc.activeElement, omniInput);
+  omniClose.focus();
+  const tabFwd = new FakeEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+  omniClose.dispatchEvent(tabFwd);
+  assert.strictEqual(tabFwd.defaultPrevented, true, "Tab from last wraps inside modal");
+  assert.strictEqual(env.doc.activeElement, omniInput, "Tab wrapped to first focusable");
+  const tabBack = new FakeEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true });
+  omniInput.dispatchEvent(tabBack);
+  assert.strictEqual(tabBack.defaultPrevented, true, "Shift+Tab from first wraps inside modal");
+  assert.strictEqual(env.doc.activeElement, omniClose, "Shift+Tab wrapped to last focusable");
+  omnibox.close();
+
+  // 8. Evidence Floor radiogroup roving tabindex + ArrowLeft/ArrowRight wrapping
+  const floorStore = CKG.createStore([]);
+  const sb = CKG.initScopeBar(env.doc, floorStore, { meta: null, dict: {}, syncUrl: false });
+  const floorBtns = [...env.doc.querySelectorAll('#evidence-floor [role="radio"]')];
+  assert.strictEqual(floorBtns[2].getAttribute("aria-checked"), "true");
+  assert.strictEqual(floorBtns[2].getAttribute("tabindex"), "0");
+  assert.strictEqual(floorBtns[0].getAttribute("tabindex"), "-1");
+  floorBtns[2].focus();
+  floorBtns[2].dispatchEvent(new FakeEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+  assert.strictEqual(floorStore.getState().floor, "all");
+  assert.strictEqual(env.doc.activeElement, floorBtns[3]);
+  assert.strictEqual(floorBtns[3].getAttribute("tabindex"), "0");
+  assert.strictEqual(floorBtns[2].getAttribute("tabindex"), "-1");
+  floorBtns[3].dispatchEvent(new FakeEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+  assert.strictEqual(floorStore.getState().floor, "confirmed", "ArrowRight wraps to first");
+  assert.strictEqual(env.doc.activeElement, floorBtns[0]);
+  floorBtns[0].dispatchEvent(new FakeEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+  assert.strictEqual(floorStore.getState().floor, "all", "ArrowLeft wraps to last");
+  assert.strictEqual(env.doc.activeElement, floorBtns[3]);
+  assert.strictEqual(typeof sb.updateContext, "function", "initScopeBar exposes updateContext");
+  sb.unsubscribe();
+
+  // 9. boot() passes meta & dict to initScopeBar via updateContext and guards sparql-link
+  const env2 = createDomEnv({
+    config: { data: "data/", sparql: "//evil.example/sparql", login: "javascript:alert(1)" },
+    hash: "#sector=sector%2Fhealthcare",
+    fetch: async (url) => {
+      const s = String(url);
+      if (s.includes("meta.json")) return { ok: true, status: 200, json: async () => ({ generated: "2026-05-15T00:00:00Z", last_date: "2026-05-15", attacks: 1 }) };
+      if (s.includes("attacks.json")) return {
+        ok: true, status: 200,
+        json: async () => ({
+          format: 2, n: 1,
+          dict: { "sector/healthcare": { name: "Healthcare & Hospitals", extra: {} } },
+          columns: { id: { a: ["a1"] }, date: { a: ["2026-05-01"] }, sector: { a: ["sector/healthcare"] }, victim_grade: { a: ["confirmed"] } },
+        }),
+      };
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+  });
+  buildWorkbenchDom(env2.doc);
+  const ctx = await CKG.boot(env2.doc);
+  const sparqlLink = env2.doc.getElementById("sparql-link");
+  assert.strictEqual(sparqlLink.getAttribute("href"), "/sparql", "boot() must reject protocol-relative cfg.sparql");
+  const chipsText = env2.doc.getElementById("scope-chips").textContent;
+  assert.ok(chipsText.includes("Healthcare & Hospitals"), "scope chip must use loaded dict.name: " + chipsText);
+  const p90 = env2.doc.querySelector('[data-preset="90d"]');
+  p90.click();
+  assert.strictEqual(ctx.store.getState().to, "2026-05-15", "90d preset must anchor to meta.last_date");
+  assert.strictEqual(ctx.store.getState().from, "2026-02-14", "90d preset computes 90 days prior to meta.last_date");
+
+  console.log("BATCH1_CORE_OK");
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+    out = _run_node(script, tmp_path, "batch1_core.js")
+    assert "BATCH1_CORE_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_batch1_viz_a11y_and_css_contrast(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    css = (SITE / "style.css").read_text(encoding="utf-8")
+
+    # CSS mathematical contrast check for dark --border-strong and all --seq-0..7 buckets
+    import colorsys
+
+    def parse_vars(block: str) -> dict[str, tuple[float, float, float]]:
+        out: dict[str, tuple[float, float, float]] = {}
+        for m in re.finditer(r"(--[a-z0-9-]+)\s*:\s*hsl\(\s*([0-9.]+)\s*,\s*([0-9.]+)%\s*,\s*([0-9.]+)%\s*\)", block):
+            out[m.group(1)] = (float(m.group(2)), float(m.group(3)), float(m.group(4)))
+        return out
+
+    def contrast(c1: tuple[float, float, float], c2: tuple[float, float, float]) -> float:
+        def lum(c):
+            r, g, b = colorsys.hls_to_rgb(c[0] / 360.0, c[2] / 100.0, c[1] / 100.0)
+            f = lambda x: x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4
+            return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+        l1, l2 = lum(c1), lum(c2)
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+
+    dark_m = re.search(r'\[data-theme="dark"\]\s*\{([^}]+)\}', css)
+    light_m = re.search(r'\[data-theme="light"\]\s*\{([^}]+)\}', css)
+    assert dark_m and light_m
+    dark = parse_vars(dark_m.group(1))
+    light = parse_vars(light_m.group(1))
+
+    assert contrast(dark["--border-strong"], dark["--bg-elevated"]) >= 3.1, (
+        f"dark --border-strong contrast too low: {contrast(dark['--border-strong'], dark['--bg-elevated']):.2f}"
+    )
+
+    for i in range(8):
+        fg_dark = dark["--text-inverse"] if i >= 3 else dark["--text-primary"]
+        cr_d = contrast(dark[f"--seq-{i}"], fg_dark)
+        assert cr_d >= 4.5, f"dark --seq-{i} contrast={cr_d:.2f} < 4.5"
+        fg_light = light["--text-inverse"] if i >= 5 else light["--text-primary"]
+        cr_l = contrast(light[f"--seq-{i}"], fg_light)
+        assert cr_l >= 4.5, f"light --seq-{i} contrast={cr_l:.2f} < 4.5"
+
+    assert 'data-seq="3"' in css and 'data-seq="7"' in css and 'data-seq="5"' in css
+
+    script = core_js + "\n" + viz_js + r"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+
+// 1. matrix emits data-seq="0..7" on scored cells
+const matHost = env.doc.createElement("div");
+CKG.Viz.matrix(matHost, {
+  rows: [{ key: "r1", label: "R1" }],
+  cols: [{ key: "c0", label: "C0" }, { key: "c1", label: "C1" }, { key: "c2", label: "C2" }, { key: "cu", label: "CU" }],
+  values: { r1: { c0: 0, c1: 1, c2: 100 } },
+});
+assert.strictEqual(matHost.querySelector('.viz-matrix-cell[data-col="c0"]').getAttribute("data-seq"), "0");
+assert.strictEqual(matHost.querySelector('.viz-matrix-cell[data-col="c1"]').getAttribute("data-seq"), "1");
+assert.strictEqual(matHost.querySelector('.viz-matrix-cell[data-col="c2"]').getAttribute("data-seq"), "7");
+assert.strictEqual(matHost.querySelector('.viz-matrix-cell[data-col="cu"]').getAttribute("data-seq"), null);
+
+// 2. _bindAction omits role="button" and tabindex="0" when no callback provided
+const mapHost = env.doc.createElement("div");
+CKG.Viz.worldMap(mapHost, {
+  world: { viewBox: "0 0 100 100", countries: { US: "M0,0 L10,0 L10,10 Z" } },
+  counts: { US: 5 },
+});
+const inertCountry = mapHost.querySelector('[data-country="US"]');
+assert.strictEqual(inertCountry.getAttribute("role"), null, "inert country must not have role=button");
+assert.strictEqual(inertCountry.getAttribute("tabindex"), null, "inert country must not have tabindex=0");
+
+const tlHost = env.doc.createElement("div");
+CKG.Viz.monthlyTimeline(tlHost, {
+  months: [{ ym: "2026-01", confirmed: 2, attributed: 0, claimed: 0, speculative: 0 }],
+});
+const inertBar = tlHost.querySelector('[data-month="2026-01"]');
+assert.strictEqual(inertBar.getAttribute("role"), null, "inert bar must not have role=button");
+assert.strictEqual(inertBar.getAttribute("tabindex"), null, "inert bar must not have tabindex=0");
+
+// 3. dataTable keyboard activation when onRowClick is supplied
+const tblHost = env.doc.createElement("div");
+let clickedRow = null;
+CKG.Viz.dataTable(tblHost, {
+  columns: [{ key: "name", label: "Name" }],
+  rows: [{ id: "row-1", name: "Alpha" }],
+  onRowClick: (r) => { clickedRow = r.id; },
+});
+const tr = tblHost.querySelector('tr[data-row-id="row-1"]');
+assert.strictEqual(tr.getAttribute("tabindex"), "0", "clickable row must have tabindex=0");
+const enterEvt = new FakeEvent("keydown", { key: "Enter", target: tr, cancelable: true, bubbles: true });
+tr.dispatchEvent(enterEvt);
+assert.strictEqual(clickedRow, "row-1", "Enter triggers onRowClick");
+clickedRow = null;
+const spaceEvt = new FakeEvent("keydown", { key: " ", target: tr, cancelable: true, bubbles: true });
+tr.dispatchEvent(spaceEvt);
+assert.strictEqual(clickedRow, "row-1", "Space triggers onRowClick");
+assert.strictEqual(spaceEvt.defaultPrevented, true, "Space calls preventDefault()");
+
+console.log("BATCH1_VIZ_OK");
+"""
+    out = _run_node(script, tmp_path, "batch1_viz.js")
+    assert "BATCH1_VIZ_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_batch1_pulse_inspector_and_docs(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    methods_html = (SITE / "methods.html").read_text(encoding="utf-8")
+    readme_lines = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
+
+    # methods.html legacy wording updated
+    for legacy_phrase in ("the evidence filter", "The evidence filter", '"confirmed only"', "The region tabs", "The explorer's graph"):
+        assert legacy_phrase not in methods_html, f"legacy phrasing remains in methods.html: {legacy_phrase}"
+    for new_phrase in ("the Evidence Floor", "Confirmed", "region pills", "Graph mode"):
+        assert new_phrase in methods_html, f"missing updated phrasing in methods.html: {new_phrase}"
+
+    # README.md lines 16-18 reflect clean-slate single-shell workbench
+    layout_blob = "\n".join(readme_lines[14:20])
+    for mod in ("core.js", "viz.js", "pulse-inspector.js", "defend.js", "network.js", "query-ai.js", "ADR 0050"):
+        assert mod in layout_blob, f"README.md layout missing {mod}"
+
+    m_inline = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", methods_html, re.S | re.I)
+    assert m_inline, "methods.html missing inline script"
+    methods_inline = m_inline[-1]
+
+    script = core_js + "\n" + viz_js + "\n" + pulse_js + f"""
+(async () => {{
+  const env = createDomEnv({{
+    fetch: async (url) => {{
+      const s = String(url);
+      if (s.includes("claims/")) {{
+        return {{
+          ok: true, status: 200,
+          json: async () => ({{
+            sources: {{
+              s1: {{ name: "Source One", kind: "regulator", url: "https://reg.example/1" }},
+              s2: {{ name: "Source Two", kind: "news", url: "https://news.example/2" }},
+              s3: {{ name: "Source Three", kind: "news", url: "https://news.example/3" }},
+            }},
+            attacks: {{
+              "attack/claimed-1": [
+                {{ p: "records", o: "1000", g: "confirmed", s: "s1", q: "1000 hit" }},
+                {{ p: "records", o: "5000", g: "claimed", s: "s2", q: "5000 claimed" }},
+                {{ p: "records", o: "5000", g: "claimed", s: "s3", q: "5000 echoed" }},
+              ],
+              "attack/missing-1": [
+                {{ p: "victim", o: "RAW_SECRET", g: "claimed", s: "s2", q: "SECRET_QUOTE", r: "https://news.example/secret" }},
+              ],
+            }},
+          }}),
+        }};
+      }}
+      return {{ ok: false, status: 404, json: async () => ({{}}) }};
+    }},
+  }});
+  buildWorkbenchDom(env.doc);
+
+  const rows = [
+    {{
+      id: "attack/claimed-1", date: "2026-03-01", named: true, victim: "Claimed Corp",
+      sector: "sector/finance", country: "US", victim_grade: "claimed", disputed: ["records"],
+    }},
+    {{
+      id: "attack/spec-1", date: "2026-03-05", named: false, victim: null,
+      sector: "sector/energy", country: "DE", victim_grade: "speculative", disputed: [],
+    }},
+    {{
+      id: "attack/conf-1", date: "2026-03-10", named: true, victim: "Confirmed Corp",
+      sector: "sector/finance", country: "US", victim_grade: "confirmed", disputed: [],
+    }},
+    {{
+      id: "attack/missing-grade", date: "2026-03-15", named: false, victim: null,
+      sector: "sector/finance", country: "US", victim_grade: null, disputed: [],
+    }},
+  ];
+  const store = CKG.createStore(rows);
+  const ctx = {{ store, getData: () => ({{ dict: {{}}, meta: {{ last_date: "2026-03-15" }}, entities: {{}} }}), cfg: {{ data: "data/" }} }};
+  const body = env.doc.getElementById("inspector-body");
+
+  // 1. _normalizeClaim preserves raw.g when srcname/sourceKind are present
+  await CKG.Inspector.renderAsync(body, {{
+    kind: "edge",
+    from: "group/g1",
+    predicate: "uses",
+    to: "CVE-2026-1000",
+    claims: [
+      {{ p: "uses", o: "CVE-2026-1000", g: "inferred", srcname: "Rule Engine", sourceKind: "rule", rule: "rule/test" }},
+      {{ p: "uses", o: "CVE-2026-1000", g: "claimed", srcname: "Leak Site", sourceKind: "leak-site" }},
+    ],
+  }}, ctx);
+  assert.ok(body.querySelector(".claims-inferred").textContent.includes("rule/test"), "inferred claim with g+srcname must land in .claims-inferred");
+  assert.ok(body.querySelector(".claims-stated .grade-claimed"), "claimed edge claim with g+srcname must preserve grade badge");
+
+  // 2. ADR 0035 Rule 2 claimed/speculative caveat
+  const CAVEAT = "Not confirmed: the attackers claim this, usually on their leak site. Such claims are sometimes false, recycled or exaggerated.";
+  await CKG.Inspector.renderAsync(body, {{ kind: "attack", id: "attack/claimed-1" }}, ctx);
+  assert.ok(body.textContent.includes(CAVEAT), "claimed attack dossier must render ADR 0035 caveat");
+
+  // 3. ACH matrix visually grouped by distinct candidate value with agreeing source counts
+  const valGroups = [...body.querySelectorAll(".ach-value-group")];
+  assert.strictEqual(valGroups.length, 2, "ACH matrix must group by distinct candidate value (1000 and 5000)");
+  const g5000 = valGroups.find((g) => g.textContent.includes("5000"));
+  assert.ok(g5000 && g5000.textContent.includes("2"), "5000 group header must show 2 agreeing sources");
+
+  await CKG.Inspector.renderAsync(body, {{ kind: "attack", id: "attack/spec-1" }}, ctx);
+  assert.ok(body.textContent.includes(CAVEAT), "speculative attack dossier must render ADR 0035 caveat");
+
+  await CKG.Inspector.renderAsync(body, {{ kind: "attack", id: "attack/conf-1" }}, ctx);
+  assert.ok(!body.textContent.includes(CAVEAT), "confirmed attack dossier must NOT render claimed caveat");
+
+  // 4. Unknown/missing #ins= attack ID defaults safely to anonymous
+  await CKG.Inspector.renderAsync(body, {{ kind: "attack", id: "attack/missing-1", label: "UNKNOWN" }}, ctx);
+  assert.ok(!body.textContent.includes("SECRET_QUOTE"), "unknown attack ID must withhold quotes");
+  assert.strictEqual(body.querySelector('a[href="https://news.example/secret"]'), null, "unknown attack ID must withhold external links");
+  assert.ok(body.textContent.includes("Anonymous Attack"), "unknown attack ID uses redacted header");
+
+  // 5. _buildMonthlySeries buckets missing victim_grade into claimed (keeping speculative distinct)
+  store.setFloor("all");
+  const panel = env.doc.getElementById("panel-pulse");
+  CKG.Pulse.render(panel, ctx);
+  const tr = panel.querySelector('[data-chart="timeline"] .viz-table-fallback tbody tr');
+  const cells = [...tr.querySelectorAll("td")].map((td) => td.textContent.trim());
+  assert.deepStrictEqual(cells.slice(0, 6), ["2026-03", "1", "0", "2", "1", "4"], "missing grade must bucket into claimed");
+
+  // 6. methods.html inline script validates cfg.sparql
+  function runMethodsSparql(val) {{
+    const envM = createDomEnv({{ config: {{ sparql: val }} }});
+    const a = envM.doc.createElement("a");
+    a.id = "sparql";
+    a.href = "/sparql";
+    envM.doc.body.appendChild(a);
+    {methods_inline}
+    return a.getAttribute("href");
+  }}
+  assert.strictEqual(runMethodsSparql("/sparql"), "/sparql");
+  assert.strictEqual(runMethodsSparql("https://space.example/sparql"), "https://space.example/sparql");
+  assert.strictEqual(runMethodsSparql("//evil.example/sparql"), "/sparql");
+  assert.strictEqual(runMethodsSparql("http://abc.onion/sparql"), "/sparql");
+  assert.strictEqual(runMethodsSparql("https://abc.i2p/sparql"), "/sparql");
+  assert.strictEqual(runMethodsSparql("javascript:alert(1)"), "/sparql");
+
+  console.log("BATCH1_PULSE_DOCS_OK");
+}})().catch((err) => {{ console.error(err); process.exit(1); }});
+"""
+    out = _run_node(script, tmp_path, "batch1_pulse_docs.js")
+    assert "BATCH1_PULSE_DOCS_OK" in out
+
+
 
 
 

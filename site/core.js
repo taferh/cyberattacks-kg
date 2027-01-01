@@ -139,6 +139,19 @@
     }
   }
 
+  // Endpoint allowlist: single-slash relative path or safeUrl(); rejects //, .onion, .i2p, javascript:, data:.
+  function safeEndpointUrl(raw) {
+    if (typeof raw !== "string") return null;
+    const str = raw.trim();
+    if (!str) return null;
+    if (str.startsWith("/")) {
+      if (str.startsWith("//")) return null;
+      if (/\.(onion|i2p)(\/|$|\?|#)/i.test(str)) return null;
+      return str;
+    }
+    return safeUrl(str);
+  }
+
   function safeLogoUrl(path, cfg) {
     if (typeof path !== "string") return null;
     if (!/^logos\/(?:[0-9a-f]{2}\/)?[\w.-]+$/.test(path)) return null;
@@ -268,7 +281,14 @@
   function labelOf(key, dict) {
     if (key == null || key === "") return "Unknown";
     const k = String(key);
-    if (dict && Object.prototype.hasOwnProperty.call(dict, k) && dict[k]) return String(dict[k]);
+    if (dict && Object.prototype.hasOwnProperty.call(dict, k) && dict[k] != null) {
+      const entry = dict[k];
+      if (typeof entry === "object") {
+        if (entry.name) return String(entry.name);
+      } else if (entry) {
+        return String(entry);
+      }
+    }
     if (Object.prototype.hasOwnProperty.call(REGION_NAMES, k)) return REGION_NAMES[k];
     const stripped = k.includes("/") ? k.slice(k.indexOf("/") + 1) : k;
     return stripped
@@ -282,6 +302,39 @@
         return word ? word[0].toUpperCase() + word.slice(1) : "";
       })
       .join(" ");
+  }
+
+  const _GRADE_GLYPHS = Object.freeze({
+    confirmed: "●",
+    attributed: "◐",
+    claimed: "○",
+    speculative: "?",
+    inferred: "◇",
+  });
+
+  function gradeGlyph(grade) {
+    const k = String(grade || "").toLowerCase();
+    return Object.prototype.hasOwnProperty.call(_GRADE_GLYPHS, k) ? _GRADE_GLYPHS[k] : "○";
+  }
+
+  function monthEndDate(ym) {
+    const m = /^(\d{4})-(\d{2})$/.exec(String(ym || "").trim());
+    if (!m) return null;
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    if (month < 1 || month > 12) return null;
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return `${m[1]}-${m[2]}-${String(lastDay).padStart(2, "0")}`;
+  }
+
+  function victimDisplay(row, dict) {
+    if (row && row.named && row.victim) return String(row.victim);
+    const parts = [
+      row && row.sector ? labelOf(row.sector, dict) : "Unknown sector",
+      row && row.country ? countryName(row.country) : "Unknown country",
+      row && row.size ? labelOf(row.size, dict) : "Unknown size",
+    ];
+    return `Anonymous victim · ${parts.join(" · ")}`;
   }
 
   function pct(part, total) {
@@ -346,6 +399,8 @@
       root.CYBERKG || {},
       cfg || {}
     );
+    effective.sparql = safeEndpointUrl(effective.sparql) || "/sparql";
+    effective.login = safeEndpointUrl(effective.login) || "/login";
     _lastConfig = effective;
     const base = _dataBase(effective);
     const [meta, attacksPayload, entities, campaigns, world] = await Promise.all([
@@ -727,6 +782,28 @@
       emit("facet");
     };
 
+    const setFacetsBatch = (patch) => {
+      if (!patch || typeof patch !== "object" || Array.isArray(patch)) return;
+      const updates = [];
+      for (const [key, raw] of Object.entries(patch)) {
+        if (!FACET_KEYS.includes(key)) continue;
+        const next = raw == null || raw === ""
+          ? []
+          : Array.isArray(raw)
+            ? [...new Set(raw.filter((v) => v != null && v !== "").map(String))]
+            : [String(raw)];
+        const prev = state.facets[key];
+        const changed = next.length !== prev.length || next.some((v, i) => v !== prev[i]);
+        if (changed) updates.push([key, next]);
+      }
+      if (!updates.length) return;
+      pushUndo();
+      for (const [key, next] of updates) {
+        state.facets[key] = next;
+      }
+      emit("facet");
+    };
+
     const setFlag = (flag, value) => {
       if (!FLAG_KEYS.includes(flag)) return;
       const next = Boolean(value);
@@ -880,26 +957,30 @@
       const ins = params.get("ins");
       state.inspectorTarget = ins ? decodeFragmentObj(ins) : null;
 
+      const stripUnsafeKeys = (value) => {
+        if (Array.isArray(value)) return value.map(stripUnsafeKeys);
+        if (!value || typeof value !== "object") return value;
+        const clean = {};
+        for (const [k, v] of Object.entries(value)) {
+          if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+          clean[k] = stripUnsafeKeys(v);
+        }
+        return clean;
+      };
+
       const pins = params.get("pins");
       const decodedPins = pins ? decodeFragmentObj(pins) : null;
       state.pins = Array.isArray(decodedPins)
         ? decodedPins
             .filter((p) => p && typeof p === "object" && !Array.isArray(p) && typeof p.id === "string" && p.id.length > 0)
             .slice(0, MAX_PINS)
-            .map((p) => {
-              const clean = {};
-              for (const [k, v] of Object.entries(p)) {
-                if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
-                clean[k] = v;
-              }
-              return clean;
-            })
+            .map((p) => stripUnsafeKeys(p))
         : [];
 
       const extra = params.get("x");
       const decodedExtra = extra ? decodeFragmentObj(extra) : null;
       state.extra = decodedExtra && typeof decodedExtra === "object" && !Array.isArray(decodedExtra)
-        ? decodedExtra
+        ? stripUnsafeKeys(decodedExtra)
         : {};
       emit("fragment");
     };
@@ -922,6 +1003,7 @@
       setShowInferred,
       setDateRange,
       setFacet,
+      setFacetsBatch,
       toggleFacet,
       removeFacet,
       setFlag,
@@ -949,6 +1031,8 @@
   }
 
   function initScopeBar(doc, store, { dict = {}, meta = null, syncUrl = false } = {}) {
+    let currentDict = dict || {};
+    let currentMeta = meta || null;
     const floorGroup = doc.getElementById("evidence-floor");
     const inferredBtn = doc.getElementById("toggle-inferred");
     const fromInput = doc.getElementById("scope-from");
@@ -963,7 +1047,9 @@
       const counts = store.countsByFloor();
       for (const btn of floorBtns) {
         const fl = btn.dataset.floor;
-        btn.setAttribute("aria-checked", String(st.floor === fl));
+        const checked = st.floor === fl;
+        btn.setAttribute("aria-checked", String(checked));
+        btn.setAttribute("tabindex", checked ? "0" : "-1");
         const countEl = btn.querySelector(`[data-floor-count="${fl}"]`);
         if (countEl) countEl.textContent = fmt.format(counts[fl] || 0);
       }
@@ -976,7 +1062,7 @@
         const chips = [];
         for (const k of FACET_KEYS) {
           for (const val of st.facets[k]) {
-            const label = k === "country" ? countryName(val) : labelOf(val, dict);
+            const label = k === "country" ? countryName(val) : labelOf(val, currentDict);
             chips.push(
               el("span", { class: "chip", "data-facet": k, "data-value": val },
                 el("span", { class: "chip-facet", text: labelOf(k) }),
@@ -1027,8 +1113,27 @@
       }
     };
 
-    floorBtns.forEach((btn) => {
+    floorBtns.forEach((btn, idx) => {
       btn.addEventListener("click", () => store.setFloor(btn.dataset.floor));
+      btn.addEventListener("keydown", (evt) => {
+        if (!floorBtns.length) return;
+        let nextIdx = -1;
+        if (evt.key === "ArrowRight" || evt.key === "ArrowDown") {
+          nextIdx = (idx + 1) % floorBtns.length;
+        } else if (evt.key === "ArrowLeft" || evt.key === "ArrowUp") {
+          nextIdx = (idx - 1 + floorBtns.length) % floorBtns.length;
+        } else if (evt.key === "Home") {
+          nextIdx = 0;
+        } else if (evt.key === "End") {
+          nextIdx = floorBtns.length - 1;
+        }
+        if (nextIdx >= 0) {
+          evt.preventDefault();
+          const targetBtn = floorBtns[nextIdx];
+          store.setFloor(targetBtn.dataset.floor);
+          targetBtn.focus();
+        }
+      });
     });
     if (inferredBtn) {
       inferredBtn.addEventListener("click", () => store.setShowInferred(!store.getState().showInferred));
@@ -1042,7 +1147,7 @@
     presetBtns.forEach((btn) => {
       btn.addEventListener("click", () => {
         const preset = btn.dataset.preset;
-        const anchor = (meta && meta.last_date) || null;
+        const anchor = (currentMeta && currentMeta.last_date) || null;
         if (preset === "all") store.setDateRange(null, null);
         else if (preset === "90d") store.setDateRange(_isoDaysAgo(anchor, 90), anchor);
         else if (preset === "1y") store.setDateRange(_isoDaysAgo(anchor, 365), anchor);
@@ -1053,7 +1158,15 @@
 
     const unsub = store.subscribe(render);
     render(store.getState(), { reason: "init" });
-    return { render: () => render(store.getState(), { reason: "manual" }), unsubscribe: unsub };
+    return {
+      render: () => render(store.getState(), { reason: "manual" }),
+      updateContext: (next = {}) => {
+        if (next && Object.prototype.hasOwnProperty.call(next, "dict") && next.dict) currentDict = next.dict;
+        if (next && Object.prototype.hasOwnProperty.call(next, "meta")) currentMeta = next.meta || null;
+        render(store.getState(), { reason: "context" });
+      },
+      unsubscribe: unsub,
+    };
   }
 
   // ------------------------------------------------------------------ Global Omnibox
@@ -1132,15 +1245,16 @@
       });
     }
 
-    // 4. Open-source packages (name, purl, ecosystem)
+    // 4. Open-source packages (name, purl, ecosystem, advisories)
     for (const [pid, p] of Object.entries(entities.packages || {})) {
       const name = p.name || labelOf(pid, dict);
+      const advisories = Array.isArray(p.advisories) ? p.advisories.join(" ") : (p.advisory_id || "");
       items.push({
         kind: "package",
         id: pid,
         label: name,
         sub: [p.ecosystem, p.purl].filter(Boolean).join(" · "),
-        haystack: _normalizeText([pid, name, p.purl, p.ecosystem, p.advisory_id].join(" ")),
+        haystack: _normalizeText([pid, name, p.purl, p.ecosystem, advisories].join(" ")),
       });
     }
 
@@ -1398,10 +1512,39 @@
       }
     });
 
+    const trapTab = (evt) => {
+      if (evt.key !== "Tab" || dialog.hidden) return;
+      const focusables = [...dialog.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")].filter((node) => {
+        if (node.disabled || node.hidden) return false;
+        if (node.getAttribute && node.getAttribute("tabindex") === "-1") return false;
+        return true;
+      });
+      if (!focusables.length) {
+        evt.preventDefault();
+        return;
+      }
+      const curIdx = focusables.indexOf(doc.activeElement);
+      if (evt.shiftKey) {
+        if (curIdx <= 0) {
+          evt.preventDefault();
+          focusables[focusables.length - 1].focus();
+        }
+      } else if (curIdx === -1 || curIdx >= focusables.length - 1) {
+        evt.preventDefault();
+        focusables[0].focus();
+      }
+    };
+
+    dialog.addEventListener("keydown", trapTab);
+
     doc.addEventListener("keydown", (evt) => {
       if (evt.key === "Escape" && !dialog.hidden) {
         evt.preventDefault();
         close({ restoreFocus: true });
+        return;
+      }
+      if (evt.key === "Tab" && !dialog.hidden && !evt.defaultPrevented) {
+        trapTab(evt);
         return;
       }
       const target = evt.target || doc.activeElement;
@@ -1514,8 +1657,9 @@
       root.CYBERKG || {}
     );
     const sparqlLink = doc.getElementById("sparql-link");
-    if (sparqlLink && safeUrl(cfg.sparql) || (sparqlLink && String(cfg.sparql || "").startsWith("/"))) {
-      sparqlLink.setAttribute("href", cfg.sparql);
+    const safeSparql = safeEndpointUrl(cfg.sparql);
+    if (sparqlLink && safeSparql) {
+      sparqlLink.setAttribute("href", safeSparql);
     }
 
     const store = createStore([]);
@@ -1578,7 +1722,7 @@
         const gen = data.meta && data.meta.generated ? String(data.meta.generated).slice(0, 10) : "loaded";
         heartbeat.textContent = `${fmt.format(data.rows.length)} attacks · updated ${gen}`;
       }
-      scopeBar.render();
+      scopeBar.updateContext({ meta: data.meta, dict: data.dict });
       renderActiveMode();
     } catch (err) {
       if (heartbeat) heartbeat.textContent = "Dataset unavailable";
@@ -1607,6 +1751,7 @@
     el,
     svgEl,
     safeUrl,
+    safeEndpointUrl,
     safeLogoUrl,
     decodeAttacks,
     claimShard,
@@ -1614,6 +1759,9 @@
     encodeFragmentObj,
     decodeFragmentObj,
     gradeRank,
+    gradeGlyph,
+    monthEndDate,
+    victimDisplay,
     regionOf,
     countryName,
     labelOf,

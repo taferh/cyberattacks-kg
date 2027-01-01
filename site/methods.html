@@ -80,15 +80,15 @@ kept privately and never republished.</p>
 <a href="https://github.com/taferh/cyberattacks-kg/blob/main/docs/competency-questions.md">competency
 questions</a>.</p>
 <p>The grade is set by rule from who said it and how, and never raised by the model. The dashboard starts with
-attacks whose victim is at least claimed, and marks the claims; the evidence filter narrows to attributed or confirmed
+attacks whose victim is at least claimed, and marks the claims; the Evidence Floor narrows to attributed or confirmed
 victims, or widens to speculative ones.</p>
 
 <h2>Who is named</h2>
 <p>A victim is named when a source says it was attacked, at the grade confirmed, attributed or claimed. Most names
 come from the attackers' own leak sites: these are <strong>claims, not confirmed attacks</strong>, and every page marks
 them "claimed". Leak-site claims are sometimes false, recycled from older breaches, or exaggerated; a listing means
-the attackers say they hit the organisation, nothing more. The evidence filter shows only confirmed victims when set to
-"confirmed only".</p>
+the attackers say they hit the organisation, nothing more. The Evidence Floor shows only confirmed victims when set to
+"Confirmed".</p>
 <p>Victims that are only suspected, and anything that looks like a person, are not named: organisations the model marks
 as individuals, names with a personal title or professional suffix, and short names that start with a given name and
 have no word that marks an organisation ("Jane Doe"). These are shown by sector, country and size, under an identifier
@@ -97,7 +97,7 @@ Logos are shown for named victims, small and unaltered, taken from the organisat
 it; attacker groups get no logos. (This rule replaced a stricter one on 21 December 2026, ADR 0035.)</p>
 
 <h2>Regions</h2>
-<p>The region tabs follow the United Nations' regional groupings (M49), as most attack trackers do: Europe, North
+<p>The region pills follow the United Nations' regional groupings (M49), as most attack trackers do: Europe, North
 America (the United States, Canada, Greenland, Bermuda), Latin America and the Caribbean, Asia-Pacific (the rest of
 Asia and Oceania) and the Middle East and Africa (Africa and Western Asia, with Iran). Cyprus, Turkey, Georgia,
 Armenia and Azerbaijan are counted in Europe. Attacks whose victim has no known country are in "Whole world" only.</p>
@@ -135,7 +135,7 @@ where the graph does not win.</p>
 Every claim is a named graph with its source, grade, speaker and quote. The code, ontology and tests are on
 <a href="https://github.com/taferh/cyberattacks-kg">GitHub</a>. The world map uses Natural Earth's 1:110m
 country borders (public domain), through the world-atlas package, in the Equal Earth projection; borders are shown
-as Natural Earth draws them and imply no position on disputed territory. The explorer's graph is laid out with
+as Natural Earth draws them and imply no position on disputed territory. Graph mode is laid out with
 d3-force (ISC licence, © Mike Bostock), kept in the site with its licence.</p>
 <p>MITRE ATT&amp;CK® © The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE
 Corporation. CISA's KEV catalogue is CC0; CISA does not endorse this site. CVE records per the CVE Program Terms of Use.
@@ -152,8 +152,28 @@ graph is therefore shared under <a href="https://creativecommons.org/licenses/by
     var t = localStorage.getItem("ckg-theme");
     if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
   } catch (e) {}
+  function safeEndpoint(raw) {
+    if (typeof raw !== "string") return null;
+    var s = raw.trim();
+    if (!s) return null;
+    if (s.charAt(0) === "/") {
+      if (s.indexOf("//") === 0) return null;
+      if (/\.(onion|i2p)(\/|$|\?|#)/i.test(s)) return null;
+      return s;
+    }
+    try {
+      var u = new URL(s);
+      if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+      var h = (u.hostname || "").toLowerCase().replace(/\.+$/, "");
+      if (!h || h === "onion" || /\.onion(\.|$)/.test(h) || h === "i2p" || /\.i2p(\.|$)/.test(h)) return null;
+      return u.href;
+    } catch (e) {
+      return null;
+    }
+  }
   var el = document.getElementById("sparql");
-  if (el) el.href = (window.CYBERKG || {}).sparql || "/sparql";
+  var href = safeEndpoint((window.CYBERKG || {}).sparql);
+  if (el && href) el.href = href;
 })();
 </script>
 </body>

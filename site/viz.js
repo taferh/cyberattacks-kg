@@ -42,11 +42,14 @@
     return labelOf(k, null);
   }
 
-  function _seqColor(value, maxValue) {
-    if (!value || value <= 0 || !maxValue || maxValue <= 0) return SEQ_VARS[0];
+  function _seqBucket(value, maxValue) {
+    if (!value || value <= 0 || !maxValue || maxValue <= 0) return 0;
     const ratio = Math.sqrt(Math.min(1, value / maxValue));
-    const idx = Math.min(SEQ_VARS.length - 1, Math.max(1, Math.ceil(ratio * (SEQ_VARS.length - 1))));
-    return SEQ_VARS[idx];
+    return Math.min(SEQ_VARS.length - 1, Math.max(1, Math.ceil(ratio * (SEQ_VARS.length - 1))));
+  }
+
+  function _seqColor(value, maxValue) {
+    return SEQ_VARS[_seqBucket(value, maxValue)];
   }
 
   function _daysInMonth(ym) {
@@ -115,11 +118,11 @@
   }
 
   function _bindAction(node, ariaLabel, onActivate, pressed = null) {
-    node.setAttribute("role", "button");
-    node.setAttribute("tabindex", "0");
     if (ariaLabel != null) node.setAttribute("aria-label", escText(ariaLabel));
-    if (pressed !== null) node.setAttribute("aria-pressed", String(Boolean(pressed)));
     if (typeof onActivate === "function") {
+      node.setAttribute("role", "button");
+      node.setAttribute("tabindex", "0");
+      if (pressed !== null) node.setAttribute("aria-pressed", String(Boolean(pressed)));
       node.addEventListener("click", (evt) => onActivate(evt));
       node.addEventListener("keydown", (evt) => {
         if (evt.key === "Enter" || evt.key === " ") {
@@ -652,13 +655,15 @@
               const desc = isUnscored
                 ? `${r.label || r.key} × ${c.label || c.key}: unscored (no observation)`
                 : `${r.label || r.key} × ${c.label || c.key}: ${display}`;
-              const bg = isUnscored ? null : _seqColor(Number(val), maxVal);
+              const seqBucket = isUnscored ? null : _seqBucket(Number(val), maxVal);
+              const bg = isUnscored ? null : SEQ_VARS[seqBucket];
               const cellBtn = el("button", {
                 type: "button",
                 class: `viz-matrix-cell is-${state}${isSelected ? " is-selected" : ""}`,
                 "data-row": r.key,
                 "data-col": c.key,
                 "data-state": state,
+                "data-seq": seqBucket !== null ? String(seqBucket) : null,
                 "aria-label": desc,
                 "aria-pressed": isSelected ? "true" : null,
                 style: bg ? { background: bg } : null,
@@ -846,12 +851,22 @@
             const tr = el("tr", {
               class: opts.onRowClick ? "is-clickable" : null,
               "data-row-id": row && row.id != null ? String(row.id) : null,
+              tabindex: opts.onRowClick ? "0" : null,
               onclick: opts.onRowClick
                 ? (evt) => {
                     // Do not hijack clicks on buttons/links inside the row.
                     const t = evt.target;
                     if (t && typeof t.closest === "function" && t.closest("button, a")) return;
                     opts.onRowClick(row);
+                  }
+                : null,
+              onkeydown: opts.onRowClick
+                ? (evt) => {
+                    if (evt.target !== tr) return;
+                    if (evt.key === "Enter" || evt.key === " ") {
+                      if (evt.key === " ") evt.preventDefault();
+                      opts.onRowClick(row);
+                    }
                   }
                 : null,
             },

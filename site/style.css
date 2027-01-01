@@ -24,7 +24,7 @@
   /* Borders: crisp neutral hairlines + 3:1 interactive controls */
   --border-subtle: hsl(220, 13%, 21%);
   --border-default: hsl(220, 12%, 28%);
-  --border-strong: hsl(220, 14%, 44%);
+  --border-strong: hsl(220, 14%, 48%);
 
   /* Interactive accent (steel cyan — zero violet/purple) */
   --accent: hsl(199, 82%, 60%);
@@ -62,7 +62,7 @@
   --seq-0: hsl(220, 15%, 14%);
   --seq-1: hsl(202, 42%, 22%);
   --seq-2: hsl(201, 52%, 30%);
-  --seq-3: hsl(200, 62%, 39%);
+  --seq-3: hsl(200, 62%, 44%);
   --seq-4: hsl(199, 70%, 48%);
   --seq-5: hsl(198, 78%, 57%);
   --seq-6: hsl(196, 84%, 66%);
@@ -1482,6 +1482,25 @@ table.data .n {
   outline-offset: 1px;
 }
 
+.viz-matrix-cell[data-seq="3"],
+.viz-matrix-cell[data-seq="4"],
+.viz-matrix-cell[data-seq="5"],
+.viz-matrix-cell[data-seq="6"],
+.viz-matrix-cell[data-seq="7"] {
+  color: var(--text-inverse);
+}
+
+[data-theme="light"] .viz-matrix-cell[data-seq="3"],
+[data-theme="light"] .viz-matrix-cell[data-seq="4"] {
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .viz-matrix-cell[data-seq="5"],
+[data-theme="light"] .viz-matrix-cell[data-seq="6"],
+[data-theme="light"] .viz-matrix-cell[data-seq="7"] {
+  color: var(--text-inverse);
+}
+
 .viz-table-fallback {
   border-top: 1px solid var(--border-subtle);
   padding-top: 8px;
@@ -1796,6 +1815,37 @@ table.data tbody tr.is-clickable {
   gap: 8px;
   flex-wrap: wrap;
   font-size: var(--text-xs);
+}
+
+.dossier-caveat {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--grade-claimed);
+  border-left-width: 3px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.ach-value-group {
+  border-top: 2px solid var(--border-strong);
+}
+
+.ach-value-header th {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-weight: 600;
+  text-align: left;
+  padding: 6px 8px;
+}
+
+.ach-value-head-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .ach-table th,
