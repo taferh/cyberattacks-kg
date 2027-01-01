@@ -71,7 +71,9 @@ def test_sparql_workbench_html(sparql_server):
     assert "wb-class" in html and "wb-grade" in html
     assert "GRAPH ?c" in html
     assert "location.hash" in html
-    assert 'href="/mcp"' in html
+    assert 'href="/#ask"' in html
+    assert 'href="/mcp"' not in html
+    assert "POST /mcp" in html
     assert "Model Context Protocol" in html
     assert ".innerHTML" not in html
 

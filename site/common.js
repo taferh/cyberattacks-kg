@@ -121,7 +121,13 @@ function bars(body, items, { labelWidth = 170, onClick } = {}) {
       el("svg:path", { class: "bar", d: roundRight(x0, y + (rowH - h) / 2, w, h, 4) }),
       el("svg:text", { class: "val", x: x0 + w + 6, y: y + rowH / 2 + 4, text: fmt.format(d.value) }));
     hover(g, fmt.format(d.value) + (d.unit ? " " + d.unit : ""), d.label, d.extra);
-    if (onClick) { g.style.cursor = "pointer"; g.addEventListener("click", () => onClick(d)); g.addEventListener("keydown", (e) => { if (e.key === "Enter") onClick(d); }); }
+    if (onClick) {
+      g.setAttribute("tabindex", "0");
+      g.setAttribute("role", "button");
+      g.style.cursor = "pointer";
+      g.addEventListener("click", () => onClick(d));
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { if (e.key === " ") e.preventDefault(); onClick(d); } });
+    }
     svg.append(g);
   });
   svg.append(el("svg:line", { class: "axis", x1: x0, x2: x0, y1: 0, y2: H - 18 }));
@@ -131,14 +137,14 @@ function roundRight(x, y, w, h, r) { r = Math.min(r, w, h / 2); return `M${x},${
 function roundTop(x, y, w, h, r) { r = Math.min(r, w / 2, h); return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; }
 
 // heatmap: sequential, one hue, with a scale legend
-function heatmap(body, rowKeys, colKeys, value, rowLabel, colLabel, onCellClick) {
+function heatmap(body, rowKeys, colKeys, value, rowLabel, colLabel, onCellClick, ariaLabel = "Attacks by group and sector") {
   if (!rowKeys.length || !colKeys.length) return empty(body);
   const W = Math.max(body.clientWidth || 900, 320), left = 170, top = 70, ch = 22;
   const cw = Math.min(56, (W - left - 8) / colKeys.length), H = top + rowKeys.length * ch + 4;
   let max = 0;
   for (const r of rowKeys) for (const c of colKeys) max = Math.max(max, value(r, c));
   const step = (v) => (v ? Math.min(7, 1 + Math.floor((6 * v) / Math.max(max, 1))) : 0);
-  const svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": "Attacks by group and sector" });
+  const svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": ariaLabel });
   colKeys.forEach((c, j) => svg.append(el("svg:text", { class: "lab", transform: `translate(${left + j * cw + cw / 2},${top - 6}) rotate(-40)`, text: colLabel(c).slice(0, 18) })));
   rowKeys.forEach((r, i) => {
     svg.append(el("svg:text", { class: "lab", x: left - 8, y: top + i * ch + ch / 2 + 4, "text-anchor": "end", text: rowLabel(r).slice(0, 26) }));
@@ -148,9 +154,11 @@ function heatmap(body, rowKeys, colKeys, value, rowLabel, colLabel, onCellClick)
         style: `fill: ${v ? `var(--seq-${step(v)})` : "var(--grid)"}` }));
       hover(g, fmt.format(v) + " attacks", `${rowLabel(r)} · ${colLabel(c)}`);
       if (onCellClick) {
+        g.setAttribute("tabindex", "0");
+        g.setAttribute("role", "button");
         g.style.cursor = "pointer";
         g.addEventListener("click", () => onCellClick(r, c));
-        g.addEventListener("keydown", (e) => { if (e.key === "Enter") onCellClick(r, c); });
+        g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { if (e.key === " ") e.preventDefault(); onCellClick(r, c); } });
       }
       svg.append(g);
     });

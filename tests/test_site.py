@@ -3087,12 +3087,13 @@ def test_ci_workflow_and_pages_predeploy_gate():
     assert "python-version:" in fast and "3.12" in fast, "fast-checks must set up Python 3.12"
     assert "node-version:" in fast and "22" in fast, "fast-checks must set up Node 22"
     assert "PYTHONPATH=src pytest -q tests/test_mcp.py tests/test_sparql_http.py tests/test_site.py" in fast
-    assert "cyberkg.mcp_server" in fast and "rdflib" in fast, "fast-checks must assert zero rdflib import for cyberkg.mcp_server"
-    assert ".innerHTML" in fast and "site/" in fast and "src/cyberkg/" in fast, "fast-checks must ban .innerHTML in site/ and src/cyberkg/"
+    assert "cyberkg.mcp_server" in fast and "cyberkg.mcp_adapters" in fast and "rdflib" in fast, "fast-checks must assert zero rdflib import for cyberkg.mcp_server and cyberkg.mcp_adapters"
+    assert ".innerHTML" in fast and "--exclude-dir=__pycache__" in fast and "site/" in fast and "src/cyberkg/" in fast, "fast-checks must ban .innerHTML in site/ and src/cyberkg/ excluding __pycache__"
 
     assert "full-suite" in ci_jobs, "ci.yml missing full-suite job"
     full = ci_jobs["full-suite"]
     assert "python-version:" in full and "3.12" in full, "full-suite must set up Python 3.12"
+    assert "node-version:" in full and "22" in full, "full-suite must set up Node 22"
     assert "-e '.[dev]'" in full, "full-suite must install -e '.[dev]'"
     assert re.search(r"\bpytest -q\b", full), "full-suite must run pytest -q"
 
@@ -3103,7 +3104,8 @@ def test_ci_workflow_and_pages_predeploy_gate():
     assert "python-version:" in check and "3.12" in check, "pages.yml check job must set up Python 3.12"
     assert "node-version:" in check and "22" in check, "pages.yml check job must set up Node 22"
     assert "PYTHONPATH=src pytest -q tests/test_mcp.py tests/test_sparql_http.py tests/test_site.py" in check
-    assert ".innerHTML" in check and "site/" in check and "src/cyberkg/" in check, "pages.yml check job must ban .innerHTML"
+    assert "cyberkg.mcp_server" in check and "cyberkg.mcp_adapters" in check and "rdflib" in check, "pages.yml check job must assert zero rdflib import"
+    assert ".innerHTML" in check and "--exclude-dir=__pycache__" in check and "site/" in check and "src/cyberkg/" in check, "pages.yml check job must ban .innerHTML excluding __pycache__"
 
     for gated in ("deploy", "sync-space"):
         assert gated in pages_jobs, f"pages.yml missing {gated} job"
@@ -3342,28 +3344,52 @@ globalThis.d3 = {
   });
   const barMarks = host.querySelectorAll("g");
   assert(barMarks.length >= 2, "expected bar <g> marks");
+  assert(barMarks[0].getAttribute("role") === "button", "clickable bar mark must have role=button");
+  assert(barMarks[0].getAttribute("tabindex") === "0", "clickable bar mark must have tabindex=0");
   barMarks[0].dispatch("click");
   assert(barHit && barHit[0] === "sector" && (barHit[1] === "sector/healthcare" || barHit[1] === "sector/finance"),
     "onBarClick not fired with (dim, key), got " + JSON.stringify(barHit));
+  barHit = null;
+  let barSpacePrevented = false;
+  barMarks[0].dispatch("keydown", { key: " ", preventDefault() { barSpacePrevented = true; } });
+  assert(barHit && barHit[0] === "sector" && barSpacePrevented, "Space key must trigger onBarClick and preventDefault");
+  barHit = null;
+  barMarks[0].dispatch("keydown", { key: "Enter" });
+  assert(barHit && barHit[0] === "sector", "Enter key must trigger onBarClick");
 
-  // 2. Clicking a cell in Coverage Matrix invokes onCellClick(rDim, rKey, cDim, cKey)
+  // 2. Clicking a cell in Coverage Matrix invokes onCellClick(rDim, rKey, cDim, cKey) & sets dynamic aria-label
   let cellHit = null;
   Charts.renderLensCard(host, {
     scope: { mode: "entities", entities: [] }, lens: "matrix", matrixDims: ["group", "sector"], rows: D.rows, meta: D.meta,
     onCellClick: (rDim, rKey, cDim, cKey) => { cellHit = [rDim, rKey, cDim, cKey]; },
   });
+  const mSvg = host.querySelector("svg");
+  assert(mSvg && mSvg.getAttribute("aria-label") === "Attacks by attacker group and sector",
+    "dynamic matrix aria-label mismatch: " + (mSvg && mSvg.getAttribute("aria-label")));
   const cellMarks = host.querySelectorAll("g");
   assert(cellMarks.length >= 4, "expected matrix cell <g> marks");
+  assert(cellMarks[0].getAttribute("role") === "button", "clickable heatmap cell must have role=button");
+  assert(cellMarks[0].getAttribute("tabindex") === "0", "clickable heatmap cell must have tabindex=0");
   cellMarks[0].dispatch("click");
   assert(cellHit && cellHit[0] === "group" && cellHit[2] === "sector" && cellHit[1] && cellHit[3],
     "onCellClick not fired with (rDim, rKey, cDim, cKey), got " + JSON.stringify(cellHit));
+  cellHit = null;
+  let cellSpacePrevented = false;
+  cellMarks[0].dispatch("keydown", { key: " ", preventDefault() { cellSpacePrevented = true; } });
+  assert(cellHit && cellHit[0] === "group" && cellHit[2] === "sector" && cellSpacePrevented,
+    "Space key must trigger onCellClick and preventDefault");
 
-  // 3. Direct heatmap 7th argument onCellClick(rKey, cKey)
+  // 3. Direct heatmap 7th argument onCellClick(rKey, cKey) and default/custom 8th param ariaLabel
   let hmHit = null;
   const hmHost = new FakeNode("div");
   heatmap(hmHost, ["r1"], ["c1"], () => 3, (k) => k, (k) => k, (r, c) => { hmHit = [r, c]; });
+  assert(hmHost.querySelector("svg").getAttribute("aria-label") === "Attacks by group and sector", "heatmap default aria-label mismatch");
   hmHost.querySelectorAll("g")[0].dispatch("click");
   assert(hmHit && hmHit[0] === "r1" && hmHit[1] === "c1", "heatmap onCellClick failed: " + JSON.stringify(hmHit));
+  const hmHost2 = new FakeNode("div");
+  heatmap(hmHost2, ["r1"], ["c1"], () => 3, (k) => k, (k) => k, null, "Custom matrix label");
+  assert(hmHost2.querySelector("svg").getAttribute("aria-label") === "Custom matrix label", "heatmap custom aria-label mismatch");
+  assert(hmHost2.querySelectorAll("g")[0].getAttribute("role") === null, "non-clickable heatmap cell must not have role=button");
 
   // 4. Removable scope chips + Clear scope button
   let removedIdx = -1;
@@ -3403,6 +3429,23 @@ globalThis.d3 = {
   assert(csvMatrix.includes("AlphaLock") && csvMatrix.includes('"Finance, ""Banking""' + '"'), "matrix CSV escaping failed: " + csvMatrix);
   const csvTable = Charts.toCsv(proj, { lens: "table", meta: D.meta });
   assert(csvTable.startsWith("Date,Victim,Group,Sector,Country,Evidence\n") && csvTable.includes('"Health, ""One""' + '"'), "table CSV escaping failed: " + csvTable);
+
+  // 6b. CSV formula injection neutralization (prefix leading =, +, -, @, \t, \r with ')
+  const formulaRows = [
+    { id: "attack/f1", date: "2022-03-01", victim: "=SUM(A1)", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+    { id: "attack/f2", date: "2022-03-02", victim: "=HYPERLINK(\"http://x\",\"y\")", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+    { id: "attack/f3", date: "2022-03-03", victim: "+1+1", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+    { id: "attack/f4", date: "2022-03-04", victim: "@cmd", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+    { id: "attack/f5", date: "2022-03-05", victim: "-cmd", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+    { id: "attack/f6", date: "2022-03-06", victim: "\tlead", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+  ];
+  const csvFormula = Charts.toCsv({ rows: formulaRows }, { lens: "table", meta: D.meta });
+  assert(csvFormula.includes("'=SUM(A1)"), "leading = must be prefixed with ': " + csvFormula);
+  assert(csvFormula.includes("\"'=HYPERLINK(\"\"http://x\"\",\"\"y\"\")\""), "leading = with comma/quotes must be prefixed then quoted: " + csvFormula);
+  assert(csvFormula.includes("'+1+1"), "leading + must be prefixed with ': " + csvFormula);
+  assert(csvFormula.includes("'@cmd"), "leading @ must be prefixed with ': " + csvFormula);
+  assert(csvFormula.includes("'-cmd"), "leading - must be prefixed with ': " + csvFormula);
+  assert(csvFormula.includes("'\tlead"), "leading tab must be prefixed with ': " + csvFormula);
 
   // Clicking CSV button triggers download
   const csvBtn = host.querySelector(".lens-csv-btn");

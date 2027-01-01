@@ -24,11 +24,11 @@ jobs:
         run: pip install --disable-pip-version-check pytest
       - name: Run fast checks (MCP, SPARQL HTTP, site)
         run: PYTHONPATH=src pytest -q tests/test_mcp.py tests/test_sparql_http.py tests/test_site.py
-      - name: Assert cyberkg.mcp_server does not import rdflib
-        run: PYTHONPATH=src python -c "import sys, cyberkg.mcp_server; assert 'rdflib' not in sys.modules, 'cyberkg.mcp_server must not import rdflib'"
+      - name: Assert cyberkg.mcp_server and cyberkg.mcp_adapters do not import rdflib
+        run: PYTHONPATH=src python -c "import sys, cyberkg.mcp_server, cyberkg.mcp_adapters; assert 'rdflib' not in sys.modules, 'cyberkg.mcp_server and cyberkg.mcp_adapters must not import rdflib'"
       - name: Ban .innerHTML in site/ and src/cyberkg/
         run: |
-          if grep -rn '\.innerHTML' site/ src/cyberkg/; then
+          if grep -rn --exclude-dir=__pycache__ '\.innerHTML' site/ src/cyberkg/; then
             echo "Unsafe .innerHTML usage detected" >&2
             exit 1
           else
@@ -43,6 +43,9 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Install cyberkg with dev dependencies
         run: pip install --disable-pip-version-check -e '.[dev]'
       - name: Run full pytest suite

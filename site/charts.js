@@ -395,7 +395,8 @@ const Charts = (() => {
   }
 
   function _csvEsc(v) {
-    const s = v == null ? "" : String(v);
+    let s = v == null ? "" : String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
 
@@ -654,6 +655,7 @@ const Charts = (() => {
           heatmap(
             bodyEl, rTop, cTop, val, DIM_DEFS[rDim].name, DIM_DEFS[cDim].name,
             onCellClick ? (rk, ck) => onCellClick(rDim, rk, cDim, ck) : null,
+            `Attacks by ${DIM_DEFS[rDim].label.toLowerCase()} and ${DIM_DEFS[cDim].label.toLowerCase()}`,
           );
         }
       } else {

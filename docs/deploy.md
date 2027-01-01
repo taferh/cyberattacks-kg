@@ -57,6 +57,10 @@ indexes it and serves:
 | `/api/ask` | invited users signed in with Hugging Face, or anyone sending their own Hugging Face token in `X-HF-Token` | the graph agent; 20 questions a day per invited user, 50 per own token, 200 a day in all on the Space's token; every question logged with its answer and tool calls |
 | `/login`, `/logout`, `/api/me` | everyone | Hugging Face sign-in |
 
+The live public MCP endpoint is `https://htafer-cyberattack-graph.hf.space/mcp` (`POST`, Streamable HTTP), and
+the zero-config `cyberkg-mcp` CLI streams the published Hugging Face dataset views directly over stdio with
+no local clone or `rdflib` required.
+
 Deploy or update it:
 
 ```sh

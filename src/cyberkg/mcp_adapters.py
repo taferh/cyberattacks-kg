@@ -266,12 +266,20 @@ def _qlever_filter_clauses(filters: dict[str, Any]) -> tuple[list[str], int | No
     return clauses, from_year, to_year
 
 
-def _default_fetch_json(url: str) -> Any:
-    """Fetch JSON over HTTPS with a 30s timeout; return None on HTTP 404."""
+_MAX_JSON_BYTES = 50 * 1024 * 1024
+_HF_REPO_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+_HF_REV_RE = re.compile(r"[A-Za-z0-9_./-]+")
+
+
+def _default_fetch_json(url: str, *, max_bytes: int = _MAX_JSON_BYTES) -> Any:
+    """Fetch JSON over HTTPS with a 30s timeout and size cap; return None on HTTP 404."""
     req = urllib.request.Request(url, headers={"User-Agent": "cyberkg-mcp/0.1"})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+            raw = resp.read(max_bytes + 1)
+            if len(raw) > max_bytes:
+                raise ValueError(f"remote JSON response from {url!r} exceeds {max_bytes} byte limit")
+            return json.loads(raw.decode("utf-8"))
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
             return None
@@ -324,6 +332,10 @@ class DatasetAdapter:
         """Create a streaming DatasetAdapter pointing at a Hugging Face dataset's views/."""
         repo = repo_id.strip("/")
         rev = revision.strip("/")
+        if not _HF_REPO_RE.fullmatch(repo) or ".." in repo:
+            raise ValueError(f"invalid Hugging Face dataset repo_id: {repo_id!r}")
+        if not rev or not _HF_REV_RE.fullmatch(rev) or ".." in rev:
+            raise ValueError(f"invalid Hugging Face dataset revision: {revision!r}")
         base_url = f"https://huggingface.co/datasets/{repo}/resolve/{rev}/views"
         return cls(base_url, sparql_execute=sparql_execute, fetch_json=fetch_json)
 

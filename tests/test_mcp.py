@@ -1117,5 +1117,57 @@ def test_cli_dataset_flag_and_zero_config_default(monkeypatch):
     assert len(served) == 3
 
 
+def test_from_hf_dataset_validation_and_fetch_size_limit(monkeypatch):
+    import io
 
+    import pytest
 
+    import cyberkg.mcp_adapters as adapters
+
+    for bad_repo in ("", "noslash", "a/b/c", "../evil", "owner/..", "owner/bad repo", "owner/repo?x=1", "owner/repo\n"):
+        with pytest.raises(ValueError, match="repo_id"):
+            adapters.DatasetAdapter.from_hf_dataset(bad_repo)
+
+    for bad_rev in ("", "..", "main/../secret", "main branch", "main?x=1", "main#frag", "main\n"):
+        with pytest.raises(ValueError, match="revision"):
+            adapters.DatasetAdapter.from_hf_dataset("htafer/cyberattack-graph", revision=bad_rev)
+
+    # Valid repo_id and revision with slash succeed.
+    ok = adapters.DatasetAdapter.from_hf_dataset("htafer/cyberattack-graph", revision="refs/heads/main")
+    assert ok.base_url == "https://huggingface.co/datasets/htafer/cyberattack-graph/resolve/refs/heads/main/views"
+
+    # _default_fetch_json rejects payloads exceeding max_bytes.
+    class _BigResp:
+        def __init__(self, data: bytes):
+            self._buf = io.BytesIO(data)
+
+        def read(self, n: int = -1) -> bytes:
+            return self._buf.read(n)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(adapters.urllib.request, "urlopen", lambda req, timeout=30: _BigResp(b'{"a":"' + b"x" * 20 + b'"}'))
+    with pytest.raises(ValueError, match="limit"):
+        adapters._default_fetch_json("https://example.test/big.json", max_bytes=16)
+
+    # Default limit is 50 MiB.
+    seen_reads: list[int] = []
+
+    class _TrackingResp:
+        def read(self, n: int = -1) -> bytes:
+            seen_reads.append(n)
+            return b'{"ok": true}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(adapters.urllib.request, "urlopen", lambda req, timeout=30: _TrackingResp())
+    assert adapters._default_fetch_json("https://example.test/small.json") == {"ok": True}
+    assert seen_reads == [50 * 1024 * 1024 + 1]
