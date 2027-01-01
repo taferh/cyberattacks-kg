@@ -1223,5 +1223,739 @@ console.log("CYCLE5_OK");
     assert "CYCLE5_OK" in out
 
 
+# ------------------------------------------------------------------ Ticket #20 Cycle 1: site/viz.js Primitives
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket20_cycle1_viz_primitives(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_path = SITE / "viz.js"
+    assert viz_path.exists(), "site/viz.js must exist"
+    viz_js = viz_path.read_text(encoding="utf-8")
+
+    world_data = {
+        "viewBox": "0 0 960 440",
+        "countries": {
+            "US": "M10,10L50,10L50,40L10,40Z",
+            "DE": "M100,10L130,10L130,40L100,40Z",
+            "JP": "M200,10L230,10L230,40L200,40Z",
+        },
+        "other": ["M300,10L320,10L320,30Z"],
+    }
+
+    script = core_js + "\n" + viz_js + f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+const Viz = window.CKG.Viz;
+assert.ok(Viz, "window.CKG.Viz must be exported");
+
+// 1. worldMap
+const mapBox = env.doc.createElement("div");
+const clickedCountries = [];
+Viz.worldMap(mapBox, {{
+  title: "Attacks by country",
+  note: "Based on attacks with known country.",
+  world: {json.dumps(world_data)},
+  counts: {{ US: 12, DE: 4 }},
+  selected: ["US"],
+  onCountryClick: (iso2) => clickedCountries.push(iso2),
+  csvFilename: "countries.csv",
+}});
+const mapSvg = mapBox.querySelector("svg");
+assert.ok(mapSvg, "worldMap renders SVG");
+assert.strictEqual(mapSvg.getAttribute("viewBox"), "0 0 960 440");
+const usPath = mapSvg.querySelector('[data-country="US"]');
+const dePath = mapSvg.querySelector('[data-country="DE"]');
+assert.ok(usPath && dePath, "country paths rendered with data-country");
+assert.strictEqual(usPath.getAttribute("role"), "button");
+assert.strictEqual(usPath.getAttribute("tabindex"), "0");
+assert.strictEqual(usPath.getAttribute("aria-pressed"), "true", "selected country aria-pressed=true");
+assert.strictEqual(usPath.getAttribute("data-selected"), "true");
+assert.ok(usPath.getAttribute("stroke-dasharray"), "selected country uses non-color dash cue");
+assert.ok((usPath.getAttribute("aria-label") || "").includes("12"), "aria-label includes count");
+// Click and keyboard activation
+dePath.click();
+const spaceEvt = new KeyboardEvent("keydown", {{ key: " ", bubbles: true, cancelable: true }});
+usPath.dispatchEvent(spaceEvt);
+assert.ok(spaceEvt.defaultPrevented, "Space calls preventDefault");
+const enterEvt = new KeyboardEvent("keydown", {{ key: "Enter", bubbles: true, cancelable: true }});
+dePath.dispatchEvent(enterEvt);
+assert.ok(enterEvt.defaultPrevented, "Enter calls preventDefault");
+assert.deepStrictEqual(clickedCountries, ["DE", "US", "DE"]);
+// Legend & tabular fallback
+assert.ok(mapBox.textContent.includes("12") && mapBox.textContent.includes("0"), "legend shows min/max counts");
+const mapFallback = mapBox.querySelector("details.viz-table-fallback");
+assert.ok(mapFallback && mapFallback.querySelector("table"), "worldMap has collapsible tabular fallback");
+// Font size >= 12px on all SVG text
+for (const t of mapSvg.querySelectorAll("text")) {{
+  const fs = t.getAttribute("font-size");
+  if (fs) assert.ok(parseFloat(fs) >= 12, "SVG text font-size must be >= 12px, got " + fs);
+}}
+// Hover tooltip updates #tip
+usPath.dispatchEvent(new Event("mouseenter", {{ bubbles: true }}));
+assert.strictEqual(env.doc.getElementById("tip").hidden, false);
+assert.ok(env.doc.getElementById("tip").textContent.includes("12"));
+usPath.dispatchEvent(new Event("mouseleave", {{ bubbles: true }}));
+assert.strictEqual(env.doc.getElementById("tip").hidden, true);
+
+// 2. monthlyTimeline with partial current month hatch + dashed + "in progress" legend
+const tlBox = env.doc.createElement("div");
+const clickedMonths = [];
+Viz.monthlyTimeline(tlBox, {{
+  title: "Monthly attacks by evidence grade",
+  note: "Latest month is still accumulating.",
+  months: [
+    {{ ym: "2026-10", confirmed: 3, attributed: 2, claimed: 1, speculative: 1 }},
+    {{ ym: "2026-11", confirmed: 5, attributed: 1, claimed: 2, speculative: 0 }},
+    {{ ym: "2026-12", confirmed: 2, attributed: 1, claimed: 0, speculative: 0 }},
+  ],
+  partialMonth: "2026-12",
+  onMonthClick: (ym) => clickedMonths.push(ym),
+}});
+const tlSvg = tlBox.querySelector("svg");
+assert.ok(tlSvg, "monthlyTimeline renders SVG");
+assert.ok(tlSvg.querySelector("defs pattern"), "partial month hatch pattern defined in <defs>");
+const decGroup = tlSvg.querySelector('[data-month="2026-12"]');
+assert.ok(decGroup, "December bar group exists");
+assert.strictEqual(decGroup.getAttribute("data-partial"), "true");
+assert.strictEqual(decGroup.getAttribute("role"), "button");
+assert.strictEqual(decGroup.getAttribute("tabindex"), "0");
+assert.ok(decGroup.querySelector('[stroke-dasharray]'), "partial month has dashed outline");
+assert.ok(tlBox.textContent.toLowerCase().includes("in progress"), "legend shows explicit 'in progress' cue");
+decGroup.dispatchEvent(new KeyboardEvent("keydown", {{ key: "Enter", bubbles: true, cancelable: true }}));
+tlSvg.querySelector('[data-month="2026-10"]').click();
+assert.deepStrictEqual(clickedMonths, ["2026-12", "2026-10"]);
+assert.ok(tlBox.querySelector("details.viz-table-fallback table"), "timeline has tabular fallback");
+// Auto-detect partial month from meta.last_date mid-month
+const tlAutoBox = env.doc.createElement("div");
+Viz.monthlyTimeline(tlAutoBox, {{
+  months: [
+    {{ ym: "2026-08", confirmed: 4, attributed: 0, claimed: 0, speculative: 0 }},
+    {{ ym: "2026-09", confirmed: 1, attributed: 0, claimed: 0, speculative: 0 }},
+  ],
+  lastDate: "2026-09-14",
+}});
+assert.strictEqual(tlAutoBox.querySelector('[data-month="2026-09"]').getAttribute("data-partial"), "true", "auto-detects mid-month last_date as partial");
+
+// 3. facetBars with Show top N, active state, keyboard/click, and formula-safe CSV
+const barBox = env.doc.createElement("div");
+const clickedBars = [];
+let exportedCsv = null;
+Viz.facetBars(barBox, {{
+  title: "Top sectors",
+  items: [
+    {{ key: "=EVIL", label: "=EVIL", count: 10 }},
+    {{ key: "healthcare", label: "Healthcare", count: 6 }},
+    {{ key: "finance", label: "Finance", count: 3 }},
+    {{ key: "energy", label: "Energy", count: 1 }},
+  ],
+  total: 20,
+  limit: 2,
+  selected: ["healthcare"],
+  onBarClick: (k) => clickedBars.push(k),
+  onExportCsv: (csv) => {{ exportedCsv = csv; }},
+}});
+assert.strictEqual(barBox.querySelectorAll(".viz-bar-row").length, 2, "Show top N caps visible bars");
+const showAllBtn = barBox.querySelector(".viz-show-more");
+assert.ok(showAllBtn, "offers button to reveal remaining bars");
+showAllBtn.click();
+assert.strictEqual(barBox.querySelectorAll(".viz-bar-row").length, 4, "clicking show more displays all bars");
+const hcBar = barBox.querySelector('[data-key="healthcare"]');
+assert.strictEqual(hcBar.getAttribute("aria-pressed"), "true");
+assert.strictEqual(hcBar.getAttribute("data-selected"), "true");
+hcBar.dispatchEvent(new KeyboardEvent("keydown", {{ key: " ", bubbles: true, cancelable: true }}));
+assert.deepStrictEqual(clickedBars, ["healthcare"]);
+const csvBtn = barBox.querySelector(".viz-export-csv");
+assert.ok(csvBtn, "renders CSV export button");
+csvBtn.click();
+assert.ok(exportedCsv && exportedCsv.includes("'=EVIL"), "CSV export neutralizes formulas via CKG.toCsv");
+assert.ok(barBox.querySelector("details.viz-table-fallback table"), "facetBars has tabular fallback");
+
+// 4. matrix distinguishing unscored (null/undefined) from 0
+const mxBox = env.doc.createElement("div");
+const clickedCells = [];
+Viz.matrix(mxBox, {{
+  title: "Group × Sector Matrix",
+  rows: [{{ key: "g1", label: "LockBit" }}],
+  cols: [
+    {{ key: "s1", label: "Health" }},
+    {{ key: "s2", label: "Finance" }},
+    {{ key: "s3", label: "Energy" }},
+  ],
+  values: {{
+    g1: {{ s1: 5, s2: 0 }}, // s3 intentionally omitted -> unscored
+  }},
+  onCellClick: (rk, ck) => clickedCells.push([rk, ck]),
+}});
+const cVal = mxBox.querySelector('[data-row="g1"][data-col="s1"]');
+const cZero = mxBox.querySelector('[data-row="g1"][data-col="s2"]');
+const cUnscored = mxBox.querySelector('[data-row="g1"][data-col="s3"]');
+assert.strictEqual(cVal.getAttribute("data-state"), "value");
+assert.strictEqual(cZero.getAttribute("data-state"), "zero");
+assert.strictEqual(cUnscored.getAttribute("data-state"), "unscored");
+assert.notStrictEqual(cZero.getAttribute("aria-label"), cUnscored.getAttribute("aria-label"));
+cVal.click();
+cUnscored.dispatchEvent(new KeyboardEvent("keydown", {{ key: "Enter", bubbles: true, cancelable: true }}));
+assert.deepStrictEqual(clickedCells, [["g1", "s1"], ["g1", "s3"]]);
+assert.ok(mxBox.querySelector("details.viz-table-fallback table"), "matrix has tabular fallback");
+
+// 5. dataTable helper (sortable + searchable + paginated)
+const tblBox = env.doc.createElement("div");
+const tableRows = Array.from({{ length: 30 }}, (_, i) => ({{
+  id: "r" + i,
+  name: "Item " + String(i).padStart(2, "0"),
+  score: i,
+}}));
+Viz.dataTable(tblBox, {{
+  caption: "Test table",
+  rows: tableRows,
+  pageSize: 10,
+  searchable: true,
+  searchText: (r) => r.name,
+  columns: [
+    {{ key: "name", label: "Name", sortValue: (r) => r.name, render: (r) => r.name }},
+    {{ key: "score", label: "Score", numeric: true, sortValue: (r) => r.score, render: (r) => String(r.score) }},
+  ],
+}});
+assert.strictEqual(tblBox.querySelectorAll("tbody tr").length, 10, "pageSize=10");
+const nextBtn = tblBox.querySelector(".viz-page-next");
+nextBtn.click();
+assert.ok(tblBox.querySelector("tbody").textContent.includes("Item 10"), "page 2 shows Item 10");
+const scoreSort = tblBox.querySelector('th[data-col="score"] button');
+scoreSort.click();
+assert.strictEqual(scoreSort.closest("th").getAttribute("aria-sort"), "ascending");
+const searchInput = tblBox.querySelector(".viz-table-search");
+searchInput.value = "Item 29";
+searchInput.dispatchEvent(new Event("input", {{ bubbles: true }}));
+assert.strictEqual(tblBox.querySelectorAll("tbody tr").length, 1, "search filters rows");
+assert.ok(tblBox.querySelector("tbody").textContent.includes("Item 29"));
+
+console.log("T20_CYCLE1_OK");
+"""
+    out = _run_node(script, tmp_path, "t20_cycle1.js")
+    assert "T20_CYCLE1_OK" in out
+
+
+# ------------------------------------------------------------------ Ticket #20 Cycle 2: Pulse KPIs, Regions, Cross-filtering
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket20_cycle2_pulse_kpis_regions_and_crossfilter(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pi_path = SITE / "pulse-inspector.js"
+    assert pi_path.exists(), "site/pulse-inspector.js must exist"
+    pi_js = pi_path.read_text(encoding="utf-8")
+
+    world_data = {
+        "viewBox": "0 0 960 440",
+        "countries": {
+            "US": "M10,10L50,10L50,40L10,40Z",
+            "DE": "M100,10L130,10L130,40L100,40Z",
+            "JP": "M200,10L230,10L230,40L200,40Z",
+        },
+        "other": [],
+    }
+
+    script = core_js + "\n" + viz_js + "\n" + pi_js + f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+
+const data = {{
+  meta: {{
+    generated: "2026-12-15T00:00:00Z",
+    attacks: 5,
+    first_date: "2026-07-10",
+    last_date: "2026-12-15",
+    before_2020_left_out: 42,
+    claim_shards: 64,
+    known: {{ sector: 5, country: 4, groups: 4, vulns: 2, records: 1, ai_roles: 1, disclosed: 2 }},
+  }},
+  dict: {{
+    "sector/healthcare": {{ name: "Healthcare" }},
+    "sector/finance": {{ name: "Finance" }},
+    "group/lockbit": {{ name: "LockBit" }},
+    "group/akira": {{ name: "Akira" }},
+    "attack-type/encryption": {{ name: "Encryption" }},
+    "entry-point/vuln": {{ name: "Vulnerability" }},
+    "source-kind/regulator": {{ name: "Regulator" }},
+    "source-kind/leak-site": {{ name: "Leak site" }},
+  }},
+  entities: {{
+    vulns: {{
+      "CVE-2026-1111": {{ cve: "CVE-2026-1111", kev: "2026-01-05" }},
+      "CVE-2026-2222": {{ cve: "CVE-2026-2222" }},
+    }},
+  }},
+  world: {json.dumps(world_data)},
+  rows: [
+    {{
+      id: "attack/p1", date: "2026-12-10", date_kind: "attack",
+      victim: "Hospital A", named: true, sector: "sector/healthcare", country: "US", size: "large",
+      groups: ["group/lockbit"], types: ["attack-type/encryption"], entry: ["entry-point/vuln"],
+      vulns: ["CVE-2026-1111"], vulns_inferred: [], later_reported: ["reg-1"], disputed: ["records"],
+      ai_roles: ["weapon"], victim_grade: "confirmed", source_kinds: ["source-kind/regulator"],
+    }},
+    {{
+      id: "attack/p2", date: "2026-11-05", date_kind: "listed",
+      victim: "Bank B", named: true, sector: "sector/finance", country: "DE", size: "medium",
+      groups: ["group/akira"], types: ["attack-type/encryption"], entry: ["entry-point/vuln"],
+      vulns: ["CVE-2026-2222"], vulns_inferred: [], later_reported: [], disputed: [],
+      ai_roles: [], victim_grade: "claimed", source_kinds: ["source-kind/leak-site"],
+    }},
+    {{
+      id: "attack/p3", date: "2026-10-20", date_kind: "attack",
+      victim: "Clinic C", named: true, sector: "sector/healthcare", country: "DE", size: "small",
+      groups: ["group/lockbit"], types: ["attack-type/encryption"], entry: [],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      ai_roles: [], victim_grade: "attributed", source_kinds: ["source-kind/regulator"],
+    }},
+    {{
+      id: "attack/p4", date: "2026-08-01", date_kind: "listed",
+      victim: "Corp D", named: true, sector: "sector/finance", country: "JP", size: "large",
+      groups: ["group/akira"], types: [], entry: [],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      ai_roles: [], victim_grade: "claimed", source_kinds: ["source-kind/leak-site"],
+    }},
+  ],
+}};
+
+const store = window.CKG.createStore(data.rows);
+const panel = env.doc.getElementById("panel-pulse");
+const ctx = {{ store, getData: () => data, cfg: {{}} }};
+const renderPulse = () => window.CKG.Pulse.render(panel, ctx);
+store.subscribe(renderPulse);
+window.CKG.initScopeBar(env.doc, store, {{ dict: data.dict, meta: data.meta }});
+renderPulse();
+
+// 6 KPI cards with exact counts
+const kpis = panel.querySelectorAll(".pulse-kpi");
+assert.strictEqual(kpis.length, 6, "KPI strip must render exactly 6 cards");
+assert.strictEqual(panel.querySelector('[data-kpi="matching"] .kpi-value').textContent.trim(), "4");
+assert.ok(panel.querySelector('[data-kpi="momentum"] .kpi-value').textContent.includes("%"), "90d momentum shows delta % (+200% for 3 vs 1)");
+assert.ok(panel.querySelector('[data-kpi="split"]').textContent.includes("1") && panel.querySelector('[data-kpi="split"]').textContent.includes("2"), "Confirmed vs Claimed split shown");
+assert.strictEqual(panel.querySelector('[data-kpi="kev"] .kpi-value').textContent.trim(), "1", "only CVE-2026-1111 is KEV");
+assert.strictEqual(panel.querySelector('[data-kpi="ai"] .kpi-value').textContent.trim(), "1", "1 AI-involved incident");
+const disputedKpi = panel.querySelector('[data-kpi="disputed"]');
+assert.strictEqual(disputedKpi.querySelector(".kpi-value").textContent.trim(), "1");
+
+// Clicking disputed KPI toggles disputedOnly flag
+disputedKpi.click();
+assert.strictEqual(store.getState().flags.disputedOnly, true, "clicking disputed KPI enables disputedOnly");
+assert.strictEqual(panel.querySelector('[data-kpi="matching"] .kpi-value').textContent.trim(), "1");
+panel.querySelector('[data-kpi="disputed"]').click();
+assert.strictEqual(store.getState().flags.disputedOnly, false, "clicking again disables disputedOnly");
+
+// UN Region selector pills (Whole world + 5 regions)
+const regionPills = panel.querySelectorAll(".region-pill");
+assert.strictEqual(regionPills.length, 6, "Whole world + 5 UN M49 regions");
+const euPill = panel.querySelector('[data-region="europe"]');
+assert.ok(euPill && euPill.textContent.includes("2"), "Europe pill shows 2 matching attacks");
+euPill.click();
+assert.deepStrictEqual(store.getState().facets.region, ["europe"]);
+assert.strictEqual(panel.querySelector('[data-kpi="matching"] .kpi-value').textContent.trim(), "2");
+panel.querySelector('[data-region="all"]').click();
+assert.deepStrictEqual(store.getState().facets.region, []);
+
+// World map cross-filter
+panel.querySelector('[data-country="DE"]').dispatchEvent(new KeyboardEvent("keydown", {{ key: "Enter", bubbles: true, cancelable: true }}));
+assert.deepStrictEqual(store.getState().facets.country, ["DE"]);
+assert.strictEqual(panel.querySelector('[data-kpi="matching"] .kpi-value').textContent.trim(), "2");
+panel.querySelector('[data-country="DE"]').click();
+assert.deepStrictEqual(store.getState().facets.country, []);
+
+// Monthly timeline partial month + month click narrows from/to
+assert.strictEqual(panel.querySelector('[data-month="2026-12"]').getAttribute("data-partial"), "true", "mid-month last_date 2026-12-15 flagged partial");
+assert.ok(panel.textContent.toLowerCase().includes("in progress"), "timeline legend displays in progress cue");
+panel.querySelector('[data-month="2026-11"]').click();
+assert.strictEqual(store.getState().from, "2026-11-01");
+assert.strictEqual(store.getState().to, "2026-11-30");
+assert.strictEqual(panel.querySelector('[data-kpi="matching"] .kpi-value').textContent.trim(), "1");
+store.setDateRange(null, null);
+
+// Top breakdowns: sector, group, type, entry, source_kind
+for (const facet of ["sector", "group", "type", "entry", "source_kind"]) {{
+  assert.ok(panel.querySelector(`[data-breakdown="${{facet}}"]`), "missing breakdown card for " + facet);
+}}
+// Dict object entry renders clean name (never [object Object])
+assert.ok(panel.querySelector('[data-breakdown="sector"]').textContent.includes("Healthcare"));
+assert.ok(!panel.textContent.includes("[object Object]"), "must never render [object Object]");
+
+// OR within facet, AND across facets
+panel.querySelector('[data-breakdown="sector"] [data-key="sector/healthcare"]').click();
+panel.querySelector('[data-breakdown="sector"] [data-key="sector/finance"]').click();
+assert.strictEqual(panel.querySelector('[data-kpi="matching"] .kpi-value').textContent.trim(), "4", "OR within sector keeps all 4");
+panel.querySelector('[data-breakdown="group"] [data-key="group/lockbit"]').click();
+assert.strictEqual(panel.querySelector('[data-kpi="matching"] .kpi-value').textContent.trim(), "2", "AND across sector+group narrows to 2");
+assert.ok(env.doc.getElementById("status-live").textContent.includes("2"), "polite status announcer updated");
+
+// Dataset Completeness & Caveats strip
+const completeness = panel.querySelector(".pulse-completeness");
+assert.ok(completeness, "renders completeness & caveats strip");
+assert.ok(completeness.textContent.includes("42"), "reports meta.before_2020_left_out");
+assert.ok(completeness.textContent.includes("date_kind") || completeness.textContent.toLowerCase().includes("date kind") || completeness.textContent.toLowerCase().includes("listed"), "explains date_kind");
+for (const field of ["sector", "country", "group", "vulnerabilit", "record", "ai", "disclos"]) {{
+  assert.ok(completeness.textContent.toLowerCase().includes(field), "completeness reports " + field);
+}}
+
+console.log("T20_CYCLE2_OK");
+"""
+    out = _run_node(script, tmp_path, "t20_cycle2.js")
+    assert "T20_CYCLE2_OK" in out
+
+
+# ------------------------------------------------------------------ Ticket #20 Cycle 3: Incident Stream & Redaction
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket20_cycle3_incident_stream_and_redaction(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pi_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+
+    script = core_js + "\n" + viz_js + "\n" + pi_js + r"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+
+const rows = [
+  {
+    id: "attack/named-01", date: "2026-12-10", date_kind: "attack",
+    victim: "Mercy Health", named: true, logo: "logos/ab/mercy.png",
+    sector: "sector/healthcare", country: "US", size: "size/large",
+    groups: ["group/lockbit"], types: ["attack-type/encryption"],
+    later_reported: ["attack/reg-42"], disputed: ["records"],
+    victim_grade: "confirmed", sources: 3,
+  },
+  {
+    id: "attack/anon-02", date: "2026-12-09", date_kind: "listed",
+    victim: "TOP_SECRET_ANON_NAME", named: false, logo: "logos/ff/secret.png",
+    sector: "sector/finance", country: "DE", size: "size/medium",
+    groups: ["group/akira"], types: ["attack-type/data-theft"],
+    later_reported: [], disputed: [],
+    victim_grade: "claimed", sources: 1,
+  },
+  ...Array.from({ length: 28 }, (_, i) => ({
+    id: "attack/filler-" + String(i).padStart(2, "0"),
+    date: "2026-11-" + String(28 - (i % 27)).padStart(2, "0"),
+    date_kind: "listed",
+    victim: "Org " + String(i).padStart(2, "0"),
+    named: true,
+    logo: null,
+    sector: "sector/finance",
+    country: "GB",
+    size: "size/small",
+    groups: ["group/akira"],
+    types: ["attack-type/encryption"],
+    later_reported: [],
+    disputed: [],
+    victim_grade: "claimed",
+    sources: 1,
+  })),
+];
+
+const data = {
+  meta: { attacks: rows.length, last_date: "2026-12-10", known: {} },
+  dict: {
+    "sector/healthcare": { name: "Healthcare" },
+    "sector/finance": { name: "Finance" },
+    "size/large": { name: "Large" },
+    "size/medium": { name: "Medium" },
+    "group/lockbit": { name: "LockBit" },
+    "group/akira": { name: "Akira" },
+    "attack-type/encryption": { name: "Encryption" },
+    "attack-type/data-theft": { name: "Data theft" },
+  },
+  entities: {},
+  world: null,
+  rows,
+};
+
+const store = window.CKG.createStore(rows);
+const panel = env.doc.getElementById("panel-pulse");
+const ctx = { store, getData: () => data, cfg: { logos: "https://cdn.example/" } };
+window.CKG.Pulse.render(panel, ctx);
+
+const stream = panel.querySelector(".pulse-stream");
+assert.ok(stream, "Incident Stream section rendered");
+// 25 rows per page
+assert.strictEqual(stream.querySelectorAll("tbody tr").length, 25, "Incident Stream paginates at 25 rows/page");
+
+// Named row renders logo, victim name, grade badge, date_kind, later_reported, and disputed badge
+const namedRow = stream.querySelector('tr[data-row-id="attack/named-01"]');
+assert.ok(namedRow, "named row present");
+const logoImg = namedRow.querySelector("img.victim-logo");
+assert.ok(logoImg && logoImg.getAttribute("src") === "https://cdn.example/logos/ab/mercy.png", "safeLogoUrl applied to named victim");
+assert.ok(namedRow.textContent.includes("Mercy Health"));
+assert.ok(namedRow.textContent.includes("attack"), "date_kind badge shown");
+assert.ok(namedRow.textContent.toLowerCase().includes("confirmed"), "evidence grade badge shown");
+assert.ok(namedRow.querySelector(".badge-regulator"), "regulator-confirmed badge shown for later_reported");
+assert.ok(namedRow.querySelector(".badge-conflict"), "non-color disputed badge shown");
+
+// Anonymous victim redaction: NEVER leaks victim name or logo!
+const anonRow = stream.querySelector('tr[data-row-id="attack/anon-02"]');
+assert.ok(anonRow, "anonymous row present");
+assert.ok(!panel.textContent.includes("TOP_SECRET_ANON_NAME"), "anonymous victim name must NEVER be rendered");
+assert.strictEqual(anonRow.querySelector("img"), null, "anonymous victim must NEVER render a logo");
+assert.ok(anonRow.textContent.includes("Anonymous victim"), "shows safe anonymous label");
+assert.ok(anonRow.textContent.includes("Finance") && anonRow.textContent.includes("Germany") && anonRow.textContent.includes("Medium"), "includes sector · country · size");
+
+// Pagination next page
+stream.querySelector(".viz-page-next").click();
+assert.strictEqual(stream.querySelectorAll("tbody tr").length, 5, "page 2 shows remaining 5 of 30 rows");
+
+// Search finds named victim and does NOT match redacted anonymous victim name
+const searchInput = stream.querySelector(".viz-table-search");
+searchInput.value = "TOP_SECRET_ANON_NAME";
+searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+assert.strictEqual(stream.querySelectorAll("tbody tr").length, 1, "only empty placeholder row when searching redacted name");
+assert.ok(stream.querySelector(".viz-empty-cell"), "redacted name must not be searchable");
+
+searchInput.value = "Mercy Health";
+searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+const openBtn = stream.querySelector('tr[data-row-id="attack/named-01"] .stream-open-btn');
+assert.ok(openBtn, "row offers accessible open-dossier button");
+openBtn.click();
+assert.deepStrictEqual(store.getState().inspectorTarget, { kind: "attack", id: "attack/named-01", label: "Mercy Health" });
+
+console.log("T20_CYCLE3_OK");
+"""
+    out = _run_node(script, tmp_path, "t20_cycle3.js")
+    assert "T20_CYCLE3_OK" in out
+
+
+# ------------------------------------------------------------------ Ticket #20 Cycle 4: Inspector Dossier & Pivots
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket20_cycle4_inspector_dossier_and_pivots(tmp_path):
+    from cyberkg.views import claim_shard
+
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pi_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+
+    named_id = "attack/disp-01"
+    anon_id = "attack/anon-99"
+    named_shard = claim_shard(named_id)
+    anon_shard = claim_shard(anon_id)
+
+    script = core_js + "\n" + viz_js + "\n" + pi_js + f"""
+(async () => {{
+  const fetches = [];
+  const shards = {{
+    "data/claims/{named_shard}.json": {{
+      sources: {{
+        "src/reg": {{ name: "HHS OCR", kind: "regulator", url: "https://ocrportal.hhs.gov/case" }},
+        "src/leak": {{ name: "LockBit Leak Site", kind: "leak-site", url: "http://abc123.onion/post" }},
+        "src/rule": {{ name: "Campaign Heuristic", kind: "rule" }},
+      }},
+      attacks: {{
+        "{named_id}": [
+          {{ p: "recordsLeaked", o: "12000", g: "confirmed", s: "src/reg", sp: "hhs", q: "12,000 individuals affected", r: "https://ocrportal.hhs.gov/notice/1", d: "2026-12-01" }},
+          {{ p: "recordsLeaked", o: "500000", g: "claimed", s: "src/leak", sp: "lockbit", q: "We took 500k records", r: "http://hidden.onion/leak/9", d: "2026-11-28" }},
+          {{ p: "recordsLeaked", o: "12000", g: "attributed", s: "src/reg", sp: "analyst", r: "http://secret.i2p/mirror", d: "2026-12-02" }},
+          {{ p: "exploits", o: "CVE-2026-1111", g: "inferred", s: "src/rule", rule: "rule/group-cve-window", d: "2026-12-03" }},
+        ],
+      }},
+    }},
+    "data/claims/{anon_shard}.json": {{
+      sources: {{
+        "src/leak": {{ name: "Akira Leak Site", kind: "leak-site", url: "http://akira.onion/post" }},
+        "src/news": {{ name: "Tech Press", kind: "news", url: "https://news.example/article" }},
+      }},
+      attacks: {{
+        "{anon_id}": [
+          {{ p: "victim", o: "anon/1", g: "claimed", s: "src/leak", q: "SECRET_QUOTE_IDENTIFYING_NAME", r: "https://news.example/raw-victim-url", d: "2026-12-05" }},
+          {{ p: "attackedBy", o: "group/akira", g: "claimed", s: "src/news", q: "IDENTIFYING_SNIPPET", r: "https://news.example/story", d: "2026-12-06" }},
+        ],
+      }},
+    }},
+    "data/claims/entities.json": {{
+      sources: {{
+        "src/kev": {{ name: "CISA KEV", kind: "regulator", url: "https://www.cisa.gov/kev" }},
+        "src/rule": {{ name: "Rebrand Matcher", kind: "rule" }},
+      }},
+      entities: {{
+        "group/lockbit": [
+          {{ p: "exploits", o: "CVE-2026-1111", g: "confirmed", s: "src/kev", d: "2026-10-01" }},
+          {{ p: "rebrandOf", o: "group/abcd", g: "inferred", s: "src/rule", rule: "rule/lineage-alias", d: "2026-10-02" }},
+        ],
+      }},
+    }},
+  }};
+
+  const env = createDomEnv({{
+    fetch: async (url) => {{
+      fetches.push(String(url));
+      if (Object.prototype.hasOwnProperty.call(shards, url)) {{
+        return {{ ok: true, status: 200, json: async () => shards[url] }};
+      }}
+      return {{ ok: false, status: 404, json: async () => null }};
+    }},
+  }});
+  buildWorkbenchDom(env.doc);
+
+  let copiedText = null;
+  Object.defineProperty(globalThis, "navigator", {{
+    value: {{
+      clipboard: {{
+        writeText: async (txt) => {{ copiedText = txt; }},
+      }},
+    }},
+    configurable: true,
+  }});
+
+  const data = {{
+    meta: {{ attacks: 2, last_date: "2026-12-10", claim_shards: 64 }},
+    dict: {{
+      "sector/healthcare": {{ name: "Healthcare" }},
+      "sector/finance": {{ name: "Finance" }},
+      "size/medium": {{ name: "Medium" }},
+      "group/lockbit": {{ name: "LockBit" }},
+      "group/abcd": {{ name: "ABCD" }},
+    }},
+    rows: [
+      {{
+        id: "{named_id}", date: "2026-12-01", date_kind: "attack",
+        victim: "Acme Health", named: true, logo: "logos/ab/acme.png",
+        sector: "sector/healthcare", country: "US", size: "size/large",
+        groups: ["group/lockbit"], types: ["attack-type/encryption"],
+        vulns: [], vulns_inferred: ["CVE-2026-1111"], later_reported: [],
+        disputed: ["recordsLeaked"], victim_grade: "confirmed", sources: 2,
+      }},
+      {{
+        id: "{anon_id}", date: "2026-12-05", date_kind: "listed",
+        victim: "DO_NOT_LEAK_VICTIM", named: false, logo: "logos/aa/nope.png",
+        sector: "sector/finance", country: "DE", size: "size/medium",
+        groups: ["group/akira"], types: ["attack-type/data-theft"],
+        vulns: [], vulns_inferred: [], later_reported: [],
+        disputed: [], victim_grade: "claimed", sources: 2,
+      }},
+    ],
+    entities: {{
+      groups: {{
+        "group/lockbit": {{
+          name: "LockBit", aliases: ["Bitwise Spider"], state: "RU",
+          first: "2019-09-01", last: "2026-12-01",
+          rebrand_of: ["group/abcd"],
+          techniques: ["T1486"], software: ["S0002"], cves: {{ "CVE-2026-1111": "confirmed" }},
+        }},
+      }},
+      vulns: {{
+        "CVE-2026-1111": {{
+          cve: "CVE-2026-1111", name: "Edge Auth Bypass", cvss: 9.8, severity: "CRITICAL",
+          kev: "2026-01-05", ransomware: true, epss: 0.94, automatable: true,
+          vendor: "AcmeNet", product: "Gateway", category: "cat/vpn",
+          cwe: ["CWE-287"], packages: ["pkg/npm/edge-gw"],
+        }},
+      }},
+      packages: {{
+        "pkg/npm/edge-gw": {{
+          name: "edge-gw", purl: "pkg:npm/edge-gw@1.2.3", ecosystem: "npm",
+          advisories: ["GHSA-1234"], malicious: true, vulns: ["CVE-2026-1111"],
+        }},
+      }},
+      techniques: {{
+        "T1486": {{ id: "T1486", name: "Data Encrypted for Impact", tactics: ["impact"], mitigations: ["M1053"] }},
+      }},
+      mitigations: {{
+        "M1053": {{ id: "M1053", name: "Data Backup" }},
+      }},
+      software: {{
+        "S0002": {{ id: "S0002", name: "Mimikatz", kind: "tool" }},
+      }},
+      weaknesses: {{
+        "CWE-287": "Improper Authentication",
+      }},
+      categories: {{
+        "cat/vpn": "VPN Appliance",
+      }},
+    }},
+  }};
+
+  const store = window.CKG.createStore(data.rows);
+  const ctx = {{ store, getData: () => data, cfg: {{ data: "data/", logos: "https://cdn.example/" }} }};
+  const body = env.doc.getElementById("inspector-body");
+
+  // 1. Named disputed attack dossier: lazy shard load, ACH matrix, PROV-O split, .onion/.i2p suppression
+  await window.CKG.Inspector.renderAsync(body, {{ kind: "attack", id: "{named_id}" }}, ctx);
+  const shardUrl = "data/claims/{named_shard}.json";
+  assert.strictEqual(fetches.filter((u) => u === shardUrl).length, 1, "lazy-loads exact FNV-1a claim shard once");
+  assert.ok(body.textContent.includes("Acme Health"));
+  const ach = body.querySelector(".ach-matrix");
+  assert.ok(ach, "ACH-style disputed claim matrix rendered");
+  assert.ok(ach.textContent.includes("12000") && ach.textContent.includes("500000"), "ACH matrix compares distinct candidate values");
+  assert.ok(ach.textContent.includes("12,000 individuals affected"), "verbatim quote shown for named victim");
+  // .onion and .i2p links strictly suppressed!
+  for (const a of body.querySelectorAll("a[href]")) {{
+    const href = (a.getAttribute("href") || "").toLowerCase();
+    assert.ok(!href.includes(".onion") && !href.includes(".i2p"), "must suppress darknet URLs: " + href);
+  }}
+  assert.ok(body.querySelector('a[href="https://ocrportal.hhs.gov/notice/1"]'), "safe HTTPS link preserved");
+
+  // W3C PROV-O separation: Stated vs Rule-Inferred
+  const statedSec = body.querySelector(".claims-stated");
+  const inferredSec = body.querySelector(".claims-inferred");
+  assert.ok(statedSec && inferredSec, "separates stated source claims from rule-inferred claims");
+  assert.ok(statedSec.textContent.includes("HHS OCR"), "stated section holds source claim");
+  assert.ok(inferredSec.textContent.includes("rule/group-cve-window"), "inferred section shows claim.rule");
+  assert.ok(!statedSec.textContent.includes("rule/group-cve-window"), "inferred claim must not sit in stated section");
+
+  // Memoization: rendering same attack again does NOT re-fetch shard
+  await window.CKG.Inspector.renderAsync(body, {{ kind: "attack", id: "{named_id}" }}, ctx);
+  assert.strictEqual(fetches.filter((u) => u === shardUrl).length, 1, "claim shard is memoized");
+
+  // 2. Anonymous victim safeguards: NEVER leaks victim name, logo, quotes, or raw record URLs
+  await window.CKG.Inspector.renderAsync(body, {{ kind: "attack", id: "{anon_id}" }}, ctx);
+  assert.ok(!body.textContent.includes("DO_NOT_LEAK_VICTIM"), "anonymous victim name withheld");
+  assert.strictEqual(body.querySelector("img"), null, "anonymous victim logo withheld");
+  assert.ok(!body.textContent.includes("SECRET_QUOTE_IDENTIFYING_NAME"), "anonymous identifying quote withheld");
+  assert.ok(!body.textContent.includes("IDENTIFYING_SNIPPET"), "all quotes withheld for anonymous victim");
+  assert.strictEqual(body.querySelector('a[href="https://news.example/raw-victim-url"]'), null, "raw record URL withheld for anonymous victim");
+
+  // 3. Entity dossiers: Group (rebrand_of lineage), CVE, Package
+  await window.CKG.Inspector.renderAsync(body, {{ kind: "group", id: "group/lockbit" }}, ctx);
+  assert.ok(body.textContent.includes("Bitwise Spider") && body.textContent.includes("RU"));
+  assert.ok(body.textContent.includes("ABCD"), "shows rebrand_of lineage");
+  assert.ok(body.textContent.includes("CVE-2026-1111"));
+  assert.ok(body.querySelector(".claims-inferred").textContent.includes("rule/lineage-alias"), "entity claims separated into stated vs inferred");
+
+  await window.CKG.Inspector.renderAsync(body, {{ kind: "vuln", id: "CVE-2026-1111" }}, ctx);
+  assert.ok(body.textContent.includes("9.8") && body.textContent.includes("CRITICAL"));
+  assert.ok(body.textContent.includes("KEV") && body.textContent.includes("0.94") && body.textContent.includes("Ransomware"));
+  assert.ok(body.textContent.includes("Improper Authentication") && body.textContent.includes("VPN Appliance"));
+
+  await window.CKG.Inspector.renderAsync(body, {{ kind: "package", id: "pkg/npm/edge-gw" }}, ctx);
+  assert.ok(body.textContent.includes("pkg:npm/edge-gw@1.2.3") && body.textContent.includes("GHSA-1234"));
+  assert.ok(body.textContent.toLowerCase().includes("malicious"));
+
+  // 4. 1-click Pivot Actions on Group dossier
+  await window.CKG.Inspector.renderAsync(body, {{ kind: "group", id: "group/lockbit" }}, ctx);
+  body.querySelector('[data-pivot="filter"]').click();
+  assert.deepStrictEqual(store.getState().facets.group, ["group/lockbit"], "Add to Filter Scope toggles facet");
+  body.querySelector('[data-pivot="graph"]').click();
+  assert.strictEqual(store.getState().mode, "graph");
+  assert.strictEqual(store.getState().extra.focus, "group/lockbit");
+  body.querySelector('[data-pivot="path"]').click();
+  assert.strictEqual(store.getState().mode, "graph");
+  assert.strictEqual(store.getState().subview, "paths");
+  assert.strictEqual(store.getState().extra.pathFrom, "group/lockbit");
+  await body.querySelector('[data-pivot="copy"]').click();
+  assert.ok(copiedText && copiedText.includes("#") && copiedText.includes("ins="), "Copy Link copies URL with #ins=...");
+
+  // 5. Edge dossier
+  await window.CKG.Inspector.renderAsync(body, {{
+    kind: "edge", from: "group/lockbit", to: "CVE-2026-1111", predicate: "exploits",
+    claims: [{{ p: "exploits", o: "CVE-2026-1111", grade: "confirmed", srcname: "CISA KEV", sourceKind: "regulator", url: "https://www.cisa.gov/kev" }}],
+  }}, ctx);
+  assert.ok(body.textContent.includes("exploits") && body.textContent.includes("CISA KEV"));
+
+  console.log("T20_CYCLE4_OK");
+}})().catch((err) => {{ console.error(err); process.exit(1); }});
+"""
+    out = _run_node(script, tmp_path, "t20_cycle4.js")
+    assert "T20_CYCLE4_OK" in out
+
+
+
+
+
+
 
 
