@@ -11,6 +11,7 @@ langextract = ["langextract>=1.0"]
 
 [project.scripts]
 cyberkg = "cyberkg.__main__:main"
+cyberkg-mcp = "cyberkg.mcp_server:main"
 
 [build-system]
 requires = ["setuptools>=69"]
