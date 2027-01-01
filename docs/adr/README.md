@@ -35,10 +35,8 @@
 | [0031](0031-validation-split.md) | SHACL on converter output and samples, SPARQL checks on the full graph |
 | [0032](0032-news-discovery-and-triage.md) | News discovery from GDELT files, with title triage before fetching |
 | [0033](0033-leak-site-history-and-hhs-breaches.md) | Leak-site history since 2020 and the HHS breach portal |
-| [0034](0034-explorer-model-map.md) | An explorer page: the data model as a clickable map that builds tables |
 | [0035](0035-name-claimed-victims.md) | Name victims claimed on leak sites, marked as claims |
 | [0036](0036-competency-questions-drive-the-model.md) | Competency questions drive the model; more reference data linked |
-| [0037](0037-graph-representation.md) | How the graph is drawn: expand on demand, matrices and parallel sets, d3-force for layout |
 | [0038](0038-default-to-claimed-evidence.md) | The evidence filter starts at "claimed or better" |
 | [0039](0039-run-time-budget.md) | A weekly run has a time budget, carries unfinished work over and never loses what it did |
 | [0040](0040-read-each-story-twice-at-most.md) | Read each story twice at most |
@@ -47,7 +45,7 @@
 | [0043](0043-go-kgc-second-extractor-non-commercial.md) | GO-KGC as a second news extractor; the project is non-commercial |
 | [0044](0044-ai-role-and-ai-incident-sources.md) | Expand AI involvement with an explicit AI role, and connect structured AI-incident sources |
 | [0045](0045-loze-upper-level-alignment.md) | Align cyberattacks-kg to the Loze upper-level ontology without rewriting claims |
-| [0046](0046-actionable-exposure-to-defence-graph.md) | Actionable layered Exposure-to-Defence graph and guided playbooks as the default explorer view |
 | [0047](0047-graph-native-use-cases.md) | Graph-native use-cases (conflict adjudication, 5-hop paths, OSV packages, group lineage) |
 | [0048](0048-graph-workspace-pathfinder-and-visual-sparql.md) | Graph Workspace (360° dossiers, multi-hop path finder, visual SPARQL builder), inline dashboard proofs, and /sparql workbench |
 | [0049](0049-graph-lenses-custom-dashboard-and-mcp-server.md) | Graph-driven visualization Lenses, stateless Custom Dashboard, and dual-adapter MCP Endpoint |
+| [0050](0050-clean-slate-investigative-workbench.md) | Clean-slate single-shell investigative workbench (supersedes UI layouts in 0034, 0037, 0046) |

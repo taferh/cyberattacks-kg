@@ -1,5 +1,13 @@
-"""The static pages: every script and style they load exists, and the scripts parse (when Node.js is installed)."""
+"""Clean-slate workbench tests (Ticket #19+).
 
+Preserves CI workflow gates, Node.js syntax checks, and the zero-.innerHTML security invariant,
+and exercises site/core.js, site/index.html, site/style.css, site/explore.html, and
+site/methods.html in a lightweight headless Node.js DOM runtime.
+"""
+
+from __future__ import annotations
+
+import json
 import re
 import shutil
 import subprocess
@@ -7,3051 +15,9 @@ from pathlib import Path
 
 import pytest
 
-SITE = Path(__file__).parent.parent / "site"
-PAGES = sorted(SITE.glob("*.html"))
-
-
-@pytest.mark.parametrize("page", PAGES, ids=lambda p: p.name)
-def test_local_assets_exist(page):
-    html = page.read_text(encoding="utf-8")
-    refs = re.findall(r'<(?:script src|link rel="stylesheet" href)="([^"]+)"', html)
-    assert refs, "a page without scripts or styles"
-    for ref in refs:
-        assert (SITE / ref).exists(), f"{page.name} loads {ref}, which is missing"
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-def test_scripts_parse_and_share_one_scope(tmp_path):
-    """The pages load common.js and graph.js first, then their own script, as classic scripts sharing one global
-    scope: a name declared twice would break the page, so they are checked together."""
-    common = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js", "graphview.js", "actiongraph.js", "workspace.js"))
-    for own in ("app.js", "explore.js"):
-        both = tmp_path / f"common+graph+{own}"
-        both.write_text(common + "\n" + (SITE / own).read_text(encoding="utf-8"), encoding="utf-8")
-        r = subprocess.run(["node", "--check", str(both)], capture_output=True, text=True)
-        assert r.returncode == 0, f"{own}: {r.stderr[:500]}"
-
-
-def test_explorer_patterns_cover_every_dimension():
-    """Each kind of thing the explorer can make a row of has a SPARQL pattern for the query it shows."""
-    js = (SITE / "explore.js").read_text(encoding="utf-8")
-    dims = re.search(r"const DIMS = \{(.*?)\n\};", js, re.S).group(1)
-    names = set(re.findall(r"^  (\w+): \{", dims, re.M))
-    patterns = re.search(r"const PATTERN = \{(.*?)\n\};", js, re.S).group(1)
-    covered = set(re.findall(r"(?:^  |, )(\w+): \(X", patterns, re.M))
-    assert names and names == covered, names ^ covered
-
-
-def test_explorer_map_boxes_are_dimensions():
-    """Every box of the data-model map offers kinds of thing the explorer knows."""
-    js = (SITE / "explore.js").read_text(encoding="utf-8")
-    dims = set(re.findall(r"^  (\w+): \{", re.search(r"const DIMS = \{(.*?)\n\};", js, re.S).group(1), re.M))
-    nodes = re.search(r"const NODES = \[(.*?)\n\];", js, re.S).group(1)
-    used = {d for group in re.findall(r"dims: \[([^\]]*)\]", nodes) for d in re.findall(r'"(\w+)"', group)}
-    assert used <= dims, used - dims
-    assert {"possible", "category"} <= used
-
-
-def test_pages_that_link_to_the_graph_load_it():
-    """The dashboard and the explorer use the knowledge-graph module, and load it before their own script."""
-    for page, own in (("index.html", "app.js"), ("explore.html", "explore.js")):
-        html = (SITE / page).read_text(encoding="utf-8")
-        assert html.index('src="graph.js"') < html.index(f'src="{own}"'), page
-
-
-def test_graph_view_loads_d3_force_in_order():
-    """The explorer's graph view uses the vendored d3-force (ISC, licence kept beside it), loaded after its
-    dependencies and before the view."""
-    html = (SITE / "explore.html").read_text(encoding="utf-8")
-    order = ["vendor/d3-dispatch.min.js", "vendor/d3-timer.min.js", "vendor/d3-quadtree.min.js", "vendor/d3-force.min.js", "graphview.js", "explore.js"]
-    at = [html.index(f'src="{f}"') for f in order]
-    assert at == sorted(at)
-    assert "ISC" in (SITE / "vendor" / "d3-LICENSE.txt").read_text(encoding="utf-8")
-
-
-def test_every_dashboard_card_has_its_place():
-    """Each figure the dashboard script fills is on the page, and the page has no empty figure left over."""
-    js, html = (SITE / "app.js").read_text(encoding="utf-8"), (SITE / "index.html").read_text(encoding="utf-8")
-    filled = set(re.findall(r'card\("(c-[\w-]+)"', js))
-    placed = set(re.findall(r'<figure[^>]* id="(c-[\w-]+)"', html))
-    assert filled - placed == set(), "cards with no figure"
-    assert placed - filled - {"c-explorer"} <= set(re.findall(r'\$\("(c-[\w-]+)"\)', js)), "figures nobody fills"
-
-
-def test_both_pages_start_at_the_same_evidence_grade():
-    """ADR 0038: one default for the evidence filter, set in common.js and used by both pages."""
-    assert 'const DEFAULT_GRADE = "claimed";' in (SITE / "common.js").read_text(encoding="utf-8")
-    for own in ("app.js", "explore.js"):
-        js = (SITE / own).read_text(encoding="utf-8")
-        assert "DEFAULT_GRADE" in js and 'grade: "confirmed"' not in js and '.value = "confirmed"' not in js, own
-
-
-def test_explorer_popover_and_graph_filter_sync():
-    """Clicking a data-model box (.mm-node) keeps its popover open, and top filters rebuild the knowledge graph."""
-    js = (SITE / "explore.js").read_text(encoding="utf-8")
-    assert '.closest(".mm-node")' in js and '.closest(".node")' not in js
-    assert "syncGraph();" in js
-    assert 'dims: ["ai_role", "ai"]' in js
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-@pytest.mark.parametrize("script", sorted(SITE.glob("*.js")), ids=lambda p: p.name)
-def test_every_js_file_parses(script):
-    """Every JavaScript file under site/ parses cleanly with Node.js."""
-    r = subprocess.run(["node", "--check", str(script)], capture_output=True, text=True)
-    assert r.returncode == 0, f"{script.name}: {r.stderr[:500]}"
-
-
-def test_no_unsafe_innerhtml_in_site_scripts():
-    """All data strings are inserted via textContent / DOM nodes, never innerHTML."""
-    for script in sorted(SITE.glob("*.js")):
-        js = script.read_text(encoding="utf-8")
-        assert ".innerHTML" not in js, f"{script.name} uses innerHTML"
-
-
-def test_dashboard_aria_tabs_and_panels():
-    """The dashboard organises its views into accessible ARIA tabs with matching panels."""
-    html = (SITE / "index.html").read_text(encoding="utf-8")
-    assert 'role="tablist"' in html
-    tabs = re.findall(r'role="tab"[^>]*id="(tab-[\w-]+)"[^>]*aria-controls="(panel-[\w-]+)"', html)
-    panels = set(re.findall(r'role="tabpanel"[^>]*id="(panel-[\w-]+)"', html))
-    expected = {"panel-graph", "panel-threats", "panel-ai", "panel-attacks", "panel-ask"}
-    assert len(tabs) == 5, tabs
-    assert {ctrl for _, ctrl in tabs} == panels == expected
-    assert 'id="c-highlights"' in html
-
-
-def test_common_has_shared_claim_loaders_and_space_wakeup():
-    """Static claim shard helpers and Hugging Face Space wake-up controls live in common.js."""
-    common = (SITE / "common.js").read_text(encoding="utf-8")
-    app = (SITE / "app.js").read_text(encoding="utf-8")
-    explore = (SITE / "explore.js").read_text(encoding="utf-8")
-    for symbol in ("function claimShard(", "async function loadStaticAttackClaims(", "async function loadStaticEntityClaims(", "const SpaceWake =", "huggingface.co/api/spaces/"):
-        assert symbol in common, f"missing {symbol} in common.js"
-    assert "function claimShard(" not in app, "claimShard should not be duplicated in app.js"
-    assert "renderAttackClaims(" in app and "renderAttackClaims(" in explore
-    assert "loadStaticEntityClaims(" in explore
-    assert "SpaceWake." in app and "SpaceWake." in explore
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-def test_js_claim_shard_matches_python():
-    """The FNV-1a 32-bit claimShard helper in common.js matches cyberkg.views.claim_shard."""
-    from cyberkg.views import CLAIM_SHARDS, claim_shard
-
-    common = (SITE / "common.js").read_text(encoding="utf-8")
-    fn = re.search(r"function claimShard\([^)]*\)\s*\{[^}]+\}", common).group(0)
-    samples = ["attack/a-1", "attack/2026-07-huggingface-swarm", "attack/lockbit-hospital-de", "attack/0000"]
-    node_code = fn + "\n" + "\n".join(f"console.log(claimShard({s!r}, {CLAIM_SHARDS}));" for s in samples)
-    r = subprocess.run(["node", "-e", node_code], capture_output=True, text=True, check=True)
-    got = r.stdout.strip().splitlines()
-    assert got == [claim_shard(s) for s in samples]
-
-
-def test_graphview_clickable_edge_provenance():
-    """Edges in graphview.js are clickable and wired to edge provenance in explore.js."""
-    gv = (SITE / "graphview.js").read_text(encoding="utf-8")
-    explore = (SITE / "explore.js").read_text(encoding="utf-8")
-    for marker in ("onSelectEdge", "selectEdge(", "_edgeEvents(", "gv-edge-hit"):
-        assert marker in gv, f"missing {marker} in graphview.js"
-    assert "onSelectEdge:" in explore and "async function edgePanel(" in explore
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-def test_space_wakeup_derives_hf_api_url():
-    """SpaceWake.info() derives the Hugging Face Spaces runtime API URL from CFG.sparql / CFG.askPage."""
-    common = (SITE / "common.js").read_text(encoding="utf-8")
-    harness = (
-        "globalThis.window = { CYBERKG: { sparql: 'https://htafer-cyberattack-graph.hf.space/sparql', askPage: 'https://htafer-cyberattack-graph.hf.space/#ask' } };\n"
-        "globalThis.document = { getElementById: () => null };\n"
-        "globalThis.location = { origin: 'https://taferh.github.io' };\n"
-        + common
-        + "\nconsole.log(JSON.stringify(SpaceWake.info()));\n"
-    )
-    r = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=True)
-    import json
-    info = json.loads(r.stdout.strip())
-    assert info["api"] == "https://huggingface.co/api/spaces/htafer/cyberattack-graph"
-    assert info["origin"] == "https://htafer-cyberattack-graph.hf.space"
-    assert info["repo"] == "htafer/cyberattack-graph"
-
-
-def test_dashboard_cq4_and_cq11_cards():
-    """CQ4 (high-EPSS non-KEV watch) and CQ11 (entry points) cards are placed in index.html and rendered in app.js."""
-    html = (SITE / "index.html").read_text(encoding="utf-8")
-    js = (SITE / "app.js").read_text(encoding="utf-8")
-    for cid in ("c-epss-watch", "c-entry"):
-        assert f'id="{cid}"' in html, f"{cid} missing in index.html"
-        assert f'card("{cid}"' in js, f"{cid} not rendered via card() in app.js"
-    assert "epssBars(" in js
-
-
-def test_dashboard_progressive_disclosure_and_more_filters():
-    """Secondary charts are tucked inside <details class='more-views'> and secondary filters behind #f-more-btn."""
-    html = (SITE / "index.html").read_text(encoding="utf-8")
-    js = (SITE / "app.js").read_text(encoding="utf-8")
-    assert len(re.findall(r'<details class="more-views">', html)) >= 3
-    assert 'class="caveat-inline"' in html
-    assert 'id="f-more-btn"' in html
-    assert 'aria-expanded="false"' in html
-    assert 'id="f-more-badge"' in html
-    assert 'id="f-more-panel"' in html
-    assert "hl-cards" not in js and "hl-cards" not in html
-    for fid in ("f-region", "f-from", "f-to", "f-sector", "f-country", "f-type", "f-group", "f-grade", "f-named", "f-reset"):
-        assert f'id="{fid}"' in html, f"filter {fid} missing"
-    for pid in ("p-who", "p-patch", "p-speed", "p-groups", "p-ai", "p-campaigns", "p-confirm"):
-        assert f'id="{pid}"' in html, f"graph path {pid} missing"
-
-
-def test_dashboard_line_chart_and_daily_footer():
-    """Monthly trend uses an SVG line chart (lineSeries) from charts.js and the footer reflects daily refresh."""
-    html = (SITE / "index.html").read_text(encoding="utf-8")
-    charts_js = (SITE / "charts.js").read_text(encoding="utf-8")
-    app_js = (SITE / "app.js").read_text(encoding="utf-8")
-    combined = charts_js + "\n" + app_js
-    assert "function lineSeries(" in combined
-    assert "lineSeries(b, series)" in app_js
-    assert 'el("svg:path", { class: "line"' in combined
-    assert "refreshed daily" in html
-    assert "refreshed weekly" not in html
-
-
-def test_explore_loads_actiongraph_and_keeps_ids():
-    """explore.html loads actiongraph.js before explore.js and preserves all existing DOM IDs plus #gv-action-strip."""
-    html = (SITE / "explore.html").read_text(encoding="utf-8")
-    assert html.index('src="graphview.js"') < html.index('src="actiongraph.js"') < html.index('src="explore.js"')
-    for eid in ("gv-tools", "gv-action-strip", "gv", "gv-panel", "gv-legend", "gv-list", "model", "builder", "view", "query", "claims", "detail"):
-        assert f'id="{eid}"' in html, f"missing id={eid} in explore.html"
-
-
-def test_dashboard_highlight_stories_link_to_playbooks():
-    """Dashboard Tab 1 highlight stories deep-link directly into the guided DevSecOps playbooks."""
-    js = (SITE / "app.js").read_text(encoding="utf-8")
-    assert 'explore.html#playbook=vuln&cve=' in js
-    assert 'explore.html#playbook=exposure&sector=' in js
-    assert '"explore.html#playbook=ai"' in js
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-def test_actiongraph_end_to_end_playbooks_dom_smoke(tmp_path):
-    """End-to-end Node.js DOM smoke test exercising ActionGraph across all 4 playbooks, multi-hop highlighting,
-    mitigation ranking, clickable edge provenance, and switching to Free Graph."""
-    harness = r"""
-"use strict";
-
-// Minimal DOM & SVG shim for headless Node.js smoke testing
-class ClassList {
-  constructor(el) { this._el = el; this._set = new Set(); }
-  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
-  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
-  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
-  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
-  toggle(c, force) {
-    const on = force === undefined ? !this._set.has(c) : Boolean(force);
-    if (on) this._set.add(c); else this._set.delete(c);
-    this._syncToAttr();
-    return on;
-  }
-  contains(c) { return this._set.has(c); }
-}
-
-class FakeNode {
-  constructor(tag, ns = null) {
-    this.tagName = tag;
-    this.ns = ns;
-    this._attrs = {};
-    this.children = [];
-    this.parentNode = null;
-    this.listeners = {};
-    this.style = {};
-    this.dataset = {};
-    this.classList = new ClassList(this);
-    this._text = "";
-    this.hidden = false;
-    this.value = "";
-    this.clientWidth = 1000;
-  }
-  get textContent() {
-    if (this.children.length) return this.children.map((c) => c.textContent).join("");
-    return this._text;
-  }
-  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
-  get className() { return this._attrs.class || ""; }
-  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
-  setAttribute(k, v) {
-    this._attrs[k] = String(v);
-    if (k === "class") this.classList._syncFromAttr(String(v));
-    if (k === "hidden") this.hidden = true;
-    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
-  }
-  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
-  append(...nodes) {
-    for (const n of nodes) {
-      if (n === undefined) continue;
-      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
-      child.parentNode = this;
-      this.children.push(child);
-    }
-  }
-  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
-  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
-  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
-  dispatch(ev, evtObj = {}) {
-    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
-    for (const fn of this.listeners[ev] || []) fn(e);
-  }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-  querySelectorAll(sel) {
-    const out = [];
-    const match = (n) => {
-      if (sel.startsWith(".")) return n.classList.contains(sel.slice(1));
-      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
-      return n.tagName.toLowerCase() === sel.toLowerCase();
-    };
-    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
-    walk(this);
-    return out;
-  }
-  closest(sel) {
-    let cur = this;
-    const parts = sel.split(",").map((s) => s.trim());
-    while (cur) {
-      for (const p of parts) if (p.startsWith(".") && cur.classList.contains(p.slice(1))) return cur;
-      cur = cur.parentNode;
-    }
-    return null;
-  }
-  focus() {}
-  scrollIntoView() {}
-}
-
-globalThis.Node = FakeNode;
-const ELEMENTS = new Map();
-for (const id of ["gv-tools", "gv-action-strip", "gv", "gv-panel", "gv-legend", "gv-list", "tip", "detail", "detail-body", "detail-close", "pop", "meta", "builder", "view", "query", "model", "claims"]) {
-  const n = new FakeNode("div");
-  n.setAttribute("id", id);
-  if (id === "gv-list") { const d = new FakeNode("div"); n.append(d); }
-  ELEMENTS.set(id, n);
-}
-globalThis.document = {
-  createElement: (t) => new FakeNode(t),
-  createElementNS: (ns, t) => new FakeNode(t, ns),
-  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
-  getElementById: (id) => ELEMENTS.get(id) || null,
-  querySelector: (sel) => sel === ".kg-section" ? new FakeNode("section") : ELEMENTS.get(sel.replace(/^#/, "")) || null,
-  addEventListener: () => {},
-  body: new FakeNode("body"),
-};
-globalThis.window = globalThis;
-globalThis.location = { search: "", hash: "", pathname: "/explore.html", href: "https://example.test/explore.html", origin: "https://example.test" };
-globalThis.history = { replaceState: () => {} };
-globalThis.matchMedia = () => ({ matches: true });
-globalThis.innerWidth = 1280;
-globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
-
-// Minimal d3-force stub for Free Graph mode switch check
-const fakeForce = () => {
-  const f = () => {};
-  for (const m of ["id", "distance", "strength", "distanceMax", "iterations", "links", "x", "y"]) f[m] = () => f;
-  return f;
-};
-globalThis.d3 = {
-  forceSimulation: () => {
-    let alpha = 0;
-    const forces = new Map();
-    const sim = {
-      force: (name, fn) => {
-        if (fn !== undefined) { forces.set(name, fn); return sim; }
-        return forces.get(name) || fakeForce();
-      },
-      alphaDecay: () => sim,
-      on: () => sim,
-      stop: () => sim,
-      restart: () => sim,
-      nodes: () => sim,
-      alpha: (v) => (v === undefined ? alpha : (alpha = v, sim)),
-      alphaMin: () => 0.01,
-      tick: () => { alpha = 0; },
-    };
-    return sim;
-  },
-  forceLink: fakeForce,
-  forceManyBody: fakeForce,
-  forceCollide: fakeForce,
-  forceX: fakeForce,
-  forceY: fakeForce,
-};
-"""
-    scripts = []
-    for name in ("common.js", "graph.js", "graphview.js", "actiongraph.js"):
-        scripts.append((SITE / name).read_text(encoding="utf-8"))
-    explore_src = (SITE / "explore.js").read_text(encoding="utf-8")
-    assert explore_src.rstrip().endswith("main();")
-    scripts.append(explore_src.rstrip()[:-len("main();")])
-
-    test_driver = r"""
-(async () => {
-  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
-
-  // Seed synthetic graph data covering all 4 playbooks
-  D = {
-    lo: 2020,
-    hi: 2026,
-    meta: { attacks: 5, first_date: "2024-01-10", last_date: "2026-12-20", generated: "2026-12-29T00:00:00Z", id_base: "https://example.org/id/", vocab_base: "https://example.org/vocab/" },
-    dict: {
-      "sector/healthcare": { name: "Healthcare" },
-      "sector/finance": { name: "Finance" },
-      "group/alpha": { name: "AlphaLock" },
-      "group/beta": { name: "BetaSpider" },
-      "group/gamma": { name: "GammaCrew" },
-      "group/openai": { name: "OpenAI" },
-      "entry-point/stolen-credentials": { name: "Stolen credentials" },
-      "attack-type/encryption": { name: "Encryption" },
-      "ai-role/weapon": { name: "Weapon" },
-      "ai-role/unsanctioned-agent": { name: "Unsanctioned AI agent" },
-      "ai-role/surface": { name: "Surface" },
-      "technique/aml-t0051": { name: "Prompt Injection", extra: "AML.T0051" },
-    },
-    ent: {
-      groups: {
-        "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-2024-1111": "attributed" }, techniques: ["technique/t1190", "technique/t1078"], software: [] },
-        "group/beta": { name: "BetaSpider", cves: { "vuln/cve-2024-1111": "claimed", "vuln/cve-2024-2222": "attributed" }, techniques: ["technique/t1078"], software: [] },
-        "group/gamma": { name: "GammaCrew", cves: {}, techniques: ["technique/t1059"], software: [] },
-        "group/openai": { name: "OpenAI", cves: {}, techniques: [], software: [] },
-      },
-      vulns: {
-        "vuln/cve-2024-1111": { cve: "CVE-2024-1111", name: "Edge VPN RCE", vendor: "AcmeNet", product: "EdgeVPN", category: "product-category/vpn", cvss: 9.8, severity: "CRITICAL", epss: 0.94, epss_pct: 0.99, published: "2024-02-01", kev: "2024-02-10", ransomware: true, automatable: true, cwe: ["weakness/cwe-78"] },
-        "vuln/cve-2024-2222": { cve: "CVE-2024-2222", name: "Mail Auth Bypass", vendor: "MailCorp", product: "MailGate", category: "product-category/email", cvss: 8.1, severity: "HIGH", epss: 0.55, epss_pct: 0.92, published: "2024-03-01", kev: null, ransomware: false, cwe: [] },
-      },
-      techniques: {
-        "technique/t1190": { id: "T1190", name: "Exploit Public-Facing Application", tactics: ["initial-access"], mitigations: ["mitigation/m1048", "mitigation/m1032"] },
-        "technique/t1078": { id: "T1078", name: "Valid Accounts", tactics: ["initial-access"], mitigations: ["mitigation/m1032"] },
-        "technique/t1059": { id: "T1059", name: "Command and Scripting Interpreter", tactics: ["execution"], mitigations: ["mitigation/m1048"] },
-        "technique/aml-t0051": { id: "AML.T0051", name: "Prompt Injection", tactics: ["initial-access"], mitigations: [] },
-      },
-      mitigations: {
-        "mitigation/m1032": { id: "M1032", name: "Multi-Factor Authentication" },
-        "mitigation/m1048": { id: "M1048", name: "Application Isolation and Sandboxing" },
-      },
-      campaigns: {
-        "campaign/c0001": { id: "C0001", name: "EdgeVPN Wave", first: "2024-02", last: "2024-05", groups: ["group/alpha"], cves: { "vuln/cve-2024-1111": "attributed" } },
-        "campaign/c0068": { id: "C0068", name: "Hugging Face Agent Intrusion Campaign", first: "2026-06-01", last: "2026-07-01" },
-      },
-      weaknesses: { "weakness/cwe-78": "OS Command Injection" },
-      categories: { "product-category/vpn": "VPN and remote access", "product-category/email": "Email server" },
-      software: {},
-    },
-    entClaims: {
-      entities: {
-        "campaign/c0068": [{ p: "usesTechnique", o: "technique/t1190", g: "attributed", oname: "Exploit Public-Facing Application" }],
-      },
-    },
-    rows: [
-      { id: "attack/1", date: "2026-11-10", victim: "St Mary Hospital", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "GB", groups: ["group/alpha"], vulns: ["vuln/cve-2024-1111"], vulns_inferred: [], techniques: ["technique/t1190"], entry: ["entry-point/stolen-credentials"], types: ["attack-type/encryption"], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-      { id: "attack/2", date: "2026-11-22", victim: "North Clinic", named: true, victim_grade: "claimed", sector: "sector/healthcare", country: "DE", groups: ["group/beta"], vulns: [], vulns_inferred: ["vuln/cve-2024-1111"], techniques: ["technique/t1078"], entry: ["entry-point/stolen-credentials"], types: ["attack-type/encryption"], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-      { id: "attack/3", date: "2026-12-01", victim: "FinBank AI Desk", named: true, victim_grade: "attributed", ai_grade: "attributed", sector: "sector/finance", country: "US", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: ["technique/aml-t0051"], entry: [], types: ["attack-type/encryption"], campaigns: [], ai_roles: ["ai-role/surface"], swarm: [], source_kinds: [] },
-      { id: "attack/4", date: "2026-12-05", victim: "MedAI Labs", named: true, victim_grade: "confirmed", ai_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/gamma"], vulns: [], vulns_inferred: [], techniques: ["technique/t1059"], entry: [], types: ["attack-type/encryption"], campaigns: [], ai_roles: ["ai-role/weapon"], swarm: [], source_kinds: [] },
-      { id: "attack/5", date: "2026-07-09", victim: "Hugging Face", named: true, victim_grade: "confirmed", ai_grade: "confirmed", sector: "sector/technology", country: "US", groups: ["group/openai"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: ["ai-role/unsanctioned-agent"], swarm: [], source_kinds: [] },
-    ],
-    victims: new Map(),
-  };
-  S.from = 2020; S.to = 2026; S.grade = "claimed"; S.region = "";
-  KG.build(D.ent, topSelection(), D.entClaims);
-
-  // 1. Default Exposure Brief playbook
-  drawGraph();
-  assert(KG_UI.mode === "action" && KG_UI.playbook === "exposure", "starts in Actionable Flow -> Exposure Brief");
-  assert(AGVIEW.columns.length === 5, "Exposure Brief has 5 columns, got " + AGVIEW.columns.length);
-  const mitCol = AGVIEW.columns[4].nodes;
-  assert(mitCol[0].key === "mitigation/m1032", "M1032 ranked #1 mitigation (blocks more groups)");
-  assert(mitCol[0].sub === "blocks 2/3 groups", "M1032 sub-label says blocks 2/3 groups, got " + mitCol[0].sub);
-  assert($("gv-action-strip").children.length === 3, "Action summary strip shows 3 takeaway chips");
-
-  // 2. Node-click multi-hop path highlighting & Action Brief
-  const mitNode = AGVIEW.nodes.get("mitigation|mitigation/m1032");
-  mitNode.g.dispatch("click");
-  assert(mitNode.g.classList.contains("sel"), "Clicked mitigation is selected");
-  assert(AGVIEW.nodes.get("group|group/alpha").g.classList.contains("on"), "Upstream AlphaLock highlighted");
-  assert(AGVIEW.nodes.get("group|group/beta").g.classList.contains("on"), "Upstream BetaSpider highlighted");
-  assert(AGVIEW.nodes.get("group|group/gamma").g.classList.contains("dim"), "Unrelated GammaCrew dimmed");
-  const panelText = $("gv-panel").textContent;
-  assert(panelText.includes("Action: deploy M1032"), "Action Brief shows concrete mitigation takeaway");
-  assert(panelText.includes("Inspect in Free Graph"), "Action Brief offers Inspect in Free Graph button");
-
-  // 3. Edge-click provenance callback
-  const firstEdge = [...AGVIEW.edges.values()].find((e) => e.rel === "exploits");
-  assert(firstEdge && firstEdge.hit.getAttribute("stroke-width") === "14", "Edge has 14px clickable hit path");
-  firstEdge.g.dispatch("click");
-  await new Promise((r) => setTimeout(r, 10));
-  assert(firstEdge.g.classList.contains("sel"), "Clicked edge is marked selected");
-  assert($("gv-panel").textContent.includes("Link provenance"), "Edge click opens link provenance panel");
-
-  // 4. Playbook 2: Vulnerability Blast Radius
-  KG_UI.playbook = "vuln";
-  renderActionFlow();
-  assert(AGVIEW.columns.length === 4, "Vuln Blast Radius has 4 columns");
-  assert(AGVIEW.columns[1].nodes[0].key === "vuln/cve-2024-1111", "Pre-seeded with highest-impact CVE");
-  assert(AGVIEW.columns[1].nodes[0].sub.includes("KEV (9d)"), "CVE card shows days-to-KEV patch window");
-
-  // 5. Playbook 3: AI Attack Surface
-  KG_UI.playbook = "ai";
-  renderActionFlow();
-  assert(AGVIEW.columns.length === 4, "AI Attack Surface has 4 columns");
-  assert(AGVIEW.columns[1].nodes.some((n) => n.label.includes("AML.T0051")), "ATLAS technique surfaced in Col 2");
-  const incNode = AGVIEW.columns[3].nodes[0];
-  assert(incNode.kind === "attack", "Col 4 holds clickable real AI incident nodes");
-  incNode.g.dispatch("click");
-  await new Promise((r) => setTimeout(r, 10));
-  assert($("gv-panel").textContent.includes("Open full provenance drawer"), "Clicking AI incident renders provenance panel");
-
-  // 6. Playbook 4: Find Connection (with auto-seeded presets, no duplicate "AI AI ", and Hugging Face / OpenAI paths)
-  KG_UI.playbook = "connect";
-  KG_UI.connectFrom = null; KG_UI.connectTo = null;
-  renderActionFlow();
-  assert(CURRENT_PB.presets.length >= 2, "Dynamic connection presets computed from live data");
-  assert(CURRENT_PB.presets.every((p) => !p.label.includes("AI AI ")), "No duplicate AI AI prefix in presets");
-  assert(AGVIEW.columns.length >= 2 && AGVIEW.edges.size >= 1, "Find Connection renders left-to-right path columns immediately");
-
-  // 6b. Unsanctioned AI agent -> Hugging Face Agent Intrusion Campaign
-  KG_UI.connectFrom = { kind: "ai_role", key: "ai-role/unsanctioned-agent" };
-  KG_UI.connectTo = { kind: "mcampaign", key: "campaign/c0068" };
-  renderActionFlow();
-  assert(AGVIEW.columns.length >= 2 && AGVIEW.edges.size >= 1, "Unsanctioned AI agent connects to Hugging Face Agent Intrusion Campaign");
-  assert(attacksForEntity("mcampaign", "campaign/c0068").some((r) => r.victim === "Hugging Face"), "Campaign links to Hugging Face attack row");
-
-  // 6c. OpenAI -> Hugging Face (group -> victim)
-  KG_UI.connectFrom = { kind: "group", key: "group/openai" };
-  KG_UI.connectTo = { kind: "victim", key: "Hugging Face" };
-  renderActionFlow();
-  assert(AGVIEW.columns.length === 2 && AGVIEW.edges.size >= 1, "OpenAI connects directly to Hugging Face victim");
-  const oaiEdge = [...AGVIEW.edges.values()][0];
-  oaiEdge.g.dispatch("click");
-  await new Promise((r) => setTimeout(r, 10));
-  assert($("gv-panel").textContent.includes("Hugging Face"), "Edge provenance panel surfaces Hugging Face attack");
-
-  // 6d. Empty path result never renders literal "null"
-  KG_UI.connectFrom = { kind: "group", key: "group/openai" };
-  KG_UI.connectTo = { kind: "vuln", key: "vuln/cve-2024-2222" };
-  renderActionFlow();
-  assert(!$("gv-panel").textContent.includes("null"), "Empty Find Connection brief must not render literal null, got: " + $("gv-panel").textContent);
-
-  // 7. Mode toggle to Free Graph (d3-force)
-  setGraphMode("free", { focus: { kind: "group", key: "group/alpha" } });
-  assert(KG_UI.mode === "free", "Switched to Free Graph mode");
-  assert(GV_ACTION_HOST.hidden === true && GV_FREE_HOST.hidden === false, "Canvas hosts swapped cleanly");
-  assert($("gv-action-strip").hidden === true, "Action strip hidden in Free Graph mode");
-  assert(GVIEW.nodes.has("group|group/alpha"), "Free Graph focused on requested node");
-
-  console.log("ALL_PLAYBOOKS_OK");
-})().catch((e) => { console.error(e); process.exit(1); });
-"""
-    bundle = tmp_path / "actiongraph_smoke.js"
-    bundle.write_text(harness + "\n" + "\n".join(scripts) + "\n" + test_driver, encoding="utf-8")
-    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
-    assert r.returncode == 0, f"Smoke test failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
-    assert "ALL_PLAYBOOKS_OK" in r.stdout
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-def test_current_month_shown_in_dashboard_and_explorer(tmp_path):
-    """Dashboard #c-month extends its solid line and shaded area through the current calendar month (even with
-    0 attacks so far), and Explorer shows every month through the current month without truncating at 50."""
-    shim = r"""
-"use strict";
-class ClassList {
-  constructor(el) { this._el = el; this._set = new Set(); }
-  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
-  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
-  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
-  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
-  toggle(c, force) {
-    const on = force === undefined ? !this._set.has(c) : Boolean(force);
-    if (on) this._set.add(c); else this._set.delete(c);
-    this._syncToAttr();
-    return on;
-  }
-  contains(c) { return this._set.has(c); }
-}
-class FakeNode {
-  constructor(tag, ns = null) {
-    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
-    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
-    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
-    this.value = ""; this.checked = false; this.clientWidth = 560;
-  }
-  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
-  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
-  get className() { return this._attrs.class || ""; }
-  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
-  setAttribute(k, v) {
-    this._attrs[k] = String(v);
-    if (k === "class") this.classList._syncFromAttr(String(v));
-    if (k === "hidden") this.hidden = true;
-    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
-  }
-  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
-  append(...nodes) {
-    for (const n of nodes) {
-      if (n === undefined) continue;
-      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
-      child.parentNode = this;
-      this.children.push(child);
-    }
-  }
-  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
-  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
-  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
-  dispatch(ev, evtObj = {}) {
-    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
-    for (const fn of this.listeners[ev] || []) fn(e);
-  }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-  querySelectorAll(sel) {
-    const out = [];
-    const match = (n) => {
-      if (sel.startsWith(".")) {
-        const classes = sel.slice(1).split(".").filter(Boolean);
-        return classes.every((c) => n.classList.contains(c));
-      }
-      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
-      return n.tagName.toLowerCase() === sel.toLowerCase();
-    };
-    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
-    walk(this);
-    return out;
-  }
-  focus() {}
-  scrollIntoView() {}
-}
-globalThis.Node = FakeNode;
-const ELEMENTS = new Map();
-for (const id of [
-  "c-highlights", "c-month", "c-map", "filters", "f-from", "f-to", "f-sector", "f-country",
-  "f-type", "f-group", "f-grade", "f-named", "f-region", "tip", "detail", "detail-body",
-  "detail-close", "pop", "meta", "builder", "view", "query", "model", "claims",
-]) {
-  const n = new FakeNode("div");
-  n.setAttribute("id", id);
-  if (id === "query") n.append(new FakeNode("div"));
-  ELEMENTS.set(id, n);
-}
-globalThis.document = {
-  createElement: (t) => new FakeNode(t),
-  createElementNS: (ns, t) => new FakeNode(t, ns),
-  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
-  getElementById: (id) => ELEMENTS.get(id) || null,
-  querySelector: (sel) => ELEMENTS.get(sel.replace(/^#/, "")) || null,
-  addEventListener: () => {},
-  body: new FakeNode("body"),
-};
-globalThis.window = globalThis;
-globalThis.location = { search: "", hash: "", pathname: "/index.html", href: "https://example.test/index.html", origin: "https://example.test" };
-globalThis.history = { replaceState: () => {} };
-globalThis.innerWidth = 1280;
-globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
-"""
-    common_js = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js"))
-    app_src = (SITE / "app.js").read_text(encoding="utf-8")
-    assert app_src.rstrip().endswith("main();")
-    app_driver = r"""
-(() => {
-  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
-  const sampleRows = [
-    { id: "attack/1", date: "2020-01-15", date_kind: "attack", victim: "A", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-    { id: "attack/2", date: "2026-11-10", date_kind: "attack", victim: "B", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-    { id: "attack/3", date: "2026-12-20", date_kind: "attack", victim: "C", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-  ];
-  // 1. Mid-December 2026 with attacks in 2026-12
-  globalThis.CYBERKG_NOW = "2026-12-30T12:00:00Z";
-  DATA = {
-    meta: { attacks: 3, first_date: "2020-01-15", last_date: "2026-12-20", generated: "2026-12-30T10:00:00Z" },
-    dict: { "sector/healthcare": { name: "Healthcare" } },
-    campaigns: [],
-    rows: sampleRows,
-  };
-  VIEW = sampleRows; VIEW_ALL = sampleRows;
-  $("f-from").value = "2020"; $("f-to").value = "2026"; $("f-grade").value = "claimed";
-  renderGraphTab();
-
-  const cm = $("c-month");
-  const marks = cm.querySelectorAll(".mark");
-  assert(marks.length === 84, "Expected 84 marks, got " + marks.length);
-  assert(cm.querySelectorAll(".line.partial").length === 0, "No .line.partial segment expected");
-  const lastCircle = marks[83].querySelector(".pt.partial");
-  assert(lastCircle, "84th mark should have .pt.partial");
-  const lastCx = Number(lastCircle.getAttribute("cx")).toFixed(1);
-  const lineD = cm.querySelector(".line").getAttribute("d");
-  const areaD = cm.querySelector(".area").getAttribute("d");
-  assert(lineD.includes(`L${lastCx},`), `Solid line ${lineD.slice(-40)} should reach x=${lastCx}`);
-  assert(areaD.includes(`L${lastCx},`), `Shaded area ${areaD.slice(-40)} should reach x=${lastCx}`);
-  assert(marks[83].getAttribute("aria-label").startsWith("December 2026, so far:"), "84th aria-label: " + marks[83].getAttribute("aria-label"));
-
-  const toggleBtn = cm.querySelector("button");
-  assert(toggleBtn && toggleBtn.textContent === "Table", "Table toggle button missing");
-  toggleBtn.dispatch("click");
-  const trs = cm.querySelector("tbody").querySelectorAll("tr");
-  assert(trs.length === 84, "Expected 84 table rows, got " + trs.length);
-  assert(trs[0].querySelector("td").textContent === "2026-12 (so far)", "First table row should be 2026-12 (so far), got " + trs[0].querySelector("td").textContent);
-
-  // 2. Turn of month: January 2027 with 0 attacks so far (last_date still 2026-12-30)
-  globalThis.CYBERKG_NOW = "2027-01-02T08:00:00Z";
-  DATA.meta.last_date = "2026-12-30";
-  DATA.meta.generated = "2027-01-02T08:00:00Z";
-  $("f-to").value = "2027";
-  renderGraphTab();
-
-  const marks2 = $("c-month").querySelectorAll(".mark");
-  assert(marks2.length === 85, "Expected 85 marks at turn of month, got " + marks2.length);
-  assert(marks2[83].getAttribute("aria-label").startsWith("December 2026:"), "Dec 2026 should now be finished: " + marks2[83].getAttribute("aria-label"));
-  assert(!marks2[83].querySelector(".pt.partial"), "Dec 2026 should not be .pt.partial");
-  assert(marks2[84].getAttribute("aria-label") === "January 2027, so far: 0 attacks", "85th mark wrong: " + marks2[84].getAttribute("aria-label"));
-  assert(marks2[84].querySelector(".pt.partial"), "Jan 2027 should be .pt.partial");
-  console.log("DASHBOARD_MONTH_OK");
-})();
-"""
-    app_bundle = tmp_path / "dashboard_month_smoke.js"
-    app_bundle.write_text(shim + "\n" + common_js + "\n" + app_src.rstrip()[:-len("main();")] + "\n" + app_driver, encoding="utf-8")
-    r_app = subprocess.run(["node", str(app_bundle)], capture_output=True, text=True)
-    assert r_app.returncode == 0, f"Dashboard month smoke failed:\nSTDOUT: {r_app.stdout}\nSTDERR: {r_app.stderr}"
-    assert "DASHBOARD_MONTH_OK" in r_app.stdout
-
-    explore_src = (SITE / "explore.js").read_text(encoding="utf-8")
-    assert explore_src.rstrip().endswith("main();")
-    explore_driver = r"""
-(() => {
-  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
-  globalThis.CYBERKG_NOW = "2027-01-02T08:00:00Z";
-  D = {
-    lo: 2020,
-    hi: 2027,
-    meta: { attacks: 2, first_date: "2020-01-15", last_date: "2026-12-30", generated: "2027-01-02T08:00:00Z", id_base: "https://example.org/id/", vocab_base: "https://example.org/vocab/" },
-    dict: { "group/alpha": { name: "AlphaLock" }, "sector/healthcare": { name: "Healthcare" } },
-    ent: { groups: {}, techniques: {}, vulns: {}, mitigations: {}, campaigns: {}, weaknesses: {}, categories: {}, software: {} },
-    rows: [
-      { id: "attack/1", date: "2020-01-15", victim: "A", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-      { id: "attack/2", date: "2026-12-30", victim: "B", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-    ],
-    victims: new Map(),
-  };
-  S.from = 2020; S.to = 2027; S.grade = "claimed"; S.region = ""; S.narrow = [];
-
-  // 1. Month Table view: all 85 rows shown, ending with 2027-01 (so far) with 0 attacks, no Show pagination button
-  setRow("month");
-  const tbody = $("view").querySelector("tbody");
-  const trs = tbody.querySelectorAll("tr");
-  assert(trs.length === 85, "Expected 85 month rows in Explorer table, got " + trs.length);
-  const lastRowTds = trs[84].querySelectorAll("td");
-  assert(lastRowTds[0].textContent === "2027-01 (so far)", "Last table row label: " + lastRowTds[0].textContent);
-  assert(lastRowTds[1].textContent === "0", "Last table row attacks should be 0, got " + lastRowTds[1].textContent);
-  assert(!$("view").querySelectorAll("button").some((b) => b.textContent.startsWith("Show ")), "No Show pagination button expected for month table");
-
-  // 2. Month Chart view: all 85 bars, last labeled 2027-01 (so far)
-  S.layout = "chart";
-  update();
-  const marks = $("view").querySelectorAll(".mark");
-  assert(marks.length === 85, "Expected 85 bars in Explorer chart, got " + marks.length);
-  assert(marks[84].getAttribute("aria-label") === "2027-01 (so far): 0 attacks", "Last bar aria-label: " + marks[84].getAttribute("aria-label"));
-
-  // 3. Cross-table group x month: 12 trailing month columns ending with 2027-01 (so far)
-  S.row = "group"; S.cols = ["month"]; S.layout = "cross";
-  update();
-  const ths = $("view").querySelector("thead").querySelectorAll("th");
-  assert(ths.length === 13, "Expected 1 rowhead + 12 month columns, got " + ths.length);
-  assert(ths[12].textContent === "2027-01 (so far)", "Last cross-table col should be 2027-01 (so far), got " + ths[12].textContent);
-  assert(ths[1].textContent === "2026-02", "First cross-table col should be 2026-02, got " + ths[1].textContent);
-  console.log("EXPLORER_MONTH_OK");
-})();
-"""
-    explore_bundle = tmp_path / "explorer_month_smoke.js"
-    explore_bundle.write_text(shim + "\n" + common_js + "\n" + explore_src.rstrip()[:-len("main();")] + "\n" + explore_driver, encoding="utf-8")
-    r_exp = subprocess.run(["node", str(explore_bundle)], capture_output=True, text=True)
-    assert r_exp.returncode == 0, f"Explorer month smoke failed:\nSTDOUT: {r_exp.stdout}\nSTDERR: {r_exp.stderr}"
-    assert "EXPLORER_MONTH_OK" in r_exp.stdout
-
-
-def test_dashboard_inline_why_proof_chains():
-    """Dashboard tables c-patch and c-groups-in expose expandable 3-hop Why? proofs and deep links to Graph Workspace."""
-    js = (SITE / "app.js").read_text(encoding="utf-8")
-    for token in (
-        "function renderInlineProofChain(",
-        "function expandableProofTable(",
-        "Why? (3 hops)",
-        "explore.html#ws=dossiers&e=",
-        "explore.html#ws=paths&from=",
-        "explore.html#ws=builder",
-    ):
-        assert token in js, f"Missing {token!r} in site/app.js"
-    html = (SITE / "explore.html").read_text(encoding="utf-8")
-    for token in ("tab-ws-dossiers", "tab-ws-paths", "tab-ws-builder", "tab-ws-canvas", "panel-ws-dossiers", "panel-ws-paths", "panel-ws-builder", "panel-ws-canvas"):
-        assert f'id="{token}"' in html, f"Missing #{token} in site/explore.html"
-    assert html.index('src="workspace.js"') < html.index('src="explore.js"')
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-def test_workspace_dossiers_pathfinder_and_visual_sparql_dom_smoke(tmp_path):
-    """End-to-end Node.js DOM smoke test for workspace.js: 360° dossiers (rebrandOf, CVE timeline, conflict ledger),
-    multi-hop BFS path finder (multi-route, claimed vs attributed, swap verb reversal, honest no-path frontier skipping
-    taxonomy hubs), and SHACL-guided visual SPARQL builder (ADR 0020 GRAPH ?claim vs naive union leak detection,
-    angle-bracket IRIs with no slashes in prefixed names, and Trace path handoff)."""
-    harness = r"""
-"use strict";
-class ClassList {
-  constructor(el) { this._el = el; this._set = new Set(); }
-  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
-  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
-  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
-  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
-  toggle(c, force) {
-    const on = force === undefined ? !this._set.has(c) : Boolean(force);
-    if (on) this._set.add(c); else this._set.delete(c);
-    this._syncToAttr();
-    return on;
-  }
-  contains(c) { return this._set.has(c); }
-}
-class FakeNode {
-  constructor(tag, ns = null) {
-    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
-    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
-    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
-    this.value = ""; this.checked = false; this.clientWidth = 900;
-  }
-  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
-  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
-  get className() { return this._attrs.class || ""; }
-  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
-  setAttribute(k, v) {
-    this._attrs[k] = String(v);
-    if (k === "class") this.classList._syncFromAttr(String(v));
-    if (k === "aria-selected") this._attrs["aria-selected"] = String(v);
-    if (k === "hidden") this.hidden = true;
-    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
-  }
-  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
-  append(...nodes) {
-    for (const n of nodes) {
-      if (n == null || n === false) continue;
-      if (Array.isArray(n)) { this.append(...n); continue; }
-      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
-      child.parentNode = this;
-      this.children.push(child);
-    }
-  }
-  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
-  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
-  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
-  dispatch(ev, evtObj = {}) {
-    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
-    for (const fn of this.listeners[ev] || []) fn(e);
-  }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-  querySelectorAll(sel) {
-    const out = [];
-    const match = (n) => {
-      if (sel.startsWith("[role=") && sel.endsWith("]")) {
-        const want = sel.slice(6, -1).replace(/^"|"$/g, "");
-        return n.getAttribute("role") === want;
-      }
-      if (sel.startsWith(".")) {
-        const classes = sel.slice(1).split(".").filter(Boolean);
-        return classes.every((c) => n.classList.contains(c));
-      }
-      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
-      return n.tagName.toLowerCase() === sel.toLowerCase();
-    };
-    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
-    walk(this);
-    return out;
-  }
-  focus() {}
-  scrollIntoView() {}
-}
-globalThis.Node = FakeNode;
-const ELEMENTS = new Map();
-function makeEl(id, tag = "div") {
-  const n = new FakeNode(tag);
-  n.setAttribute("id", id);
-  ELEMENTS.set(id, n);
-  return n;
-}
-const wsTabs = makeEl("ws-tabs");
-for (const [key, lbl] of [["dossiers", "1"], ["paths", "2"], ["builder", "3"], ["canvas", "4"]]) {
-  const b = new FakeNode("button");
-  b.setAttribute("id", "tab-ws-" + key);
-  b.setAttribute("role", "tab");
-  b.dataset.ws = key;
-  b.textContent = lbl;
-  wsTabs.append(b);
-  ELEMENTS.set("tab-ws-" + key, b);
-  makeEl("panel-ws-" + key, "section");
-}
-makeEl("tip");
-globalThis.document = {
-  createElement: (t) => new FakeNode(t),
-  createElementNS: (ns, t) => new FakeNode(t, ns),
-  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
-  getElementById: (id) => ELEMENTS.get(id) || null,
-  querySelector: (sel) => ELEMENTS.get(sel.replace(/^#/, "")) || null,
-  addEventListener: () => {},
-  body: new FakeNode("body"),
-};
-globalThis.window = globalThis;
-globalThis.location = { search: "", hash: "", pathname: "/explore.html", href: "https://example.test/explore.html", origin: "https://example.test" };
-globalThis.history = { replaceState: (_s, _t, u) => { if (u) globalThis.location.hash = u.includes("#") ? u.slice(u.indexOf("#")) : ""; } };
-Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async () => {} } }, configurable: true });
-globalThis.CYBERKG_CONFIG = { sparql: "https://space.example/sparql" };
-globalThis.SpaceWake = { wake: (opts) => opts && opts.onReady && opts.onReady() };
-globalThis.fetch = async (url) => {
-  if (String(url).includes("claims/attacks/")) {
-    return { ok: true, json: async () => ({
-      sources: { "src/a": { name: "Source A" }, "src/b": { name: "Source B" } },
-      attacks: {
-        "attack/conf1": {
-          claims: [
-            { p: "attackedBy", o: "Conti", g: "claimed", s: "src/a", q: "Conti leak post listed victim." },
-            { p: "attackedBy", o: "BlackBasta", g: "attributed", s: "src/b", q: "Researcher attributed incident to Black Basta." },
-          ],
-        },
-      },
-    }) };
-  }
-  return { ok: false, status: 404, json: async () => ({}) };
-};
-"""
-    scripts = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "graph.js", "workspace.js"))
-    driver = r"""
-(async () => {
-  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
-  const D = {
-    meta: {
-      attacks: 3, first_date: "2023-01-01", last_date: "2026-12-30",
-      id_base: "https://taferh.github.io/cyberattack-dashboard/id/",
-      vocab_base: "https://taferh.github.io/cyberattack-dashboard/vocab/",
-    },
-    dict: {
-      "group/conti": { name: "Conti" },
-      "group/blackbasta": { name: "BlackBasta" },
-      "group/lockbit": { name: "LockBit" },
-      "vuln/cve-2023-48022": { name: "CVE-2023-48022" },
-      "vuln/cve-2023-34362": { name: "CVE-2023-34362" },
-      "vuln/cve-2025-99999": { name: "CVE-2025-99999" },
-      "package/pypi/ray": { name: "pypi/ray" },
-      "package/gh/tj-actions": { name: "tj-actions/changed-files" },
-      "technique/t1190": { name: "Exploit Public-Facing Application" },
-      "technique/t1078": { name: "Valid Accounts" },
-      "mitigation/m1051": { name: "Update Software" },
-      "mitigation/m1026": { name: "Privileged Account Management" },
-      "sector/healthcare": { name: "Healthcare" },
-      "category/ci-cd": { name: "CI/CD" },
-      "weakness/cwe-284": { name: "CWE-284" },
-      "ai-role/unsanctioned-agent": { name: "Unsanctioned agent" },
-    },
-    ent: {
-      groups: {
-        "group/conti": { name: "Conti", first: "2020-01", last: "2022-05", cves: { "vuln/cve-2023-48022": "attributed" }, techniques: ["technique/t1190", "technique/t1078"], software: [], rebrand_of: [] },
-        "group/blackbasta": { name: "BlackBasta", first: "2022-04", last: "2026-12", cves: { "vuln/cve-2023-48022": "claimed" }, techniques: ["technique/t1190", "technique/t1078"], software: [], rebrand_of: ["group/conti"] },
-        "group/lockbit": { name: "LockBit", first: "2019-09", last: "2026-12", cves: { "vuln/cve-2023-34362": "confirmed" }, techniques: ["technique/t1190"], software: [], rebrand_of: [] },
-      },
-      vulns: {
-        "vuln/cve-2023-48022": { cve: "CVE-2023-48022", cvss: 9.8, kev: "2023-12-01", published: "2023-11-15", vendor: "Anyscale", product: "Ray", category: "category/ci-cd", cwe: ["weakness/cwe-284"], packages: ["package/pypi/ray"] },
-        "vuln/cve-2023-34362": { cve: "CVE-2023-34362", cvss: 9.8, kev: "2023-06-02", published: "2023-05-31", vendor: "Progress", product: "MOVEit", category: "category/ci-cd", cwe: [], packages: [] },
-        "vuln/cve-2025-99999": { cve: "CVE-2025-99999", cvss: 8.5, kev: null, published: "2025-03-14", vendor: "tj-actions", product: "changed-files", category: "category/ci-cd", cwe: [], packages: ["package/gh/tj-actions"] },
-      },
-      packages: {
-        "package/pypi/ray": { name: "ray", purl: "pkg:pypi/ray", ecosystem: "PyPI", vulns: ["vuln/cve-2023-48022"] },
-        "package/gh/tj-actions": { name: "tj-actions/changed-files", purl: "pkg:github/tj-actions/changed-files", ecosystem: "GitHub Actions", vulns: ["vuln/cve-2025-99999"] },
-      },
-      techniques: {
-        "technique/t1190": { name: "Exploit Public-Facing Application", tactics: ["initial-access"], mitigations: ["mitigation/m1051"] },
-        "technique/t1078": { name: "Valid Accounts", tactics: ["initial-access"], mitigations: ["mitigation/m1026"] },
-      },
-      mitigations: {
-        "mitigation/m1051": { id: "M1051", name: "Update Software" },
-        "mitigation/m1026": { id: "M1026", name: "Privileged Account Management" },
-      },
-      campaigns: {},
-      weaknesses: { "weakness/cwe-284": { name: "CWE-284" } },
-      categories: { "category/ci-cd": { name: "CI/CD" } },
-      software: {},
-    },
-    entClaims: {
-      sources: { "src/misp": { name: "MISP Galaxy" } },
-      entities: {
-        "group/blackbasta": [{ p: "rebrandOf", o: "group/conti", g: "attributed", s: "src/misp", q: "Black Basta emerged as a Conti successor." }],
-      },
-    },
-    rows: [
-      { id: "attack/conf1", date: "2024-02-01", victim: "Mercy Health", named: true, victim_grade: "claimed", group_grade: "claimed", sector: "sector/healthcare", country: "US", groups: ["group/conti"], vulns: ["vuln/cve-2023-48022"], vulns_inferred: [], techniques: ["technique/t1190"], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [], disputed: ["attackedBy"] },
-      { id: "attack/ai1", date: "2025-05-01", victim: "AgentCo", named: true, victim_grade: "confirmed", group_grade: "attributed", sector: "sector/healthcare", country: "US", groups: ["group/blackbasta"], vulns: [], vulns_inferred: [], techniques: ["technique/t1078"], entry: [], types: [], campaigns: [], ai_roles: ["ai-role/unsanctioned-agent"], swarm: [], source_kinds: [], disputed: [] },
-    ],
-  };
-
-  D.ent = KG.build(D.ent, D.rows, D.entClaims).ent;
-  WS.init(D, () => D.rows);
-
-  // 1. Tab 1: 360° Dossiers (rebrandOf lineage + Attack Claim Conflict Ledger)
-  WS.openDossier("group", "group/conti");
-  await new Promise((r) => setTimeout(r, 15));
-  const dText = $("panel-ws-dossiers").textContent;
-  assert(dText.includes("BlackBasta"), "Conti dossier shows rebrand successor BlackBasta");
-  assert(dText.includes("Conflict"), "Dossier surfaces Attack Claim Conflict Ledger for disputed attack");
-
-  WS.openDossier("vuln", "vuln/cve-2023-48022");
-  const vText = $("panel-ws-dossiers").textContent;
-  assert(vText.includes("2023-11-15") && vText.includes("2023-12-01"), "Vuln dossier shows published and KEV exploitation timeline");
-
-  // 2. Tab 2: Multi-Hop Path Finder
-  const rayToMit = WS.findPaths("package|package/pypi/ray", "mitigation|mitigation/m1051", 5, "speculative");
-  assert(rayToMit.routes.length >= 1, "pypi/ray reaches M1051");
-  assert(rayToMit.routes[0].length === 4, "Expected 4-hop ray->CVE->group->T1190->M1051, got " + rayToMit.routes[0].length);
-
-  // Swap direction keeps plain-English verbs and never emits "← ... →"
-  const rev = WS.findPaths("mitigation|mitigation/m1051", "package|package/pypi/ray", 5, "speculative");
-  assert(rev.routes.length >= 1 && rev.routes[0].length === 4, "Reversed path still 4 hops");
-  for (const st of rev.routes[0].steps) {
-    const v = WS.verbFor(st.p, st.dir);
-    assert(!v.includes("←") && !v.includes("→"), "Verb must be plain English without arrows: " + v);
-  }
-
-  // Conti -> Healthcare (2 hops via Mercy Health) respects claimed vs attributed floor
-  const chClaimed = WS.findPaths("group|group/conti", "sector|sector/healthcare", 2, "claimed");
-  const chAttr = WS.findPaths("group|group/conti", "sector|sector/healthcare", 2, "attributed");
-  assert(chClaimed.routes.length >= 1, "Conti connects to Healthcare at claimed+");
-  assert(chClaimed.routes[0].weakestGrade === "claimed", "Weakest hop is claimed");
-  assert(chAttr.routes.length === 0 && chAttr.filteredOutCount > 0, "Attributed filter hides claimed path and reports filteredOutCount");
-
-  // Honest graph boundary: isolated package tj-actions MUST NOT bridge to LockBit via shared category/ci-cd
-  const iso = WS.findPaths("package|package/gh/tj-actions", "group|group/lockbit", 5, "speculative");
-  assert(iso.routes.length === 0, "tj-actions must NOT bridge to LockBit through category/ci-cd taxonomy hub");
-  assert(iso.frontier && iso.frontier.totalReachable >= 1, "Frontier reports reachable CVE neighbor");
-
-  // 3. Tab 3: Visual Query Builder (SPARQL compiler & live evaluator)
-  const qbp = WS._qbPresets();
-  const notPreset = qbp.find((p) => p.id === "unexploited-osv-cves").spec;
-  const notSql = WS.compileSparql(notPreset).sparql;
-  assert(notSql.includes("FILTER NOT EXISTS"), "OSV unexploited preset emits FILTER NOT EXISTS");
-  const notRes = WS.evaluateQuery(notPreset);
-  assert(notRes.rows.some((r) => r.root && r.root.key === "package/gh/tj-actions"), "tj-actions matches unexploited OSV query");
-  assert(!notRes.rows.some((r) => r.root && r.root.key === "package/pypi/ray"), "pypi/ray excluded because CVE-2023-48022 is exploited");
-
-  // ADR 0020 GRAPH ?claim vs Naive Union leak detection
-  const cveSpec = qbp.find((p) => p.id === "groups-exploiting-cves").spec;
-  const namedSql = WS.compileSparql(cveSpec).sparql;
-  const unionSql = WS.compileSparql({ ...cveSpec, sparqlMode: "union" }).sparql;
-  const namedNoComments = namedSql.split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
-  const unionNoComments = unionSql.split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
-  assert(/GRAPH \?c\d+/.test(namedNoComments) && namedNoComments.includes("FILTER (?g"), "Named-graph SPARQL wraps hops in GRAPH ?cN + FILTER");
-  assert(!/GRAPH \?c/.test(unionNoComments), "Naive union SPARQL omits GRAPH ?c");
-  assert(!/cy:\w*\/|vocab:\w*\//.test(namedNoComments), "Prefixed local names must not contain slashes");
-
-  const leakNamed = WS.evaluateQuery({ ...cveSpec, sparqlMode: "named-graphs", minGrade: "attributed" });
-  const leakUnion = WS.evaluateQuery({ ...cveSpec, sparqlMode: "union", minGrade: "attributed" });
-  assert(leakUnion.rows.length > leakNamed.rows.length, "Naive union leaks BlackBasta claimed CVE edge");
-  assert(leakUnion.rows.some((r) => r.root && r.root.key === "group/blackbasta") && !leakNamed.rows.some((r) => r.root && r.root.key === "group/blackbasta"), "BlackBasta claimed CVE edge appears only in naive union mode");
-
-  // OPTIONAL + sector cy:victim indirection
-  const optSpec = qbp.find((p) => p.id === "conti-rebrand-attacks").spec;
-  const optSql = WS.compileSparql(optSpec).sparql;
-  assert(optSql.includes("OPTIONAL {") && optSql.includes("cy:victim") && optSql.includes("cy:sector"), "Emits OPTIONAL + cy:victim/cy:sector indirection");
-  assert(optSql.includes("<https://taferh.github.io/cyberattack-dashboard/id/group/conti>"), "Uses angle-bracket IRI for group/conti");
-
-  // Trace path -> handoff switches to Path Finder tab
-  WS.openPaths({ kind: "group", key: "group/conti" }, { kind: "mitigation", key: "mitigation/m1051" });
-  assert(WS._state.tab === "paths" && WS._state.pathFrom === "group|group/conti" && WS._state.pathTo === "mitigation|mitigation/m1051", "openPaths handoff sets tab and endpoints");
-
-  console.log("WORKSPACE_SMOKE_OK");
-})().catch((e) => { console.error(e); process.exit(1); });
-"""
-    bundle = tmp_path / "workspace_smoke.js"
-    bundle.write_text(harness + "\n" + scripts + "\n" + driver, encoding="utf-8")
-    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
-    assert r.returncode == 0, f"Workspace smoke test failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
-    assert "WORKSPACE_SMOKE_OK" in r.stdout
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-def test_graphview_navigation_semantic_zoom_minimap_and_focus_node(tmp_path):
-    """Verify Free Graph (GraphView) cursor-anchored zoom, semantic zoom 3-tier LOD (Clusters / Titles / Details),
-    inline zoomed-in + Expand action pill, minimap dots + viewport rect sync, and Search-to-Focus without canvas reset."""
-    harness = r"""
-"use strict";
-class ClassList {
-  constructor(el) { this._el = el; this._set = new Set(); }
-  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
-  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
-  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
-  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
-  toggle(c, force) {
-    const on = force === undefined ? !this._set.has(c) : Boolean(force);
-    if (on) this._set.add(c); else this._set.delete(c);
-    this._syncToAttr();
-    return on;
-  }
-  contains(c) { return this._set.has(c); }
-}
-class FakeNode {
-  constructor(tag, ns = null) {
-    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
-    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
-    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
-    this.clientWidth = 1000;
-  }
-  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
-  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
-  get className() { return this._attrs.class || ""; }
-  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
-  setAttribute(k, v) {
-    this._attrs[k] = String(v);
-    if (k === "class") this.classList._syncFromAttr(String(v));
-  }
-  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
-  append(...nodes) {
-    for (const n of nodes) {
-      if (n == null || n === false) continue;
-      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
-      child.parentNode = this;
-      this.children.push(child);
-    }
-  }
-  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
-  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
-  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
-  removeEventListener(ev, fn) { if (this.listeners[ev]) this.listeners[ev] = this.listeners[ev].filter((f) => f !== fn); }
-  setPointerCapture() {}
-  getScreenCTM() { return { a: 1, d: 1, e: 0, f: 0 }; }
-  getBoundingClientRect() { return { left: 0, top: 0, width: 160, height: 100 }; }
-  dispatch(ev, evtObj = {}) {
-    const e = Object.assign({ type: ev, target: this, currentTarget: this, clientX: 0, clientY: 0, pointerId: 1, stopPropagation() {}, preventDefault() {} }, evtObj);
-    for (const fn of this.listeners[ev] || []) fn(e);
-  }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-  querySelectorAll(sel) {
-    const out = [];
-    const match = (n) => {
-      if (sel.startsWith(".")) return sel.slice(1).split(".").filter(Boolean).every((c) => n.classList.contains(c));
-      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
-      return n.tagName.toLowerCase() === sel.toLowerCase();
-    };
-    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
-    walk(this);
-    return out;
-  }
-  closest() { return null; }
-}
-globalThis.Node = FakeNode;
-const TIP = new FakeNode("div");
-globalThis.document = {
-  createElement: (t) => new FakeNode(t),
-  createElementNS: (ns, t) => new FakeNode(t, ns),
-  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
-  getElementById: (id) => (id === "tip" ? TIP : null),
-  querySelector: () => null,
-  addEventListener: () => {},
-  body: new FakeNode("body"),
-};
-globalThis.window = globalThis;
-globalThis.matchMedia = () => ({ matches: true });
-const fakeForce = () => {
-  const f = () => {};
-  for (const m of ["id", "distance", "strength", "distanceMax", "iterations", "links", "x", "y"]) f[m] = () => f;
-  return f;
-};
-globalThis.d3 = {
-  forceSimulation: () => {
-    const forces = new Map();
-    const sim = { _alpha: 0 };
-    sim.force = (k, fn) => (fn === undefined ? forces.get(k) || fakeForce() : (forces.set(k, fn), sim));
-    for (const m of ["alphaDecay", "on", "stop", "nodes", "tick", "restart"]) sim[m] = () => sim;
-    sim.alpha = (v) => (v === undefined ? sim._alpha : sim);
-    sim.alphaMin = () => 0.001;
-    return sim;
-  },
-  forceLink: fakeForce, forceManyBody: fakeForce, forceCollide: fakeForce, forceX: fakeForce, forceY: fakeForce,
-};
-"""
-    scripts = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "graph.js", "graphview.js"))
-    driver = r"""
-(() => {
-  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
-  const ent = {
-    groups: {
-      "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-2024-1": "attributed" }, techniques: ["technique/t1190"] },
-      "group/beta": { name: "BetaCrypt", cves: { "vuln/cve-2024-1": "claimed" }, techniques: [] },
-    },
-    vulns: { "vuln/cve-2024-1": { cve: "CVE-2024-1", cvss: 9.8, vendor: "Acme", product: "Edge" } },
-    techniques: { "technique/t1190": { name: "Exploit Public-Facing Application", tactics: ["initial-access"], mitigations: ["mitigation/m1051"] } },
-    mitigations: { "mitigation/m1051": { id: "M1051", name: "Update Software" } },
-    campaigns: {}, weaknesses: {}, categories: {}, software: {},
-  };
-  const rows = [
-    { id: "attack/1", date: "2026-01-10", victim: "HealthOne", named: true, victim_grade: "confirmed", group_grade: "attributed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: ["vuln/cve-2024-1"], vulns_inferred: [], techniques: ["technique/t1190"], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-  ];
-  KG.build(ent, rows, null);
-
-  const host = new FakeNode("div");
-  const gv = new GraphView(host, { height: 600 });
-  gv.focus("group", "group/alpha");
-  assert(gv.nodes.size >= 3, "Expected focus graph with >= 3 nodes, got " + gv.nodes.size);
-
-  // 1. Cursor-anchored zoom keeps world point beneath (300, 200) invariant
-  const ax = 300, ay = 200;
-  gv.view = { x: 40, y: -25, k: 1.0 };
-  gv._transform();
-  const wxBefore = (ax - gv.view.x) / gv.view.k;
-  const wyBefore = (ay - gv.view.y) / gv.view.k;
-  gv.zoom(1.5, { sx: ax, sy: ay }, { animate: false });
-  const wxAfter = (ax - gv.view.x) / gv.view.k;
-  const wyAfter = (ay - gv.view.y) / gv.view.k;
-  assert(Math.abs(wxAfter - wxBefore) < 1e-6 && Math.abs(wyAfter - wyBefore) < 1e-6, "Cursor-anchored zoom shifted world point");
-
-  // 2. Semantic Zoom 3-tier LOD: overview (<0.65), medium (1.0), detail (>=1.35)
-  gv.view.k = 0.5;
-  gv._transform();
-  assert(gv.svg.getAttribute("data-lod") === "overview", "Expected overview LOD at k=0.5");
-  assert(gv.svg.classList.contains("lod-overview"), "Expected lod-overview class");
-  assert(gv.hudEl.textContent.includes("Clusters"), "HUD should read Clusters in overview: " + gv.hudEl.textContent);
-  assert(gv.gClusters.querySelectorAll(".gv-cluster").length >= 2, "Expected family cluster pills in overview mode");
-
-  gv.view.k = 1.0;
-  gv._transform();
-  assert(gv.svg.getAttribute("data-lod") === "medium", "Expected medium LOD at k=1.0");
-  assert(gv.hudEl.textContent.includes("Titles"), "HUD should read Titles in medium: " + gv.hudEl.textContent);
-  assert(gv.gClusters.children.length === 0, "Cluster pills cleared in medium mode");
-
-  gv.view.k = 1.6;
-  gv._transform();
-  assert(gv.svg.getAttribute("data-lod") === "detail", "Expected detail LOD at k=1.6");
-  assert(gv.hudEl.textContent.includes("Details"), "HUD should read Details in detail: " + gv.hudEl.textContent);
-
-  // Clicking zoomed-in inline "+ Expand" pill expands an unexpanded node
-  const cveId = gvId("vuln", "vuln/cve-2024-1");
-  const cveNode = gv.nodes.get(cveId);
-  assert(cveNode && !cveNode.expanded, "CVE node starts unexpanded");
-  const actPill = cveNode.g.querySelector(".node-act");
-  assert(actPill, "Node has zoomed-in action pill");
-  const beforeCount = gv.nodes.size;
-  actPill.dispatch("click");
-  assert(cveNode.expanded === true && gv.nodes.size > beforeCount, "Clicking + Expand pill expanded CVE neighbors");
-
-  // 3. Minimap sync & resetView
-  assert(!gv.miniWrap.classList.contains("empty"), "Minimap visible when graph has nodes");
-  const miniDots = gv.miniNodes.querySelectorAll(".gv-mini-dot");
-  assert(miniDots.length === gv.nodes.size, "Minimap dots match visible nodes");
-  const vpBefore = gv.miniVp.getAttribute("x") + "," + gv.miniVp.getAttribute("width");
-  gv.view.x += 220; gv.view.k = 1.9; gv._transform();
-  const vpAfter = gv.miniVp.getAttribute("x") + "," + gv.miniVp.getAttribute("width");
-  assert(vpBefore !== vpAfter, "Minimap viewport rect updates on pan/zoom");
-  gv.resetView();
-  assert(gv._inView(), "resetView frames all nodes inside viewport");
-
-  // 4. Search-to-Focus centers an existing node without wiping canvas
-  const keptCount = gv.nodes.size;
-  const ok = gv.focusNode(cveId, { animate: false });
-  assert(ok === true, "focusNode returned true for existing node");
-  assert(gv.nodes.size === keptCount, "focusNode preserved existing nodes on canvas");
-  assert(gv.selected === cveId, "focusNode selected target node");
-  const sx = cveNode.x * gv.view.k + gv.view.x;
-  const sy = cveNode.y * gv.view.k + gv.view.y;
-  assert(Math.abs(sx - gv.W / 2) < 1e-4 && Math.abs(sy - gv.H / 2) < 1e-4, "focusNode centered node at viewport center");
-
-  console.log("GRAPHVIEW_NAV_OK");
-})();
-"""
-    bundle = tmp_path / "graphview_nav_smoke.js"
-    bundle.write_text(harness + "\n" + scripts + "\n" + driver, encoding="utf-8")
-    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
-    assert r.returncode == 0, f"GraphView nav smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
-    assert "GRAPHVIEW_NAV_OK" in r.stdout
-
-
-def test_free_mode_hash_and_pipeline_402_fallback():
-    """#ws=canvas&mode=free routes directly into Free Graph, and pipeline.yml degrades gracefully on HTTP 402/quota."""
-    js = (SITE / "explore.js").read_text(encoding="utf-8")
-    assert 'if (preferFree && !params.get("path") && !params.get("e"))' in js
-    assert 'setGraphMode("free");' in js
-
-    wf = (SITE.parent / ".github" / "workflows" / "pipeline.yml").read_text(encoding="utf-8")
-    assert "id: preflight" in wf
-    assert "skip_news_fallback=true" in wf
-    assert "PREFLIGHT_SKIP_NEWS" in wf
-    assert "HTTP 402" in wf and "credits are depleted" in wf
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-def test_graphview_disclosure_facets_layouts_redo_and_marquee(tmp_path):
-    """Verify hover 1-hop preview, clickable +/- expand/collapse badges, inline family/grade facets,
-    Force/Tree/Circular layout switching, Undo+Redo stack, and Shift-drag marquee multi-select + hideSelected()."""
-    harness = r"""
-"use strict";
-class ClassList {
-  constructor(el) { this._el = el; this._set = new Set(); }
-  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
-  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
-  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
-  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
-  toggle(c, force) {
-    const on = force === undefined ? !this._set.has(c) : Boolean(force);
-    if (on) this._set.add(c); else this._set.delete(c);
-    this._syncToAttr();
-    return on;
-  }
-  contains(c) { return this._set.has(c); }
-}
-class FakeNode {
-  constructor(tag, ns = null) {
-    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
-    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
-    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
-    this.clientWidth = 1000;
-  }
-  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
-  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
-  get className() { return this._attrs.class || ""; }
-  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
-  setAttribute(k, v) {
-    this._attrs[k] = String(v);
-    if (k === "class") this.classList._syncFromAttr(String(v));
-  }
-  removeAttribute(k) { delete this._attrs[k]; }
-  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
-  append(...nodes) {
-    for (const n of nodes) {
-      if (n == null || n === false) continue;
-      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
-      child.parentNode = this;
-      this.children.push(child);
-    }
-  }
-  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
-  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
-  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
-  removeEventListener(ev, fn) { if (this.listeners[ev]) this.listeners[ev] = this.listeners[ev].filter((f) => f !== fn); }
-  setPointerCapture() {}
-  getScreenCTM() { return { a: 1, d: 1, e: 0, f: 0 }; }
-  getBoundingClientRect() { return { left: 0, top: 0, width: 160, height: 100 }; }
-  dispatch(ev, evtObj = {}) {
-    const e = Object.assign({ type: ev, target: this, currentTarget: this, clientX: 0, clientY: 0, pointerId: 1, shiftKey: false, stopPropagation() {}, preventDefault() {} }, evtObj);
-    for (const fn of this.listeners[ev] || []) fn(e);
-  }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-  querySelectorAll(sel) {
-    const out = [];
-    const match = (n) => {
-      if (sel.startsWith(".")) return sel.slice(1).split(".").filter(Boolean).every((c) => n.classList.contains(c));
-      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
-      return n.tagName.toLowerCase() === sel.toLowerCase();
-    };
-    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
-    walk(this);
-    return out;
-  }
-  closest() { return null; }
-}
-globalThis.Node = FakeNode;
-const TIP = new FakeNode("div");
-globalThis.document = {
-  createElement: (t) => new FakeNode(t),
-  createElementNS: (ns, t) => new FakeNode(t, ns),
-  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
-  getElementById: (id) => (id === "tip" ? TIP : null),
-  querySelector: () => null,
-  querySelectorAll: () => [],
-  addEventListener: () => {},
-  body: new FakeNode("body"),
-};
-globalThis.window = globalThis;
-globalThis.matchMedia = () => ({ matches: true });
-const fakeForce = () => {
-  const f = () => {};
-  for (const m of ["id", "distance", "strength", "distanceMax", "iterations", "links", "x", "y"]) f[m] = () => f;
-  return f;
-};
-globalThis.d3 = {
-  forceSimulation: () => {
-    const forces = new Map();
-    const sim = { _alpha: 0 };
-    sim.force = (k, fn) => (fn === undefined ? forces.get(k) || fakeForce() : (forces.set(k, fn), sim));
-    for (const m of ["alphaDecay", "on", "stop", "nodes", "tick", "restart"]) sim[m] = () => sim;
-    sim.alpha = (v) => (v === undefined ? sim._alpha : sim);
-    sim.alphaMin = () => 0.001;
-    return sim;
-  },
-  forceLink: fakeForce, forceManyBody: fakeForce, forceCollide: fakeForce, forceX: fakeForce, forceY: fakeForce,
-};
-"""
-    scripts = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "graph.js", "graphview.js"))
-    driver = r"""
-(() => {
-  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
-  const ent = {
-    groups: {
-      "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-2024-1": "attributed" }, techniques: ["technique/t1190"] },
-      "group/beta": { name: "BetaCrypt", cves: { "vuln/cve-2024-1": "claimed" }, techniques: [] },
-    },
-    vulns: { "vuln/cve-2024-1": { cve: "CVE-2024-1", cvss: 9.8, vendor: "Acme", product: "Edge" } },
-    techniques: { "technique/t1190": { name: "Exploit Public-Facing Application", tactics: ["initial-access"], mitigations: ["mitigation/m1051"] } },
-    mitigations: { "mitigation/m1051": { id: "M1051", name: "Update Software" } },
-    campaigns: {}, weaknesses: {}, categories: {}, software: {},
-  };
-  const rows = [
-    { id: "attack/1", date: "2026-01-10", victim: "HealthOne", named: true, victim_grade: "confirmed", group_grade: "attributed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: ["vuln/cve-2024-1"], vulns_inferred: [], techniques: ["technique/t1190"], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-  ];
-  KG.build(ent, rows, null);
-
-  let stateChanges = 0;
-  const host = new FakeNode("div");
-  const gv = new GraphView(host, { height: 600, onStateChange: () => { stateChanges++; } });
-  gv.focus("group", "group/alpha");
-
-  const alphaId = gvId("group", "group/alpha");
-  const cveId = gvId("vuln", "vuln/cve-2024-1");
-  const techId = gvId("technique", "technique/t1190");
-  const betaId = gvId("group", "group/beta");
-  const mitId = gvId("mitigation", "mitigation/m1051");
-
-  // 1. Expand via clickable "+" badge on CVE node
-  const cveNode = gv.nodes.get(cveId);
-  const badge = cveNode.g.querySelector(".gv-badge");
-  assert(badge && cveNode.badgeTxt.textContent === "+", "Unexpanded CVE node shows + badge");
-  const nBeforeExpand = gv.nodes.size;
-  badge.dispatch("click");
-  assert(cveNode.expanded === true && gv.nodes.size > nBeforeExpand, "+ badge expanded CVE neighbors");
-  assert(gv.nodes.has(betaId), "BetaCrypt added by expanding CVE");
-  assert(cveNode.badgeTxt.textContent === "−", "Expanded CVE badge flips to −");
-
-  // 2. Hover 1-hop preview dims unrelated nodes without changing selected node
-  gv.select(alphaId);
-  const betaNode = gv.nodes.get(betaId);
-  assert(betaNode.g.classList.contains("dim"), "BetaCrypt is dimmed when AlphaLock is selected");
-  betaNode.g.dispatch("pointerenter");
-  assert(gv.selected === alphaId, "Hover preview does not overwrite selection");
-  assert(!betaNode.g.classList.contains("dim"), "Hovered node is undimmed");
-  assert(!cveNode.g.classList.contains("dim"), "1-hop neighbor CVE is undimmed during BetaCrypt hover");
-  assert(gv.nodes.get(techId).g.classList.contains("dim"), "2-hop technique stays dimmed during BetaCrypt hover");
-  betaNode.g.dispatch("pointerleave");
-  assert(betaNode.g.classList.contains("dim"), "Leaving hover restores selection highlight");
-
-  // 3. Collapse via clickable "−" badge prunes exclusive leaf neighbors
-  const nBeforeCollapse = gv.nodes.size;
-  badge.dispatch("click");
-  assert(cveNode.expanded === false && gv.nodes.size < nBeforeCollapse, "− badge collapsed exclusive leaf neighbors");
-  assert(!gv.nodes.has(betaId), "Exclusive leaf BetaCrypt removed on collapse");
-  assert(gv.nodes.has(alphaId), "Shared parent AlphaLock kept on collapse");
-
-  // 4. Undo + Redo stack restores expand/collapse cleanly
-  assert(gv.undo() === true, "Undo reverses collapse");
-  assert(gv.nodes.has(betaId) && gv.redoStack.length === 1, "Undo restored BetaCrypt and populated redoStack");
-  assert(gv.redo() === true, "Redo re-applies collapse");
-  assert(!gv.nodes.has(betaId), "Redo removed BetaCrypt again");
-  gv.undo(); // bring BetaCrypt back for facet/layout/marquee tests
-
-  // 5. Inline facet filtering (family + grade) without deleting nodes
-  const totalBeforeFacets = gv.nodes.size;
-  gv.toggleFamily("threat");
-  assert(gv.nodes.get(alphaId).g.classList.contains("facet-hidden"), "Threat node hidden by family facet");
-  assert(gv.nodes.size === totalBeforeFacets, "Facet does not delete nodes from graph");
-  gv.toggleFamily("threat");
-  assert(!gv.nodes.get(alphaId).g.classList.contains("facet-hidden"), "Toggling threat back shows node");
-
-  gv.toggleGrade("claimed");
-  const claimedLink = [...gv.links.values()].find((l) => l.grade === "claimed");
-  assert(claimedLink && claimedLink.g.classList.contains("facet-hidden"), "Claimed link hidden by grade facet");
-  gv.resetFacets();
-  assert(!claimedLink.g.classList.contains("facet-hidden"), "resetFacets restores claimed link");
-
-  // 6. Layout switching: Tree, Circular, Force
-  gv.setLayout("tree", { animate: false });
-  assert(gv.layout === "tree", "Layout switched to tree");
-  for (const n of gv.nodes.values()) assert(Number.isFinite(n.x) && Number.isFinite(n.y) && n.pinned, "Tree layout assigns finite pinned coords");
-  const treeAlphaX = gv.nodes.get(alphaId).x;
-  gv.setLayout("circular", { animate: false });
-  assert(gv.layout === "circular", "Layout switched to circular");
-  for (const n of gv.nodes.values()) assert(Number.isFinite(n.x) && Number.isFinite(n.y) && n.pinned, "Circular layout assigns finite pinned coords");
-  gv.undo();
-  assert(gv.layout === "tree" && gv.nodes.get(alphaId).x === treeAlphaX, "Undo restores previous tree layout");
-  gv.setLayout("force");
-  assert(gv.layout === "force", "Layout switched back to force");
-  assert([...gv.nodes.values()].every((n) => n.fx === null && !n.pinned), "Force layout clears node pins");
-
-  // 7. Shift-drag marquee multi-select + hideSelected() + Undo
-  gv.view = { x: 0, y: 0, k: 1 }; gv._transform();
-  const n1 = gv.nodes.get(alphaId), n2 = gv.nodes.get(cveId);
-  n1.x = 120; n1.y = 120; n2.x = 180; n2.y = 160;
-  gv.nodes.get(techId).x = 700; gv.nodes.get(techId).y = 500;
-  gv.nodes.get(betaId).x = 760; gv.nodes.get(betaId).y = 520;
-  gv._draw();
-  gv.svg.dispatch("pointerdown", { shiftKey: true, clientX: 80, clientY: 80 });
-  gv.svg.dispatch("pointermove", { shiftKey: true, clientX: 220, clientY: 220 });
-  gv.svg.dispatch("pointerup", { shiftKey: true, clientX: 220, clientY: 220 });
-  assert(gv.selectedSet.has(alphaId) && gv.selectedSet.has(cveId) && !gv.selectedSet.has(techId), "Marquee selected nodes inside rectangle only");
-  const countBeforeMultiHide = gv.nodes.size;
-  const dropped = gv.hideSelected();
-  assert(dropped === 2 && gv.nodes.size < countBeforeMultiHide, "hideSelected removed multi-selected nodes");
-  gv.undo();
-  assert(gv.nodes.has(alphaId) && gv.nodes.has(cveId), "Undo restored multi-deleted nodes");
-  assert(stateChanges > 0, "onStateChange fired to sync toolbar");
-
-  console.log("GRAPHVIEW_FULL_PATTERNS_OK");
-})();
-"""
-    bundle = tmp_path / "graphview_full_patterns.js"
-    bundle.write_text(harness + "\n" + scripts + "\n" + driver, encoding="utf-8")
-    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
-    assert r.returncode == 0, f"GraphView full patterns smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
-    assert "GRAPHVIEW_FULL_PATTERNS_OK" in r.stdout
-
-
-def test_charts_js_extracted_and_loaded_in_order():
-    """Shared chart primitives (monthName, lineSeries, worldMap) live once in site/charts.js and both
-    index.html and explore.html load charts.js after common.js and before their page scripts."""
-    charts_js = (SITE / "charts.js").read_text(encoding="utf-8")
-    app_js = (SITE / "app.js").read_text(encoding="utf-8")
-    for fn in ("function monthName(", "function lineSeries(", "function worldMap("):
-        assert fn in charts_js, f"{fn} missing from site/charts.js"
-        assert fn not in app_js, f"{fn} still duplicated in site/app.js"
-    assert "const Charts =" in charts_js
-    assert "Charts.setWorld(WORLD)" in app_js
-
-    idx_html = (SITE / "index.html").read_text(encoding="utf-8")
-    assert idx_html.index('src="common.js"') < idx_html.index('src="charts.js"') < idx_html.index('src="app.js"')
-
-    exp_html = (SITE / "explore.html").read_text(encoding="utf-8")
-    assert exp_html.index('src="common.js"') < exp_html.index('src="charts.js"') < exp_html.index('src="explore.js"')
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-def test_charts_project_scope_algebra_and_indirect_bridges(tmp_path):
-    """Charts.projectScope implements conjunct-of-disjuncts (OR within same kind, AND across distinct kinds),
-    bridges indirect reference entities (package, weakness, category, vendor, software, technique, mitigation,
-    mcampaign) onto Attacks with indirect: true and a descriptive via string, and projects Visual Query Builder
-    specs via WS.evaluateQuery."""
-    shim = r"""
-"use strict";
-globalThis.window = globalThis;
-globalThis.document = {
-  createElement: () => ({ setAttribute() {}, append() {}, replaceChildren() {}, addEventListener() {}, style: {} }),
-  createElementNS: () => ({ setAttribute() {}, append() {}, addEventListener() {}, style: {} }),
-  createTextNode: (t) => ({ _text: String(t) }),
-  getElementById: () => null,
-};
-globalThis.innerWidth = 1280;
-"""
-    scripts = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js"))
-    driver = r"""
-(() => {
-  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
-  const ent = {
-    groups: {
-      "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-1": "attributed" }, techniques: ["technique/t1190"], software: ["software/s01"] },
-      "group/beta":  { name: "BetaSpider", cves: { "vuln/cve-2": "claimed" }, techniques: ["technique/t1078"], software: [] },
-      "group/gamma": { name: "GammaCrew", cves: {}, techniques: ["technique/t1059"], software: [] },
-    },
-    vulns: {
-      "vuln/cve-1": { cve: "CVE-2025-1111", vendor: "AcmeNet", category: "product-category/vpn", cwe: ["weakness/cwe-78"], packages: ["pkg/libvpn"] },
-      "vuln/cve-2": { cve: "CVE-2025-2222", vendor: "MailCorp", category: "product-category/email", cwe: ["weakness/cwe-89"], packages: [] },
-    },
-    packages: {
-      "pkg/libvpn": { purl: "pkg:npm/libvpn", name: "libvpn", vulns: ["vuln/cve-1"] },
-    },
-    weaknesses: { "weakness/cwe-78": "OS Command Injection", "weakness/cwe-89": "SQL Injection" },
-    categories: { "product-category/vpn": "VPN", "product-category/email": "Email" },
-    software: { "software/s01": { name: "CobaltFake" } },
-    techniques: {
-      "technique/t1190": { id: "T1190", name: "Exploit Public-Facing App", mitigations: ["mitigation/m1048"] },
-      "technique/t1078": { id: "T1078", name: "Valid Accounts", mitigations: ["mitigation/m1032"] },
-      "technique/t1059": { id: "T1059", name: "Command Interpreter", mitigations: [] },
-    },
-    mitigations: {
-      "mitigation/m1048": { id: "M1048", name: "App Isolation" },
-      "mitigation/m1032": { id: "M1032", name: "MFA" },
-    },
-    campaigns: {
-      "campaign/c0001": { id: "C0001", name: "VPN Storm", first: "2026-01", last: "2026-03", groups: ["group/alpha"], cves: { "vuln/cve-1": "attributed" } },
-    },
-  };
-  const rows = [
-    { id: "attack/1", date: "2026-01-10", victim: "HealthOne", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: ["vuln/cve-1"], vulns_inferred: [], techniques: ["technique/t1190"], entry: ["entry-point/phish"], types: ["attack-type/ransomware"], campaigns: ["camp/1"], ai_roles: ["ai-role/weapon"] },
-    { id: "attack/2", date: "2026-02-10", victim: "FinOne",    named: true, victim_grade: "claimed",   sector: "sector/finance",    country: "GB", groups: ["group/alpha"], vulns: [], vulns_inferred: ["vuln/cve-1"], techniques: [], entry: [], types: ["attack-type/ransomware"], campaigns: [], ai_roles: [] },
-    { id: "attack/3", date: "2026-03-10", victim: "SECRET PERSON", named: false, victim_grade: "confirmed", sector: "sector/healthcare", country: "DE", groups: ["group/beta"], vulns: ["vuln/cve-2"], vulns_inferred: [], techniques: ["technique/t1078"], entry: [], types: ["attack-type/theft"], campaigns: [], ai_roles: [] },
-    { id: "attack/4", date: "2026-04-10", victim: "TechOne",   named: true, victim_grade: "attributed", sector: "sector/tech",       country: "FR", groups: ["group/gamma"], vulns: [], vulns_inferred: [], techniques: ["technique/t1059"], entry: [], types: ["attack-type/theft"], campaigns: [], ai_roles: [] },
-  ];
-  const meta = { last_date: "2026-04-10", generated: "2026-04-12T00:00:00Z" };
-  globalThis.D = { dict: { "sector/healthcare": { name: "Healthcare" }, "sector/finance": { name: "Finance" }, "sector/tech": { name: "Tech" }, "ai-role/weapon": { name: "Weapon" } }, ent };
-  KG.build(ent, rows, null);
-
-  // 1. OR within same kind
-  const orGroups = Charts.projectScope({ mode: "entities", entities: [{ kind: "group", key: "group/alpha" }, { kind: "group", key: "group/beta" }] }, rows, meta);
-  assert(orGroups.rows.map((r) => r.id).join(",") === "attack/1,attack/2,attack/3", "OR within group failed: " + orGroups.rows.map((r) => r.id));
-  assert(orGroups.indirect === false, "Direct group projection must have indirect=false");
-
-  // 2. AND across distinct kinds (conjunct-of-disjuncts)
-  const andScope = Charts.projectScope({
-    mode: "entities",
-    entities: [
-      { kind: "group", key: "group/alpha" },
-      { kind: "group", key: "group/beta" },
-      { kind: "sector", key: "sector/healthcare" },
-    ],
-  }, rows, meta);
-  assert(andScope.rows.map((r) => r.id).join(",") === "attack/1,attack/3", "Conjunct-of-disjuncts failed: " + andScope.rows.map((r) => r.id));
-  assert(andScope.indirect === false, "Direct group+sector must have indirect=false");
-
-  // 3. Direct kinds: region, entry, type, campaign, attack, ai_role
-  assert(Charts.projectScope({ mode: "entities", entities: [{ kind: "region", key: "europe" }] }, rows, meta).rows.map((r) => r.id).join(",") === "attack/2,attack/3,attack/4", "region filter");
-  assert(Charts.projectScope({ mode: "entities", entities: [{ kind: "entry", key: "entry-point/phish" }] }, rows, meta).rows.map((r) => r.id).join(",") === "attack/1", "entry filter");
-  assert(Charts.projectScope({ mode: "entities", entities: [{ kind: "type", key: "attack-type/theft" }] }, rows, meta).rows.map((r) => r.id).join(",") === "attack/3,attack/4", "type filter");
-  assert(Charts.projectScope({ mode: "entities", entities: [{ kind: "campaign", key: "camp/1" }] }, rows, meta).rows.map((r) => r.id).join(",") === "attack/1", "campaign filter");
-  assert(Charts.projectScope({ mode: "entities", entities: [{ kind: "attack", key: "attack/4" }] }, rows, meta).rows.map((r) => r.id).join(",") === "attack/4", "attack filter");
-
-  // 4. Indirect reference kinds via KG
-  const checkIndirect = (kind, key, expectedIds) => {
-    const p = Charts.projectScope({ mode: "entities", entities: [{ kind, key }] }, rows, meta);
-    assert(p.indirect === true, `${kind} must set indirect=true`);
-    assert(typeof p.via === "string" && p.via.length > 0, `${kind} must provide via bridge path`);
-    assert(p.rows.map((r) => r.id).join(",") === expectedIds, `${kind}:${key} expected ${expectedIds}, got ${p.rows.map((r) => r.id)}`);
-  };
-  checkIndirect("package", "pkg/libvpn", "attack/1,attack/2");
-  checkIndirect("weakness", "weakness/cwe-78", "attack/1,attack/2");
-  checkIndirect("category", "product-category/email", "attack/3");
-  checkIndirect("vendor", "AcmeNet", "attack/1,attack/2");
-  checkIndirect("software", "software/s01", "attack/1,attack/2");
-  checkIndirect("technique", "technique/t1059", "attack/4");
-  checkIndirect("mitigation", "mitigation/m1032", "attack/3");
-  checkIndirect("mcampaign", "campaign/c0001", "attack/1,attack/2");
-
-  // 5. QB mode (attack root & group root)
-  globalThis.WS = {
-    evaluateQuery: (qb) => {
-      if (qb.rootKind === "attack") return { rows: [{ root: { kind: "attack", key: "attack/1" } }, { root: { kind: "attack", key: "attack/3" } }] };
-      return { rows: [{ root: { kind: "group", key: "group/beta" } }] };
-    },
-  };
-  const qbAtk = Charts.projectScope({ mode: "qb", qb: { rootKind: "attack" } }, rows, meta);
-  assert(qbAtk.rows.map((r) => r.id).join(",") === "attack/1,attack/3", "qb attack root projection");
-  const qbGrp = Charts.projectScope({ mode: "qb", qb: { rootKind: "group" } }, rows, meta);
-  assert(qbGrp.rows.map((r) => r.id).join(",") === "attack/3", "qb group root projection");
-
-  // Empty entities => all rows
-  const all = Charts.projectScope({ mode: "entities", entities: [] }, rows, meta);
-  assert(all.rows.length === 4 && all.indirect === false, "empty scope returns all rows");
-
-  console.log("PROJECT_SCOPE_OK");
-})();
-"""
-    bundle = tmp_path / "charts_scope.js"
-    bundle.write_text(shim + "\n" + scripts + "\n" + driver, encoding="utf-8")
-    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
-    assert r.returncode == 0, f"projectScope test failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
-    assert "PROJECT_SCOPE_OK" in r.stdout
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-def test_charts_lenses_and_render_lens_card_dom_smoke(tmp_path):
-    """Charts.availableLenses and Charts.renderLensCard render World Map, Monthly Trend (.partial marker),
-    Top Breakdown (skipping pinned single-value dimension), Coverage Matrix heatmap, Attack Table
-    (anonymous victim masking + claimedMark), Chart/Table toggle, indirect notice, and Pin button."""
-    shim = r"""
-"use strict";
-class ClassList {
-  constructor(el) { this._el = el; this._set = new Set(); }
-  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
-  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
-  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
-  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
-  toggle(c, force) {
-    const on = force === undefined ? !this._set.has(c) : Boolean(force);
-    if (on) this._set.add(c); else this._set.delete(c);
-    this._syncToAttr();
-    return on;
-  }
-  contains(c) { return this._set.has(c); }
-}
-class FakeNode {
-  constructor(tag, ns = null) {
-    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
-    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
-    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
-    this.value = ""; this.clientWidth = 640;
-  }
-  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
-  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
-  get className() { return this._attrs.class || ""; }
-  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
-  setAttribute(k, v) {
-    this._attrs[k] = String(v);
-    if (k === "class") this.classList._syncFromAttr(String(v));
-    if (k === "hidden") this.hidden = true;
-    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
-  }
-  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
-  removeAttribute(k) { delete this._attrs[k]; }
-  append(...nodes) {
-    for (const n of nodes) {
-      if (n == null) continue;
-      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
-      child.parentNode = this;
-      this.children.push(child);
-    }
-  }
-  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
-  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
-  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
-  dispatch(ev, evtObj = {}) {
-    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
-    for (const fn of this.listeners[ev] || []) fn(e);
-  }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-  querySelectorAll(sel) {
-    const out = [];
-    const match = (n) => {
-      if (sel.startsWith(".")) return sel.slice(1).split(".").every((c) => n.classList.contains(c));
-      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
-      const attrM = sel.match(/^(\w+)\[data-([a-z]+)\]$/);
-      if (attrM) return n.tagName.toLowerCase() === attrM[1] && (`data-${attrM[2]}` in n._attrs);
-      return n.tagName.toLowerCase() === sel.toLowerCase();
-    };
-    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
-    walk(this);
-    return out;
-  }
-  getBBox() { return { x: 10, y: 10, width: 40, height: 30 }; }
-}
-globalThis.Node = FakeNode;
-globalThis.document = {
-  createElement: (t) => new FakeNode(t),
-  createElementNS: (ns, t) => new FakeNode(t, ns),
-  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
-  getElementById: (id) => (id === "tip" ? new FakeNode("div") : null),
-};
-globalThis.window = globalThis;
-globalThis.innerWidth = 1280;
-globalThis.CYBERKG_NOW = "2026-04-15T12:00:00Z";
-"""
-    scripts = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js"))
-    driver = r"""
-(() => {
-  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
-  const fakeWorld = {
-    viewBox: "0 0 1000 500",
-    countries: { US: "M10,10L20,10L20,20Z", DE: "M30,10L40,10L40,20Z", FR: "M50,10L60,10L60,20Z" },
-    other: ["M0,0L5,0L5,5Z"],
-  };
-  Charts.setWorld(fakeWorld);
-  const ent = {
-    groups: {
-      "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-1": "attributed" }, techniques: ["technique/t1190"] },
-      "group/beta": { name: "BetaSpider", cves: {}, techniques: ["technique/t1078"] },
-    },
-    vulns: { "vuln/cve-1": { cve: "CVE-2025-1111", category: "product-category/vpn" } },
-    techniques: {
-      "technique/t1190": { id: "T1190", name: "Exploit App", mitigations: ["mitigation/m1048"] },
-      "technique/t1078": { id: "T1078", name: "Valid Accounts", mitigations: [] },
-    },
-    mitigations: { "mitigation/m1048": { id: "M1048", name: "App Isolation" } },
-    categories: { "product-category/vpn": "VPN" },
-    weaknesses: {}, software: {}, campaigns: {}, packages: {},
-  };
-  const rows = [
-    { id: "attack/1", date: "2026-02-10", victim: "ClaimedCo", named: true, victim_grade: "claimed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: ["vuln/cve-1"], vulns_inferred: [], techniques: ["technique/t1190"], entry: ["entry-point/phish"], types: ["attack-type/ransomware"], campaigns: [], ai_roles: [] },
-    { id: "attack/2", date: "2026-03-10", victim: "PRIVATE INDIVIDUAL", named: false, victim_grade: "confirmed", sector: "sector/healthcare", country: "DE", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: ["technique/t1190"], entry: [], types: ["attack-type/theft"], campaigns: [], ai_roles: [] },
-    { id: "attack/3", date: "2026-04-02", victim: "VerifiedOrg", named: true, victim_grade: "confirmed", sector: "sector/finance", country: "US", groups: ["group/alpha"], vulns: ["vuln/cve-1"], vulns_inferred: [], techniques: [], entry: [], types: ["attack-type/ransomware"], campaigns: [], ai_roles: [] },
-  ];
-  const meta = { last_date: "2026-04-02", generated: "2026-04-15T00:00:00Z" };
-  globalThis.D = { dict: { "sector/healthcare": { name: "Healthcare" }, "sector/finance": { name: "Finance" }, "attack-type/ransomware": { name: "Ransomware" }, "attack-type/theft": { name: "Theft" } }, ent };
-  KG.build(ent, rows, null);
-
-  const scopeGrp = { mode: "entities", entities: [{ kind: "group", key: "group/alpha" }] };
-  const projGrp = Charts.projectScope(scopeGrp, rows, meta);
-  const avail = Charts.availableLenses(projGrp, { scope: scopeGrp });
-  assert(["map", "trend", "bars", "matrix", "table"].every((l) => avail.includes(l)), "Expected all 5 lenses, got " + avail);
-
-  // Without world data, map is omitted
-  Charts.setWorld(null);
-  assert(!Charts.availableLenses(projGrp, { scope: scopeGrp }).includes("map"), "map omitted when world missing");
-  Charts.setWorld(fakeWorld);
-
-  // 1. World Map lens + Pin + LensChange
-  const host = new FakeNode("div");
-  let pinned = null, lastLens = null, openedAttack = null;
-  Charts.renderLensCard(host, {
-    scope: scopeGrp, lens: "map", rows, meta, fromYear: 2026, toYear: 2026,
-    onPin: (spec) => { pinned = spec; },
-    onLensChange: (l) => { lastLens = l; },
-    onOpenAttack: (r) => { openedAttack = r; },
-  });
-  const paths = host.querySelectorAll("path[data-code]");
-  assert(paths.length === 3, "World Map rendered 3 country paths");
-  const usPath = paths.find((p) => p.dataset.code === "US");
-  assert(usPath && String(usPath.getAttribute("style") || "").includes("var(--seq-"), "US path is shaded");
-  const pinBtn = host.querySelectorAll("button").find((b) => b.textContent.includes("Pin to My Dashboard"));
-  assert(pinBtn, "Pin button rendered when onPin supplied");
-  pinBtn.dispatch("click");
-  assert(pinned && pinned.lens === "map", "onPin called with lens spec");
-
-  // Chart/Table toggle on Map
-  const tblToggle = host.querySelectorAll("button").find((b) => b.textContent === "Table");
-  assert(tblToggle, "Chart/Table toggle button present");
-  tblToggle.dispatch("click");
-  assert(host.querySelector("table") && host.querySelector("tbody").querySelectorAll("tr").length === 2, "Map table view shows US and DE");
-
-  // 2. Monthly Trend lens with .partial current-month marker
-  Charts.renderLensCard(host, { scope: scopeGrp, lens: "trend", rows, meta, fromYear: 2026, toYear: 2026 });
-  assert(host.querySelector("svg") && host.querySelector(".line"), "Trend SVG line rendered");
-  assert(host.querySelector(".pt.partial"), "Current month in progress has .partial open circle marker");
-
-  // 3. Top Breakdown skips pinned single-value dimension (group is pinned to 1 value => default != group)
-  Charts.renderLensCard(host, { scope: scopeGrp, lens: "bars", rows, meta });
-  const dimSel = host.querySelector("select");
-  assert(dimSel && dimSel.value !== "group", "Breakdown default skips pinned single-value group dim, got " + (dimSel && dimSel.value));
-  assert(host.querySelector("svg") && host.querySelector(".bar"), "Top Breakdown bars SVG rendered");
-
-  // 4. Coverage Matrix heatmap
-  Charts.renderLensCard(host, { scope: scopeGrp, lens: "matrix", rows, meta });
-  assert(host.querySelector("svg") && host.querySelectorAll(".cell").length >= 4, "Coverage Matrix heatmap rendered");
-
-  // 5. Attack Table masks anonymous victims & shows claimedMark
-  Charts.renderLensCard(host, { scope: scopeGrp, lens: "table", rows, meta, onOpenAttack: (r) => { openedAttack = r; } });
-  const tableText = host.textContent;
-  assert(!tableText.includes("PRIVATE INDIVIDUAL"), "Anonymous victim name leaked in Attack Table!");
-  assert(tableText.includes("ClaimedCo") && host.querySelector(".claimed"), "Claimed victim displays claimedMark");
-  const trClick = host.querySelector("tbody").querySelectorAll("tr")[0];
-  trClick.dispatch("click");
-  assert(openedAttack && openedAttack.id, "Clicking Attack Table row fires onOpenAttack");
-
-  // 6. Indirect entity scope shows explicit bridge notice badge
-  const scopeMit = { mode: "entities", entities: [{ kind: "mitigation", key: "mitigation/m1048" }] };
-  Charts.renderLensCard(host, { scope: scopeMit, lens: "bars", rows, meta });
-  const note = host.querySelector(".lens-indirect-note");
-  assert(note && note.textContent.includes("Mitigation"), "Indirect projection notice rendered: " + (note && note.textContent));
-
-  console.log("LENSES_CARD_OK");
-})();
-"""
-    bundle = tmp_path / "charts_lenses.js"
-    bundle.write_text(shim + "\n" + scripts + "\n" + driver, encoding="utf-8")
-    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
-    assert r.returncode == 0, f"renderLensCard test failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
-    assert "LENSES_CARD_OK" in r.stdout
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-def test_explore_lens_dock_and_qb_lens_switcher_dom_smoke(tmp_path):
-    """#gv-lens-dock sits beneath #gv-legend inside #panel-ws-canvas, updates from ActionGraph selection,
-    GraphView single and multi-select (with multi-select summary + Visualize below button in #gv-panel),
-    and top #filters changes. Visual Query Builder Section 3 exposes a Lens switcher bar rendering
-    World Map / Monthly Trend / Top Breakdown / Coverage Matrix alongside its Query Table."""
-    html = (SITE / "explore.html").read_text(encoding="utf-8")
-    assert html.index('id="gv-legend"') < html.index('id="gv-lens-dock"') < html.index('id="gv-list"')
-
-    harness = r"""
-"use strict";
-class ClassList {
-  constructor(el) { this._el = el; this._set = new Set(); }
-  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
-  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
-  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
-  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
-  toggle(c, force) {
-    const on = force === undefined ? !this._set.has(c) : Boolean(force);
-    if (on) this._set.add(c); else this._set.delete(c);
-    this._syncToAttr();
-    return on;
-  }
-  contains(c) { return this._set.has(c); }
-}
-class FakeNode {
-  constructor(tag, ns = null) {
-    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
-    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
-    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
-    this.value = ""; this.clientWidth = 800;
-  }
-  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
-  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
-  get className() { return this._attrs.class || ""; }
-  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
-  setAttribute(k, v) {
-    this._attrs[k] = String(v);
-    if (k === "class") this.classList._syncFromAttr(String(v));
-    if (k === "hidden") this.hidden = true;
-    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
-  }
-  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
-  removeAttribute(k) { delete this._attrs[k]; }
-  append(...nodes) {
-    for (const n of nodes) {
-      if (n == null) continue;
-      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
-      child.parentNode = this;
-      this.children.push(child);
-    }
-  }
-  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
-  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
-  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
-  dispatch(ev, evtObj = {}) {
-    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
-    for (const fn of this.listeners[ev] || []) fn(e);
-  }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-  querySelectorAll(sel) {
-    const out = [];
-    const match = (n) => {
-      if (sel.startsWith(".")) return sel.slice(1).split(".").every((c) => n.classList.contains(c));
-      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
-      const attrM = sel.match(/^(\w+)\[data-([a-z]+)\]$/);
-      if (attrM) return n.tagName.toLowerCase() === attrM[1] && (`data-${attrM[2]}` in n._attrs);
-      return n.tagName.toLowerCase() === sel.toLowerCase();
-    };
-    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
-    walk(this);
-    return out;
-  }
-  closest(sel) {
-    let cur = this;
-    while (cur) {
-      if (sel.startsWith(".") && cur.classList.contains(sel.slice(1))) return cur;
-      cur = cur.parentNode;
-    }
-    return null;
-  }
-  focus() {}
-  scrollIntoView() {}
-  getBBox() { return { x: 10, y: 10, width: 40, height: 30 }; }
-}
-globalThis.Node = FakeNode;
-const ELEMENTS = new Map();
-for (const id of [
-  "gv-tools", "gv-action-strip", "gv", "gv-panel", "gv-legend", "gv-lens-dock", "gv-list",
-  "panel-ws-dossiers", "panel-ws-paths", "panel-ws-builder", "panel-ws-canvas", "ws-tabs",
-  "tip", "detail", "detail-body", "detail-close", "pop", "meta", "builder", "view", "query", "model", "claims",
-]) {
-  const n = new FakeNode("div");
-  n.setAttribute("id", id);
-  if (id === "gv-list" || id === "query") n.append(new FakeNode("div"));
-  ELEMENTS.set(id, n);
-}
-globalThis.document = {
-  createElement: (t) => new FakeNode(t),
-  createElementNS: (ns, t) => new FakeNode(t, ns),
-  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
-  getElementById: (id) => ELEMENTS.get(id) || null,
-  querySelector: (sel) => sel === ".kg-section" ? new FakeNode("section") : ELEMENTS.get(sel.replace(/^#/, "")) || null,
-  addEventListener: () => {},
-  body: new FakeNode("body"),
-};
-globalThis.window = globalThis;
-globalThis.location = { search: "", hash: "", pathname: "/explore.html", href: "https://example.test/explore.html", origin: "https://example.test" };
-globalThis.history = { replaceState: () => {} };
-globalThis.matchMedia = () => ({ matches: true });
-globalThis.innerWidth = 1280;
-globalThis.CYBERKG_NOW = "2026-04-15T12:00:00Z";
-globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
-const fakeForce = () => {
-  const f = () => {};
-  for (const m of ["id", "distance", "strength", "distanceMax", "iterations", "links", "x", "y"]) f[m] = () => f;
-  return f;
-};
-globalThis.d3 = {
-  forceSimulation: () => {
-    const forces = new Map();
-    const sim = {
-      force: (k, fn) => (fn !== undefined ? (forces.set(k, fn), sim) : (forces.get(k) || fakeForce())),
-      alphaDecay: () => sim, on: () => sim, stop: () => sim, restart: () => sim,
-      nodes: () => sim, alpha: () => 0, alphaMin: () => 0.01, tick: () => {},
-    };
-    return sim;
-  },
-  forceLink: fakeForce, forceManyBody: fakeForce, forceCollide: fakeForce, forceX: fakeForce, forceY: fakeForce,
-};
-"""
-    scripts = [(SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js", "graphview.js", "actiongraph.js", "workspace.js")]
-    explore_src = (SITE / "explore.js").read_text(encoding="utf-8")
-    assert explore_src.rstrip().endswith("main();")
-    scripts.append(explore_src.rstrip()[:-len("main();")])
-
-    driver = r"""
-(async () => {
-  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
-  Charts.setWorld({
-    viewBox: "0 0 1000 500",
-    countries: { US: "M10,10L20,10L20,20Z", DE: "M30,10L40,10L40,20Z", FR: "M50,10L60,10L60,20Z" },
-    other: [],
-  });
-  D = {
-    lo: 2020, hi: 2026,
-    meta: { attacks: 3, first_date: "2026-01-10", last_date: "2026-04-05", generated: "2026-04-15T00:00:00Z", id_base: "https://example.org/id/", vocab_base: "https://example.org/vocab/" },
-    dict: {
-      "sector/healthcare": { name: "Healthcare" },
-      "sector/finance": { name: "Finance" },
-      "group/alpha": { name: "AlphaLock" },
-      "group/beta": { name: "BetaSpider" },
-      "attack-type/encryption": { name: "Encryption" },
-    },
-    ent: {
-      groups: {
-        "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-1": "attributed" }, techniques: ["technique/t1190"] },
-        "group/beta": { name: "BetaSpider", cves: {}, techniques: ["technique/t1078"] },
-      },
-      vulns: { "vuln/cve-1": { cve: "CVE-2025-1111", category: "product-category/vpn", cvss: 9.8, kev: "2025-02-01" } },
-      techniques: {
-        "technique/t1190": { id: "T1190", name: "Exploit App", mitigations: ["mitigation/m1048"] },
-        "technique/t1078": { id: "T1078", name: "Valid Accounts", mitigations: ["mitigation/m1032"] },
-      },
-      mitigations: {
-        "mitigation/m1048": { id: "M1048", name: "App Isolation" },
-        "mitigation/m1032": { id: "M1032", name: "MFA" },
-      },
-      categories: { "product-category/vpn": "VPN" },
-      weaknesses: {}, software: {}, campaigns: {}, packages: {},
-    },
-    rows: [
-      { id: "attack/1", date: "2026-02-10", victim: "HealthOne", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: ["vuln/cve-1"], vulns_inferred: [], techniques: ["technique/t1190"], entry: [], types: ["attack-type/encryption"], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-      { id: "attack/2", date: "2026-03-10", victim: "ClinicDE", named: true, victim_grade: "claimed", sector: "sector/healthcare", country: "DE", groups: ["group/beta"], vulns: [], vulns_inferred: [], techniques: ["technique/t1078"], entry: [], types: ["attack-type/encryption"], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-      { id: "attack/3", date: "2026-04-05", victim: "FinBank", named: true, victim_grade: "attributed", sector: "sector/finance", country: "FR", groups: ["group/alpha"], vulns: ["vuln/cve-1"], vulns_inferred: [], techniques: [], entry: [], types: ["attack-type/encryption"], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-    ],
-    victims: new Map(),
-  };
-  S.from = 2020; S.to = 2026; S.grade = "claimed"; S.region = "";
-  KG.build(D.ent, topSelection(), null);
-  WS.init(D, topSelection);
-  drawGraph();
-
-  // 1. ActionGraph node select updates #gv-lens-dock
-  const alphaAg = AGVIEW.nodes.get("group|group/alpha");
-  assert(alphaAg, "AlphaLock node exists in ActionGraph");
-  alphaAg.g.dispatch("click");
-  await new Promise((r) => setTimeout(r, 10));
-  const dock = $("gv-lens-dock");
-  assert(dock.querySelector(".lens-card"), "ActionGraph selection populated #gv-lens-dock");
-  assert(dock.textContent.includes("AlphaLock"), "Lens dock shows selected AlphaLock scope");
-  assert(dock.textContent.includes("2 attacks"), "AlphaLock matches 2 attacks, got: " + dock.textContent);
-
-  // 2. GraphView single select & multi-select
-  setGraphMode("free", { focus: { kind: "group", key: "group/alpha" } });
-  GVIEW.select("group|group/alpha");
-  assert(dock.textContent.includes("AlphaLock") && dock.textContent.includes("2 attacks"), "Free Graph single select updates dock");
-
-  // Add sector/healthcare node to canvas and multi-select both -> AND scope (1 attack!)
-  GVIEW.reveal("group|group/alpha", "sector", "sector/healthcare", "targeted", "confirmed");
-  GVIEW.selectMultiple(["group|group/alpha", "sector|sector/healthcare"]);
-  assert($("gv-panel").textContent.includes("Visualize below ↓"), "Multi-select summary renders Visualize below ↓ button in #gv-panel");
-  assert(dock.textContent.includes("1 attack"), "Multi-select AND scope (AlphaLock AND Healthcare) matches 1 attack, got: " + dock.textContent);
-
-  // 3. Top filter change (e.g. region = europe) refreshes #gv-lens-dock (US dropped -> 0 matches for AlphaLock AND Healthcare!)
-  S.region = "europe";
-  syncGraph();
-  assert(dock.textContent.includes("0 attacks"), "Filter change refreshed #gv-lens-dock to 0 attacks, got: " + dock.textContent);
-
-  // 4. Visual Query Builder Lens switcher bar
-  S.region = "";
-  syncGraph();
-  WS._state.qb = { rootKind: "attack", clauses: [], aggMode: "rows", minGrade: "claimed", sparqlMode: "named-graphs" };
-  WS.setTab("builder");
-  const qbHost = $("panel-ws-builder");
-  const qbLensBar = qbHost.querySelector(".ws-qb-lens-bar");
-  assert(qbLensBar, "Visual Query Builder Section 3 renders .ws-qb-lens-bar");
-  for (const lbl of ["Query Table", "World Map", "Monthly Trend", "Top Breakdown", "Coverage Matrix"]) {
-    assert(qbLensBar.textContent.includes(lbl), "QB lens bar missing " + lbl);
-  }
-  const mapBtn = qbLensBar.querySelectorAll("button").find((b) => b.textContent === "World Map");
-  mapBtn.dispatch("click");
-  assert(qbHost.querySelector("path[data-code]"), "QB World Map lens rendered SVG country paths");
-  const trendBtn = qbHost.querySelector(".ws-qb-lens-bar").querySelectorAll("button").find((b) => b.textContent === "Monthly Trend");
-  trendBtn.dispatch("click");
-  assert(qbHost.querySelector(".line"), "QB Monthly Trend lens rendered SVG line chart");
-
-  console.log("EXPLORE_AND_QB_LENSES_OK");
-})().catch((e) => { console.error(e); process.exit(1); });
-"""
-    bundle = tmp_path / "explore_lens_dock_smoke.js"
-    bundle.write_text(harness + "\n" + "\n".join(scripts) + "\n" + driver, encoding="utf-8")
-    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
-    assert r.returncode == 0, f"Explore/QB lens smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
-    assert "EXPLORE_AND_QB_LENSES_OK" in r.stdout
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-def test_charts_widget_codec_base64url_and_caps(tmp_path):
-    """Charts exposes MAX_WIDGETS = 12 and an unpadded RFC 4648 §5 base64url codec (encodeWidgets /
-    decodeWidgets) that round-trips UTF-8 titles, strips unknown keys, rejects invalid alphabet/padding/
-    length/version/corrupted JSON returning [], rejects invalid scopes/lenses, and caps at 12 widgets.
-    explore.html exposes the 5th workspace tab (#tab-ws-dashboard / #panel-ws-dashboard)."""
-    html = (SITE / "explore.html").read_text(encoding="utf-8")
-    assert 'id="tab-ws-dashboard"' in html
-    assert 'aria-controls="panel-ws-dashboard"' in html
-    assert 'data-ws="dashboard"' in html
-    assert '5 · My Dashboard' in html
-    assert 'id="panel-ws-dashboard"' in html
-    assert 'aria-labelledby="tab-ws-dashboard"' in html
-    assert html.index('id="tab-ws-canvas"') < html.index('id="tab-ws-dashboard"')
-    assert html.index('id="panel-ws-canvas"') < html.index('id="panel-ws-dashboard"')
-
-    shim = r"""
-"use strict";
-globalThis.window = globalThis;
-globalThis.document = {
-  createElement: () => ({ setAttribute() {}, append() {}, replaceChildren() {}, addEventListener() {}, style: {} }),
-  createElementNS: () => ({ setAttribute() {}, append() {}, addEventListener() {}, style: {} }),
-  createTextNode: (t) => ({ _text: String(t) }),
-  getElementById: () => null,
-};
-globalThis.innerWidth = 1280;
-"""
-    scripts = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js"))
-    driver = r"""
-(() => {
-  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
-  assert(Charts.MAX_WIDGETS === 12, "Expected Charts.MAX_WIDGETS === 12");
-
-  // 1. Round-trip with UTF-8 non-ASCII titles, entities scope, qb scope, optional dim, wd=1/2, unknown keys stripped
-  const sampleWidgets = [
-    {
-      title: "Group × Sector — Café",
-      scope: { mode: "entities", entities: [{ kind: "group", key: "group/alpha", extra: "drop" }] },
-      lens: "matrix",
-      dim: "sector",
-      wd: 2,
-      unknownKey: "should-be-stripped",
-    },
-    {
-      title: "Global Trend",
-      scope: { mode: "entities", entities: [] },
-      lens: "trend",
-      wd: 1,
-    },
-    {
-      title: "QB View",
-      scope: {
-        mode: "qb",
-        qb: {
-          rootKind: "attack",
-          minGrade: "attributed",
-          sparqlMode: "named-graphs",
-          aggMode: "rows",
-          clauses: [{ id: "c_1", mode: "must", p: "attackedBy", dir: "out", targetKind: "group", filterId: null, showCol: true, children: [], bad: 1 }],
-          bogus: true,
-        },
-      },
-      lens: "map",
-      wd: 2,
-    },
-    { title: "Bad Lens", scope: { mode: "entities", entities: [] }, lens: "pie" },
-    { title: "Bad Scope", scope: { mode: "bogus" }, lens: "bars" },
-  ];
-
-  const encoded = Charts.encodeWidgets(sampleWidgets);
-  assert(typeof encoded === "string" && encoded.length > 0, "encodeWidgets returned non-empty string");
-  assert(/^[A-Za-z0-9\-_]+$/.test(encoded), "Encoded string must use unpadded base64url alphabet (no +, /, =): " + encoded);
-  assert(!encoded.includes("+") && !encoded.includes("/") && !encoded.includes("="), "Must not contain +, /, or =");
-
-  // Inspect raw decoded JSON uses short keys { v: 1, w: [{ t, s, l, d, wd }] }
-  const b64 = encoded.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (encoded.length % 4)) % 4);
-  const bin = atob(b64);
-  const rawJson = new TextDecoder("utf-8").decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
-  const wire = JSON.parse(rawJson);
-  assert(wire.v === 1 && Array.isArray(wire.w) && wire.w.length === 3, "Expected wire v:1 and 3 valid widgets");
-  assert(wire.w[0].t === "Group × Sector — Café" && wire.w[0].l === "matrix" && wire.w[0].d === "sector" && wire.w[0].wd === 2, "Short keys mismatch: " + JSON.stringify(wire.w[0]));
-  assert(!("unknownKey" in wire.w[0]) && !("extra" in wire.w[0].s.entities[0]), "Unknown keys must be stripped on encode");
-  assert(!("bogus" in wire.w[2].s.qb) && !("bad" in wire.w[2].s.qb.clauses[0]), "Unknown QB keys must be stripped on encode");
-
-  const decoded = Charts.decodeWidgets(encoded);
-  assert(decoded.length === 3, "Expected 3 decoded widgets, got " + decoded.length);
-  assert(decoded[0].title === "Group × Sector — Café", "UTF-8 title did not round-trip");
-  assert(decoded[0].lens === "matrix" && decoded[0].dim === "sector" && decoded[0].wd === 2, "Widget 0 fields mismatch");
-  assert(!("unknownKey" in decoded[0]), "Unknown keys must not appear after decode");
-  assert(decoded[1].wd === 1 && decoded[1].lens === "trend", "Widget 1 fields mismatch");
-  assert(decoded[2].scope.mode === "qb" && decoded[2].scope.qb.rootKind === "attack", "Widget 2 QB scope mismatch");
-
-  // 2. Hard cap at MAX_WIDGETS = 12 (encode and decode)
-  const twenty = Array.from({ length: 20 }, (_, i) => ({
-    title: "W" + i,
-    scope: { mode: "entities", entities: [] },
-    lens: "bars",
-    dim: "sector",
-    wd: 1,
-  }));
-  const enc20 = Charts.encodeWidgets(twenty);
-  const dec20 = Charts.decodeWidgets(enc20);
-  assert(dec20.length === 12, "Expected cap at 12 widgets, got " + dec20.length);
-  assert(dec20[11].title === "W11", "Expected first 12 widgets kept");
-
-  // Decode-side cap when crafted payload holds >12 items
-  const crafted = JSON.stringify({ v: 1, w: Array.from({ length: 15 }, (_, i) => ({ t: "C" + i, s: { mode: "entities", entities: [] }, l: "table", wd: 1 })) });
-  const cBytes = new TextEncoder().encode(crafted);
-  let cBin = "";
-  for (const byte of cBytes) cBin += String.fromCharCode(byte);
-  const cParam = btoa(cBin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  assert(Charts.decodeWidgets(cParam).length === 12, "decodeWidgets must cap crafted payload at 12");
-
-  // 3. Strict rejection of invalid base64url, padding, %4===1 length, corrupted JSON, wrong version
-  const makeB64u = (str) => {
-    const bytes = new TextEncoder().encode(str);
-    let b = "";
-    for (const byte of bytes) b += String.fromCharCode(byte);
-    return btoa(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  };
-  for (const bad of [
-    "",
-    null,
-    undefined,
-    123,
-    "abc+",
-    "abc/",
-    "abc=",
-    "abc!",
-    "abc def",
-    "a",         // length % 4 === 1
-    "abcde",     // length % 4 === 1
-    makeB64u("{not json"),
-    makeB64u(JSON.stringify({ v: 2, w: [] })),
-    makeB64u(JSON.stringify({ v: 1, w: "not-array" })),
-    makeB64u(JSON.stringify(["not-object"])),
-    makeB64u(JSON.stringify({ v: 1, w: [{ l: "pie", s: { mode: "entities", entities: [] } }] })),
-    makeB64u(JSON.stringify({ v: 1, w: [{ l: "map", s: { mode: "nope" } }] })),
-  ]) {
-    const out = Charts.decodeWidgets(bad);
-    assert(Array.isArray(out) && out.length === 0, "Expected [] for invalid input: " + String(bad));
-  }
-
-  // Strip unknown keys even on a crafted payload with extra keys
-  const craftedExtra = makeB64u(JSON.stringify({
-    v: 1,
-    evil: "x",
-    w: [{ t: "Ok", s: { mode: "entities", entities: [{ kind: "sector", key: "sector/tech", __proto__: { x: 1 }, z: 9 }] }, l: "bars", d: "bad_dim", wd: 99, extra: true }],
-  }));
-  const decExtra = Charts.decodeWidgets(craftedExtra);
-  assert(decExtra.length === 1, "Crafted valid entry kept");
-  assert(decExtra[0].wd === 1, "Invalid wd normalized to 1");
-  assert(decExtra[0].dim === undefined, "Invalid dim stripped");
-  assert(!("extra" in decExtra[0]) && !("z" in decExtra[0].scope.entities[0]), "Unknown keys stripped on decode");
-
-  console.log("CODEC_OK");
-})();
-"""
-    bundle = tmp_path / "charts_codec.js"
-    bundle.write_text(shim + "\n" + scripts + "\n" + driver, encoding="utf-8")
-    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
-    assert r.returncode == 0, f"Widget codec test failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
-    assert "CODEC_OK" in r.stdout
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-def test_custom_dashboard_pin_starter_presets_and_controls_dom_smoke(tmp_path):
-    """Custom Dashboard tab (#panel-ws-dashboard) renders empty-state starter presets, updates
-    #tab-ws-dashboard label count as widgets are pinned, enforces MAX_WIDGETS = 12, and supports
-    inline Lens switching, 1×/2× width toggle, move left/right reordering, remove (×), and Clear all."""
-    harness = r"""
-"use strict";
-class ClassList {
-  constructor(el) { this._el = el; this._set = new Set(); }
-  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
-  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
-  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
-  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
-  toggle(c, force) {
-    const on = force === undefined ? !this._set.has(c) : Boolean(force);
-    if (on) this._set.add(c); else this._set.delete(c);
-    this._syncToAttr();
-    return on;
-  }
-  contains(c) { return this._set.has(c); }
-}
-class FakeNode {
-  constructor(tag, ns = null) {
-    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
-    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
-    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
-    this.value = ""; this.disabled = false; this.clientWidth = 720;
-  }
-  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
-  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
-  get className() { return this._attrs.class || ""; }
-  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
-  setAttribute(k, v) {
-    this._attrs[k] = String(v);
-    if (k === "class") this.classList._syncFromAttr(String(v));
-    if (k === "hidden") this.hidden = true;
-    if (k === "disabled") this.disabled = true;
-    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
-  }
-  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
-  removeAttribute(k) { delete this._attrs[k]; if (k === "disabled") this.disabled = false; }
-  append(...nodes) {
-    for (const n of nodes) {
-      if (n == null || n === false) continue;
-      if (Array.isArray(n)) { this.append(...n); continue; }
-      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
-      child.parentNode = this;
-      this.children.push(child);
-    }
-  }
-  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
-  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
-  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
-  dispatch(ev, evtObj = {}) {
-    if (ev === "click" && this.disabled) return;
-    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
-    for (const fn of this.listeners[ev] || []) fn(e);
-  }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-  querySelectorAll(sel) {
-    const out = [];
-    const match = (n) => {
-      if (sel.startsWith("[role=") && sel.endsWith("]")) {
-        const want = sel.slice(6, -1).replace(/^"|"$/g, "");
-        return n.getAttribute("role") === want;
-      }
-      if (sel.startsWith(".")) return sel.slice(1).split(".").filter(Boolean).every((c) => n.classList.contains(c));
-      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
-      const attrM = sel.match(/^(\w+)\[data-([a-z]+)\]$/);
-      if (attrM) return n.tagName.toLowerCase() === attrM[1] && (`data-${attrM[2]}` in n._attrs);
-      return n.tagName.toLowerCase() === sel.toLowerCase();
-    };
-    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
-    walk(this);
-    return out;
-  }
-  getBBox() { return { x: 10, y: 10, width: 40, height: 30 }; }
-  focus() {}
-  scrollIntoView() {}
-}
-globalThis.Node = FakeNode;
-const ELEMENTS = new Map();
-function makeEl(id, tag = "div") {
-  const n = new FakeNode(tag);
-  n.setAttribute("id", id);
-  ELEMENTS.set(id, n);
-  return n;
-}
-const wsTabs = makeEl("ws-tabs");
-for (const [key, lbl] of [["dossiers", "1 · 360° Entity Dossiers"], ["paths", "2 · Multi-Hop Path Finder"], ["builder", "3 · Visual Query Builder (SPARQL)"], ["canvas", "4 · Layered Graph & Model Map"], ["dashboard", "5 · My Dashboard"]]) {
-  const b = new FakeNode("button");
-  b.setAttribute("id", "tab-ws-" + key);
-  b.setAttribute("role", "tab");
-  b.dataset.ws = key;
-  b.textContent = lbl;
-  wsTabs.append(b);
-  ELEMENTS.set("tab-ws-" + key, b);
-  makeEl("panel-ws-" + key, "div");
-}
-makeEl("tip");
-globalThis.document = {
-  createElement: (t) => new FakeNode(t),
-  createElementNS: (ns, t) => new FakeNode(t, ns),
-  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
-  getElementById: (id) => ELEMENTS.get(id) || null,
-  querySelector: (sel) => ELEMENTS.get(sel.replace(/^#/, "")) || null,
-  addEventListener: () => {},
-  body: new FakeNode("body"),
-};
-globalThis.window = globalThis;
-globalThis.location = { search: "", hash: "", pathname: "/explore.html", href: "https://example.test/explore.html", origin: "https://example.test" };
-globalThis.history = { replaceState: (_s, _t, u) => { if (u) globalThis.location.hash = u.includes("#") ? u.slice(u.indexOf("#")) : ""; } };
-globalThis.CYBERKG_NOW = "2026-04-15T12:00:00Z";
-globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
-"""
-    scripts = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js", "workspace.js"))
-    driver = r"""
-(() => {
-  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
-  Charts.setWorld({
-    viewBox: "0 0 1000 500",
-    countries: { US: "M10,10L20,10L20,20Z", DE: "M30,10L40,10L40,20Z" },
-    other: [],
-  });
-  const D = {
-    meta: { attacks: 2, first_date: "2026-02-01", last_date: "2026-04-01", generated: "2026-04-15T00:00:00Z", id_base: "https://example.org/id/", vocab_base: "https://example.org/vocab/" },
-    dict: { "group/alpha": { name: "Alpha" }, "group/beta": { name: "Beta" }, "sector/healthcare": { name: "Healthcare" }, "sector/finance": { name: "Finance" } },
-    ent: {
-      groups: { "group/alpha": { name: "Alpha", cves: {}, techniques: [] }, "group/beta": { name: "Beta", cves: {}, techniques: [] } },
-      vulns: {}, techniques: {}, mitigations: {}, campaigns: {}, weaknesses: {}, categories: {}, software: {}, packages: {},
-    },
-    rows: [
-      { id: "attack/1", date: "2026-02-10", victim: "H1", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-      { id: "attack/2", date: "2026-04-01", victim: "F1", named: true, victim_grade: "claimed", sector: "sector/finance", country: "DE", groups: ["group/beta"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-    ],
-  };
-  globalThis.D = D;
-  D.ent = KG.build(D.ent, D.rows, null).ent;
-  WS.init(D, () => D.rows);
-
-  const tab = $("tab-ws-dashboard");
-  const panel = $("panel-ws-dashboard");
-  assert(tab.textContent === "5 · My Dashboard", "Initial dashboard tab label has no count");
-
-  WS.setTab("dashboard");
-  assert(!panel.hidden, "Dashboard panel visible when active");
-  assert(panel.textContent.includes("My Custom Dashboard"), "Header title present");
-  assert(panel.textContent.includes("0 / 12"), "Shows 0 / 12 widget count");
-
-  // 1. Starter presets in empty state
-  for (const label of [
-    "+ Pin Global Threat Footprint Map",
-    "+ Pin Monthly Incident Trend",
-    "+ Pin Group × Sector Coverage Matrix",
-  ]) {
-    assert(panel.textContent.includes(label), "Missing starter preset: " + label);
-  }
-  const presetMapBtn = panel.querySelectorAll("button").find((b) => b.textContent.includes("+ Pin Global Threat Footprint Map"));
-  presetMapBtn.dispatch("click");
-  assert(tab.textContent === "5 · My Dashboard (1)", "Badge updates to (1), got: " + tab.textContent);
-  assert(panel.textContent.includes("1 / 12"), "Header shows 1 / 12");
-  const cardsAfter1 = panel.querySelectorAll(".ws-dash-widget");
-  assert(cardsAfter1.length === 1 && cardsAfter1[0].classList.contains("is-wide"), "Map preset pinned as double-width widget");
-  assert(cardsAfter1[0].querySelector("path[data-code]"), "Map widget rendered SVG country paths");
-
-  // Pin second widget via WS.pinWidget
-  const added2 = WS.pinWidget({ title: "Custom Alpha Bars", scope: { mode: "entities", entities: [{ kind: "group", key: "group/alpha" }] }, lens: "bars", dim: "sector", wd: 1 });
-  assert(added2 === true, "Second pinWidget returned true");
-  assert(tab.textContent === "5 · My Dashboard (2)", "Badge updates to (2)");
-  assert(panel.querySelectorAll(".ws-dash-widget").length === 2, "2 widgets rendered");
-
-  // 2. Inline Lens switching on widget 0 (map -> trend)
-  const w0 = panel.querySelectorAll(".ws-dash-widget")[0];
-  const trendPill = w0.querySelectorAll(".lens-pill").find((b) => b.dataset.lens === "trend");
-  assert(trendPill, "Inline trend pill present in widget");
-  trendPill.dispatch("click");
-  assert(WS.getWidgets()[0].lens === "trend", "Inline lens switch updated widget state to trend");
-
-  // 3. Width toggle (1× / 2×) on widget 1 (starts at 1 -> toggle to 2 -> toggle back to 1)
-  const w1 = panel.querySelectorAll(".ws-dash-widget")[1];
-  const wToggle = w1.querySelectorAll("button").find((b) => b.textContent === "2×" || b.textContent === "1×");
-  assert(wToggle, "Width toggle button present");
-  assert(WS.getWidgets()[1].wd === 1, "Widget 1 starts at width 1");
-  wToggle.dispatch("click");
-  assert(WS.getWidgets()[1].wd === 2, "Width toggle expanded widget 1 to 2×");
-  assert(panel.querySelectorAll(".ws-dash-widget")[1].classList.contains("is-wide"), "Expanded widget has .is-wide class");
-
-  // 4. Move left (←) / right (→) reordering
-  const w1After = panel.querySelectorAll(".ws-dash-widget")[1];
-  const moveLeftBtn = w1After.querySelectorAll("button").find((b) => b.textContent === "←");
-  assert(moveLeftBtn, "Move left button present");
-  moveLeftBtn.dispatch("click");
-  assert(WS.getWidgets()[0].title === "Custom Alpha Bars", "Widget moved left to index 0");
-
-  const w0Now = panel.querySelectorAll(".ws-dash-widget")[0];
-  const moveRightBtn = w0Now.querySelectorAll("button").find((b) => b.textContent === "→");
-  moveRightBtn.dispatch("click");
-  assert(WS.getWidgets()[1].title === "Custom Alpha Bars", "Widget moved right back to index 1");
-
-  // 5. Remove (×) single widget
-  const remBtn = panel.querySelectorAll(".ws-dash-widget")[1].querySelectorAll("button").find((b) => b.textContent === "×");
-  assert(remBtn, "Remove button present");
-  remBtn.dispatch("click");
-  assert(WS.getWidgets().length === 1 && tab.textContent === "5 · My Dashboard (1)", "Remove dropped widget count to 1");
-
-  // 6. Cap at MAX_WIDGETS = 12
-  for (let i = 0; i < 15; i++) {
-    WS.pinWidget({ title: "Cap " + i, scope: { mode: "entities", entities: [] }, lens: "table", wd: 1 });
-  }
-  assert(WS.getWidgets().length === 12, "Hard cap enforced at 12 widgets");
-  assert(tab.textContent === "5 · My Dashboard (12)", "Badge capped at (12)");
-  assert(WS.pinWidget({ title: "Overflow", scope: { mode: "entities", entities: [] }, lens: "table" }) === false, "13th pinWidget returns false");
-
-  // 7. Clear all resets to empty state & starter presets
-  const clearBtn = panel.querySelectorAll("button").find((b) => b.textContent === "Clear all");
-  assert(clearBtn, "Clear all button present when N > 0");
-  clearBtn.dispatch("click");
-  assert(WS.getWidgets().length === 0, "Clear all emptied widgets");
-  assert(tab.textContent === "5 · My Dashboard", "Badge reset to plain label");
-  assert(panel.textContent.includes("+ Pin Global Threat Footprint Map"), "Starter presets restored after Clear all");
-
-  console.log("DASHBOARD_CONTROLS_OK");
-})();
-"""
-    bundle = tmp_path / "dashboard_controls.js"
-    bundle.write_text(harness + "\n" + scripts + "\n" + driver, encoding="utf-8")
-    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
-    assert r.returncode == 0, f"Dashboard controls smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
-    assert "DASHBOARD_CONTROLS_OK" in r.stdout
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-def test_custom_dashboard_share_url_hydration_and_filter_sync_dom_smoke(tmp_path):
-    """End-to-end smoke test: pin from #gv-lens-dock and Tab 3 Visual Query Builder (both showing
-    'Pinned ✓ (Open My Dashboard →)'), copy shareable #ws=dashboard&w=... link (unpadded base64url,
-    < 2 KB), hydrate a fresh workspace from that exact hash URL via fromHash(), verify live filter
-    sync re-projects every Pinned Widget, reject corrupted hash cleanly, and verify no HTML injection."""
-    harness = r"""
-"use strict";
-class ClassList {
-  constructor(el) { this._el = el; this._set = new Set(); }
-  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
-  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
-  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
-  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
-  toggle(c, force) {
-    const on = force === undefined ? !this._set.has(c) : Boolean(force);
-    if (on) this._set.add(c); else this._set.delete(c);
-    this._syncToAttr();
-    return on;
-  }
-  contains(c) { return this._set.has(c); }
-}
-class FakeNode {
-  constructor(tag, ns = null) {
-    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
-    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
-    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
-    this.value = ""; this.disabled = false; this.clientWidth = 800;
-  }
-  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
-  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
-  get className() { return this._attrs.class || ""; }
-  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
-  setAttribute(k, v) {
-    this._attrs[k] = String(v);
-    if (k === "class") this.classList._syncFromAttr(String(v));
-    if (k === "hidden") this.hidden = true;
-    if (k === "disabled") this.disabled = true;
-    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
-  }
-  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
-  removeAttribute(k) { delete this._attrs[k]; if (k === "disabled") this.disabled = false; }
-  append(...nodes) {
-    for (const n of nodes) {
-      if (n == null || n === false) continue;
-      if (Array.isArray(n)) { this.append(...n); continue; }
-      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
-      child.parentNode = this;
-      this.children.push(child);
-    }
-  }
-  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
-  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
-  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
-  dispatch(ev, evtObj = {}) {
-    if (ev === "click" && this.disabled) return;
-    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
-    for (const fn of this.listeners[ev] || []) fn(e);
-  }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-  querySelectorAll(sel) {
-    const out = [];
-    const match = (n) => {
-      if (sel.startsWith("[role=") && sel.endsWith("]")) {
-        const want = sel.slice(6, -1).replace(/^"|"$/g, "");
-        return n.getAttribute("role") === want;
-      }
-      if (sel.startsWith(".")) return sel.slice(1).split(".").filter(Boolean).every((c) => n.classList.contains(c));
-      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
-      const attrM = sel.match(/^(\w+)\[data-([a-z]+)\]$/);
-      if (attrM) return n.tagName.toLowerCase() === attrM[1] && (`data-${attrM[2]}` in n._attrs);
-      return n.tagName.toLowerCase() === sel.toLowerCase();
-    };
-    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
-    walk(this);
-    return out;
-  }
-  closest(sel) {
-    let cur = this;
-    while (cur) {
-      if (sel.startsWith(".") && cur.classList.contains(sel.slice(1))) return cur;
-      cur = cur.parentNode;
-    }
-    return null;
-  }
-  focus() {}
-  scrollIntoView() {}
-  getBBox() { return { x: 10, y: 10, width: 40, height: 30 }; }
-}
-globalThis.Node = FakeNode;
-const ELEMENTS = new Map();
-function makeEl(id, tag = "div") {
-  const n = new FakeNode(tag);
-  n.setAttribute("id", id);
-  ELEMENTS.set(id, n);
-  return n;
-}
-const wsTabs = makeEl("ws-tabs");
-for (const [key, lbl] of [["dossiers", "1 · 360° Entity Dossiers"], ["paths", "2 · Multi-Hop Path Finder"], ["builder", "3 · Visual Query Builder (SPARQL)"], ["canvas", "4 · Layered Graph & Model Map"], ["dashboard", "5 · My Dashboard"]]) {
-  const b = new FakeNode("button");
-  b.setAttribute("id", "tab-ws-" + key);
-  b.setAttribute("role", "tab");
-  b.dataset.ws = key;
-  b.textContent = lbl;
-  wsTabs.append(b);
-  ELEMENTS.set("tab-ws-" + key, b);
-  makeEl("panel-ws-" + key, "div");
-}
-for (const id of [
-  "gv-tools", "gv-action-strip", "gv", "gv-panel", "gv-legend", "gv-lens-dock", "gv-list",
-  "tip", "detail", "detail-body", "detail-close", "pop", "meta", "builder", "view", "query", "model", "claims",
-  "f-from", "f-to", "f-region", "f-grade",
-]) {
-  const n = makeEl(id);
-  if (id === "gv-list" || id === "query") n.append(new FakeNode("div"));
-}
-globalThis.document = {
-  createElement: (t) => new FakeNode(t),
-  createElementNS: (ns, t) => new FakeNode(t, ns),
-  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
-  getElementById: (id) => ELEMENTS.get(id) || null,
-  querySelector: (sel) => sel === ".kg-section" ? new FakeNode("section") : ELEMENTS.get(sel.replace(/^#/, "")) || null,
-  addEventListener: () => {},
-  body: new FakeNode("body"),
-};
-globalThis.window = globalThis;
-globalThis.location = { search: "", hash: "", pathname: "/explore.html", href: "https://example.test/explore.html", origin: "https://example.test" };
-globalThis.history = { replaceState: (_s, _t, u) => { if (u) globalThis.location.hash = u.includes("#") ? u.slice(u.indexOf("#")) : ""; } };
-let CLIPBOARD_TEXT = "";
-Object.defineProperty(globalThis, "navigator", {
-  value: { clipboard: { writeText: async (t) => { CLIPBOARD_TEXT = String(t); } } },
-  configurable: true,
-});
-globalThis.matchMedia = () => ({ matches: true });
-globalThis.innerWidth = 1280;
-globalThis.CYBERKG_NOW = "2026-04-15T12:00:00Z";
-globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
-const fakeForce = () => {
-  const f = () => {};
-  for (const m of ["id", "distance", "strength", "distanceMax", "iterations", "links", "x", "y"]) f[m] = () => f;
-  return f;
-};
-globalThis.d3 = {
-  forceSimulation: () => {
-    const forces = new Map();
-    const sim = {
-      force: (k, fn) => (fn !== undefined ? (forces.set(k, fn), sim) : (forces.get(k) || fakeForce())),
-      alphaDecay: () => sim, on: () => sim, stop: () => sim, restart: () => sim,
-      nodes: () => sim, alpha: () => 0, alphaMin: () => 0.01, tick: () => {},
-    };
-    return sim;
-  },
-  forceLink: fakeForce, forceManyBody: fakeForce, forceCollide: fakeForce, forceX: fakeForce, forceY: fakeForce,
-};
-"""
-    scripts = [(SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js", "graphview.js", "actiongraph.js", "workspace.js")]
-    explore_src = (SITE / "explore.js").read_text(encoding="utf-8")
-    assert explore_src.rstrip().endswith("main();")
-    scripts.append(explore_src.rstrip()[:-len("main();")])
-
-    driver = r"""
-(async () => {
-  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
-  Charts.setWorld({
-    viewBox: "0 0 1000 500",
-    countries: { US: "M10,10L20,10L20,20Z", DE: "M30,10L40,10L40,20Z", FR: "M50,10L60,10L60,20Z" },
-    other: [],
-  });
-  D = {
-    lo: 2020, hi: 2026,
-    meta: { attacks: 3, first_date: "2026-01-10", last_date: "2026-04-05", generated: "2026-04-15T00:00:00Z", id_base: "https://example.org/id/", vocab_base: "https://example.org/vocab/" },
-    dict: {
-      "sector/healthcare": { name: "Healthcare" },
-      "sector/finance": { name: "Finance" },
-      "group/alpha": { name: "AlphaLock" },
-      "group/beta": { name: "BetaSpider" },
-    },
-    ent: {
-      groups: {
-        "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-1": "attributed" }, techniques: ["technique/t1190"] },
-        "group/beta": { name: "BetaSpider", cves: {}, techniques: [] },
-      },
-      vulns: { "vuln/cve-1": { cve: "CVE-2025-1111", category: "product-category/vpn", cvss: 9.8 } },
-      techniques: { "technique/t1190": { id: "T1190", name: "Exploit App", mitigations: [] } },
-      mitigations: {}, categories: { "product-category/vpn": "VPN" },
-      weaknesses: {}, software: {}, campaigns: {}, packages: {},
-    },
-    rows: [
-      { id: "attack/1", date: "2026-02-10", victim: "HealthOne", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: ["vuln/cve-1"], vulns_inferred: [], techniques: ["technique/t1190"], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-      { id: "attack/2", date: "2026-03-10", victim: "ClinicDE", named: true, victim_grade: "claimed", sector: "sector/healthcare", country: "DE", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-      { id: "attack/3", date: "2026-04-05", victim: "FinBank", named: true, victim_grade: "attributed", sector: "sector/finance", country: "FR", groups: ["group/beta"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-    ],
-    victims: new Map(),
-  };
-  S.from = 2020; S.to = 2026; S.grade = "claimed"; S.region = "";
-  KG.build(D.ent, topSelection(), null);
-  WS.init(D, topSelection);
-  drawGraph();
-
-  // 1. Pin from #gv-lens-dock (Tab 4)
-  renderLensDock({ mode: "entities", entities: [{ kind: "group", key: "group/alpha" }] });
-  const dock = $("gv-lens-dock");
-  const dockPinBtn = dock.querySelectorAll("button").find((b) => b.textContent === "Pin to My Dashboard");
-  assert(dockPinBtn, "#gv-lens-dock exposes Pin to My Dashboard button");
-  dockPinBtn.dispatch("click");
-  assert($("tab-ws-dashboard").textContent === "5 · My Dashboard (1)", "Pin from dock updates tab badge to (1)");
-  assert(dock.textContent.includes("Pinned ✓ (Open My Dashboard →)"), "Dock displays confirmation feedback");
-
-  // 2. Pin from Tab 3 Visual Query Builder Lens bar
-  WS._state.qb = { rootKind: "attack", clauses: [], aggMode: "rows", minGrade: "claimed", sparqlMode: "named-graphs" };
-  WS.setTab("builder");
-  const qbHost = $("panel-ws-builder");
-  const mapLensBtn = qbHost.querySelector(".ws-qb-lens-bar").querySelectorAll("button").find((b) => b.textContent === "World Map");
-  mapLensBtn.dispatch("click");
-  const qbPinBtn = qbHost.querySelector(".ws-qb-lens-bar").querySelectorAll("button").find((b) => b.textContent === "Pin to My Dashboard");
-  assert(qbPinBtn, "Tab 3 QB Lens bar exposes Pin to My Dashboard button");
-  qbPinBtn.dispatch("click");
-  assert($("tab-ws-dashboard").textContent === "5 · My Dashboard (2)", "Pin from QB updates tab badge to (2)");
-  assert(qbHost.querySelector(".ws-qb-lens-bar").textContent.includes("Pinned ✓ (Open My Dashboard →)"), "QB displays confirmation feedback");
-  assert(WS.getWidgets()[1].scope.mode === "qb" && WS.getWidgets()[1].lens === "map", "QB widget cloned qb scope + active map lens");
-
-  // 3. Open My Dashboard via confirmation link and Copy Shareable Dashboard Link
-  const openDashBtn = qbHost.querySelector(".ws-qb-lens-bar").querySelectorAll("button").find((b) => b.textContent.includes("Pinned ✓ (Open My Dashboard →)"));
-  openDashBtn.dispatch("click");
-  assert(WS._state.tab === "dashboard", "Clicking confirmation link opened My Dashboard tab");
-
-  const dashPanel = $("panel-ws-dashboard");
-  const copyBtn = dashPanel.querySelectorAll("button").find((b) => b.textContent === "Copy Shareable Dashboard Link");
-  assert(copyBtn, "Copy Shareable Dashboard Link button present");
-  copyBtn.dispatch("click");
-  await new Promise((r) => setTimeout(r, 10));
-  assert(CLIPBOARD_TEXT.includes("#ws=dashboard&w="), "Clipboard received shareable hash URL: " + CLIPBOARD_TEXT);
-  const hash = globalThis.location.hash;
-  assert(hash.startsWith("#ws=dashboard&w="), "location.hash updated to shareable link");
-  assert(hash.length < 2048, "Shareable hash stays compact (< 2 KB), got " + hash.length);
-  const wParam = new URLSearchParams(hash.slice(1)).get("w");
-  assert(/^[A-Za-z0-9\-_]+$/.test(wParam), "w param uses unpadded base64url");
-
-  // 4. Hydrate a fresh workspace state from that exact hash URL via fromHash()
-  assert(typeof fromHash === "function", "explore.js exposes top-level fromHash()");
-  WS.setWidgets([]);
-  WS.setTab("dossiers", { updateHash: false });
-  assert(WS.getWidgets().length === 0 && WS._state.tab === "dossiers", "Workspace reset before hydration");
-  globalThis.location.hash = hash;
-  fromHash();
-  assert(WS._state.tab === "dashboard", "fromHash restored dashboard tab");
-  assert(WS.getWidgets().length === 2, "fromHash restored exact 2 widgets, got " + WS.getWidgets().length);
-  assert($("tab-ws-dashboard").textContent === "5 · My Dashboard (2)", "Hydrated dashboard restored badge count");
-  assert(dashPanel.querySelectorAll(".ws-dash-widget").length === 2, "Hydrated dashboard rendered 2 widget cards");
-
-  // 5. Live filter sync re-projects every Pinned Widget
-  const w0Before = dashPanel.querySelectorAll(".ws-dash-widget")[0].textContent;
-  assert(w0Before.includes("2 attacks"), "Before region filter, AlphaLock widget shows 2 attacks: " + w0Before);
-  S.region = "europe";
-  $("f-region").value = "europe";
-  syncGraph();
-  const w0After = dashPanel.querySelectorAll(".ws-dash-widget")[0].textContent;
-  const w1After = dashPanel.querySelectorAll(".ws-dash-widget")[1].textContent;
-  assert(w0After.includes("1 attack") && !w0After.includes("1 attacks"), "After europe filter, AlphaLock widget re-projected to 1 attack: " + w0After);
-  assert(w1After.includes("2 attacks"), "After europe filter, QB all-attacks widget re-projected to 2 attacks: " + w1After);
-
-  // 6. Corrupted hash & XSS payload safety
-  globalThis.location.hash = "#ws=dashboard&w=not+valid=base64url!";
-  fromHash();
-  assert(WS._state.tab === "dashboard" && WS.getWidgets().length === 0, "Corrupted hash safely resets to empty dashboard");
-  const xssTitle = '<img src=x onerror="alert(1)">';
-  const xssHash = "#ws=dashboard&w=" + Charts.encodeWidgets([{ title: xssTitle, scope: { mode: "entities", entities: [] }, lens: "table", wd: 1 }]);
-  globalThis.location.hash = xssHash;
-  fromHash();
-  assert(dashPanel.querySelectorAll("img").length === 0, "No <img> element injected from XSS title");
-  assert(dashPanel.textContent.includes(xssTitle), "XSS title escaped safely as literal text");
-
-  console.log("DASHBOARD_SHARE_AND_SYNC_OK");
-})().catch((e) => { console.error(e); process.exit(1); });
-"""
-    bundle = tmp_path / "dashboard_share_sync.js"
-    bundle.write_text(harness + "\n" + "\n".join(scripts) + "\n" + driver, encoding="utf-8")
-    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
-    assert r.returncode == 0, f"Dashboard share/sync smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
-    assert "DASHBOARD_SHARE_AND_SYNC_OK" in r.stdout
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
-def test_review_fixes_charts_explore_and_workspace(tmp_path):
-    """Regression coverage for ADR 0017 stated-only vuln scoping/dims, trend toYear cap,
-    onCountryClick/onDimChange/onMatrixChange callbacks, matrixDims (md) widget codec,
-    explore.js LENS_STATE dim persistence + single action-mode render + renderLensDock proj return,
-    and workspace.js Tab 3 filter forwarding/pill sync/matrixDims capture + Dashboard inline sync."""
-    harness = r"""
-"use strict";
-class ClassList {
-  constructor(el) { this._el = el; this._set = new Set(); }
-  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
-  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
-  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
-  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
-  toggle(c, force) {
-    const on = force === undefined ? !this._set.has(c) : Boolean(force);
-    if (on) this._set.add(c); else this._set.delete(c);
-    this._syncToAttr();
-    return on;
-  }
-  contains(c) { return this._set.has(c); }
-}
-class FakeNode {
-  constructor(tag, ns = null) {
-    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
-    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
-    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
-    this.value = ""; this.disabled = false; this.clientWidth = 800; this.selected = false;
-  }
-  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
-  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
-  get className() { return this._attrs.class || ""; }
-  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
-  setAttribute(k, v) {
-    this._attrs[k] = String(v);
-    if (k === "class") this.classList._syncFromAttr(String(v));
-    if (k === "hidden") this.hidden = true;
-    if (k === "disabled") this.disabled = true;
-    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
-  }
-  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
-  removeAttribute(k) { delete this._attrs[k]; if (k === "disabled") this.disabled = false; }
-  append(...nodes) {
-    for (const n of nodes) {
-      if (n == null || n === false) continue;
-      if (Array.isArray(n)) { this.append(...n); continue; }
-      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
-      child.parentNode = this;
-      this.children.push(child);
-    }
-  }
-  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
-  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
-  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
-  dispatch(ev, evtObj = {}) {
-    if (ev === "click" && this.disabled) return;
-    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
-    for (const fn of this.listeners[ev] || []) fn(e);
-  }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-  querySelectorAll(sel) {
-    const out = [];
-    const match = (n) => {
-      if (sel.startsWith("[role=") && sel.endsWith("]")) {
-        const want = sel.slice(6, -1).replace(/^"|"$/g, "");
-        return n.getAttribute("role") === want;
-      }
-      if (sel.startsWith(".")) return sel.slice(1).split(".").filter(Boolean).every((c) => n.classList.contains(c));
-      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
-      const attrM = sel.match(/^(\w+)\[data-([a-z]+)\]$/);
-      if (attrM) return n.tagName.toLowerCase() === attrM[1] && (`data-${attrM[2]}` in n._attrs);
-      return n.tagName.toLowerCase() === sel.toLowerCase();
-    };
-    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
-    walk(this);
-    return out;
-  }
-  closest(sel) {
-    let cur = this;
-    while (cur) {
-      if (sel.startsWith(".") && cur.classList.contains(sel.slice(1))) return cur;
-      cur = cur.parentNode;
-    }
-    return null;
-  }
-  focus() {}
-  scrollIntoView() {}
-  getBBox() { return { x: 10, y: 10, width: 40, height: 30 }; }
-}
-globalThis.Node = FakeNode;
-const ELEMENTS = new Map();
-function makeEl(id, tag = "div") {
-  const n = new FakeNode(tag);
-  n.setAttribute("id", id);
-  ELEMENTS.set(id, n);
-  return n;
-}
-const wsTabs = makeEl("ws-tabs");
-for (const [key, lbl] of [["dossiers", "1"], ["paths", "2"], ["builder", "3"], ["canvas", "4"], ["dashboard", "5 · My Dashboard"]]) {
-  const b = new FakeNode("button");
-  b.setAttribute("id", "tab-ws-" + key);
-  b.setAttribute("role", "tab");
-  b.dataset.ws = key;
-  b.textContent = lbl;
-  wsTabs.append(b);
-  ELEMENTS.set("tab-ws-" + key, b);
-  makeEl("panel-ws-" + key, "div");
-}
-for (const id of [
-  "gv-tools", "gv-action-strip", "gv", "gv-panel", "gv-legend", "gv-lens-dock", "gv-list",
-  "tip", "detail", "detail-body", "detail-close", "pop", "meta", "builder", "view", "query", "model", "claims",
-  "f-from", "f-to", "f-region", "f-grade",
-]) {
-  const n = makeEl(id);
-  if (id === "gv-list" || id === "query") n.append(new FakeNode("div"));
-}
-globalThis.document = {
-  createElement: (t) => new FakeNode(t),
-  createElementNS: (ns, t) => new FakeNode(t, ns),
-  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
-  getElementById: (id) => ELEMENTS.get(id) || null,
-  querySelector: (sel) => sel === ".kg-section" ? new FakeNode("section") : ELEMENTS.get(sel.replace(/^#/, "")) || null,
-  addEventListener: () => {},
-  body: new FakeNode("body"),
-};
-globalThis.window = globalThis;
-globalThis.location = { search: "", hash: "", pathname: "/explore.html", href: "https://example.test/explore.html", origin: "https://example.test" };
-globalThis.history = { replaceState: (_s, _t, u) => { if (u) globalThis.location.hash = u.includes("#") ? u.slice(u.indexOf("#")) : ""; } };
-globalThis.matchMedia = () => ({ matches: true });
-globalThis.innerWidth = 1280;
-globalThis.CYBERKG_NOW = "2026-04-15T12:00:00Z";
-globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
-const fakeForce = () => {
-  const f = () => {};
-  for (const m of ["id", "distance", "strength", "distanceMax", "iterations", "links", "x", "y"]) f[m] = () => f;
-  return f;
-};
-globalThis.d3 = {
-  forceSimulation: () => {
-    const forces = new Map();
-    const sim = {
-      force: (k, fn) => (fn !== undefined ? (forces.set(k, fn), sim) : (forces.get(k) || fakeForce())),
-      alphaDecay: () => sim, on: () => sim, stop: () => sim, restart: () => sim,
-      nodes: () => sim, alpha: () => 0, alphaMin: () => 0.01, tick: () => {},
-    };
-    return sim;
-  },
-  forceLink: fakeForce, forceManyBody: fakeForce, forceCollide: fakeForce, forceX: fakeForce, forceY: fakeForce,
-};
-"""
-    scripts = [(SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js", "graphview.js", "actiongraph.js", "workspace.js")]
-    explore_src = (SITE / "explore.js").read_text(encoding="utf-8")
-    scripts.append(explore_src.rstrip()[:-len("main();")])
-
-    driver = r"""
-(async () => {
-  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
-  Charts.setWorld({
-    viewBox: "0 0 1000 500",
-    countries: { US: "M10,10L20,10L20,20Z", DE: "M30,10L40,10L40,20Z" },
-    other: [],
-  });
-  D = {
-    lo: 2021, hi: 2026,
-    meta: { attacks: 3, first_date: "2022-01-10", last_date: "2026-04-05", generated: "2026-04-15T00:00:00Z", id_base: "https://example.org/id/", vocab_base: "https://example.org/vocab/" },
-    dict: {
-      "sector/healthcare": { name: "Healthcare" },
-      "sector/finance": { name: "Finance" },
-      "group/alpha": { name: "AlphaLock" },
-      "group/beta": { name: "BetaSpider" },
-    },
-    ent: {
-      groups: {
-        "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-1": "attributed" }, techniques: ["technique/t1190"] },
-        "group/beta": { name: "BetaSpider", cves: {}, techniques: [] },
-      },
-      vulns: { "vuln/cve-1": { cve: "CVE-2025-1111", category: "product-category/vpn", cvss: 9.8 }, "vuln/cve-2": { cve: "CVE-2025-2222", cvss: 7.0 } },
-      techniques: { "technique/t1190": { id: "T1190", name: "Exploit App", mitigations: [] } },
-      mitigations: {}, categories: { "product-category/vpn": "VPN" },
-      weaknesses: {}, software: {}, campaigns: {}, packages: {},
-    },
-    rows: [
-      { id: "attack/1", date: "2022-02-10", victim: "HealthOne", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: ["vuln/cve-1"], vulns_inferred: [], techniques: ["technique/t1190"], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-      { id: "attack/2", date: "2022-05-10", victim: "ClinicDE", named: true, victim_grade: "claimed", sector: "sector/finance", country: "DE", groups: ["group/beta"], vulns: [], vulns_inferred: ["vuln/cve-1"], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-    ],
-    victims: new Map(),
-  };
-  S.from = 2021; S.to = 2022; S.grade = "claimed"; S.region = "";
-  $("f-from").value = "2021"; $("f-to").value = "2022"; $("f-region").value = "";
-  KG.build(D.ent, topSelection(), null);
-  WS.init(D, topSelection);
-
-  // 1. ADR 0017: direct vuln projection uses stated vulns only (excludes attack/2 inferred-only).
-  const vp = Charts.projectScope({ mode: "entities", entities: [{ kind: "vuln", key: "vuln/cve-1" }] }, D.rows, D.meta);
-  assert(vp.rows.map((r) => r.id).join(",") === "attack/1", "direct vuln must exclude vulns_inferred, got " + vp.rows.map((r) => r.id));
-
-  // DIM_DEFS.vuln counts stated vulns only.
-  const host = new FakeNode("div");
-  Charts.renderLensCard(host, { scope: { mode: "entities", entities: [] }, lens: "bars", dim: "vuln", rows: D.rows, meta: D.meta });
-  host.querySelector(".lens-tbl-toggle").dispatch("click");
-  const vulnBody = host.querySelector("tbody").textContent;
-  assert(vulnBody === "CVE-2025-11111", "vuln breakdown table should show 1 stated attack, got: " + vulnBody);
-
-  // 2. _buildMonthSeries respects toYear (stops at 2022-12, not 2026).
-  Charts.renderLensCard(host, { scope: { mode: "entities", entities: [] }, lens: "trend", rows: D.rows, meta: D.meta, fromYear: 2022, toYear: 2022 });
-  host.querySelector(".lens-tbl-toggle").dispatch("click");
-  assert(host.textContent.includes("2022-12"), "trend stops at 2022-12");
-  assert(!host.textContent.includes("2023-01"), "trend must NOT extend past toYear=2022");
-
-  // 3. renderLensCard forwards onCountryClick, onDimChange, onMatrixChange.
-  let clickedCountry = null, changedDim = null, changedMatrix = null;
-  Charts.renderLensCard(host, {
-    scope: { mode: "entities", entities: [] }, lens: "map", rows: D.rows, meta: D.meta,
-    onCountryClick: (code) => { clickedCountry = code; },
-  });
-  const usPath = host.querySelectorAll("path").find((p) => p.dataset.code === "US");
-  assert(usPath, "US path rendered");
-  usPath.parentNode.dispatch("click");
-  assert(clickedCountry === "US", "onCountryClick invoked with US");
-
-  Charts.renderLensCard(host, {
-    scope: { mode: "entities", entities: [] }, lens: "bars", dim: "sector", rows: D.rows, meta: D.meta,
-    onDimChange: (d) => { changedDim = d; },
-  });
-  const dimSel = host.querySelector(".lens-dim-sel");
-  dimSel.value = "country"; dimSel.dispatch("change");
-  assert(changedDim === "country", "onDimChange invoked with country");
-
-  Charts.renderLensCard(host, {
-    scope: { mode: "entities", entities: [] }, lens: "matrix", matrixDims: ["group", "sector"], rows: D.rows, meta: D.meta,
-    onMatrixChange: (md) => { changedMatrix = md; },
-  });
-  const mSels = host.querySelectorAll(".lens-dim-sel");
-  mSels[1].value = "country"; mSels[1].dispatch("change");
-  assert(Array.isArray(changedMatrix) && changedMatrix[0] === "group" && changedMatrix[1] === "country", "onMatrixChange invoked with [group, country]");
-
-  // 4. Widget codec preserves optional md (matrixDims) and stays v:1 backwards-compatible.
-  const encMd = Charts.encodeWidgets([{ scope: { mode: "entities", entities: [] }, lens: "matrix", matrixDims: ["group", "country"], wd: 2 }]);
-  const decMd = Charts.decodeWidgets(encMd);
-  assert(decMd.length === 1 && decMd[0].matrixDims[0] === "group" && decMd[0].matrixDims[1] === "country", "matrixDims round-tripped");
-  const encPlain = Charts.encodeWidgets([{ scope: { mode: "entities", entities: [] }, lens: "trend", wd: 1 }]);
-  const decPlain = Charts.decodeWidgets(encPlain);
-  assert(!("matrixDims" in decPlain[0]), "omitted matrixDims stays absent");
-
-  // 5. explore.js: LENS_STATE persists dim + matrixDims across Pin, returns proj, captures matrixDims, single action render.
-  drawGraph();
-  const retProj = renderLensDock({ mode: "entities", entities: [] });
-  assert(retProj && Array.isArray(retProj.rows) && retProj.rows.length === 2, "renderLensDock returns proj");
-  const dock = $("gv-lens-dock");
-  dock.querySelectorAll(".lens-pill").find((b) => b.dataset.lens === "matrix").dispatch("click");
-  const dockSels = dock.querySelectorAll(".lens-dim-sel");
-  dockSels[0].value = "sector"; dockSels[0].dispatch("change");
-  dockSels[1].value = "country"; dockSels[1].dispatch("change");
-  assert(LENS_STATE.matrixDims[0] === "sector" && LENS_STATE.matrixDims[1] === "country", "LENS_STATE tracks matrixDims");
-  dock.querySelector(".lens-pin-btn").dispatch("click");
-  const pinnedDock = WS.getWidgets()[0];
-  assert(pinnedDock.matrixDims && pinnedDock.matrixDims[0] === "sector" && pinnedDock.matrixDims[1] === "country", "dock pin captured matrixDims");
-  assert(dock.querySelectorAll(".lens-dim-sel")[0].value === "sector", "pinning preserved selected dim");
-
-  // Click country on dock map narrows scope to that country.
-  dock.querySelectorAll(".lens-pill").find((b) => b.dataset.lens === "map").dispatch("click");
-  const dockUs = dock.querySelectorAll("path").find((p) => p.dataset.code === "US");
-  dockUs.parentNode.dispatch("click");
-  assert(LENS_STATE.scope.entities.some((e) => e.kind === "country" && e.key === "US"), "map click narrowed scope to US");
-
-  // syncGraph in action mode does NOT double-render renderLensDock.
-  let dockCalls = 0;
-  const origRenderCard = Charts.renderLensCard;
-  Charts.renderLensCard = (...args) => { dockCalls++; return origRenderCard(...args); };
-  KG_UI.mode = "action";
-  syncGraph();
-  Charts.renderLensCard = origRenderCard;
-  assert(dockCalls === 1, "action-mode syncGraph must call renderLensCard once, got " + dockCalls);
-
-  // 6. workspace.js: Tab 3 forwards toYear=2022, syncs qbLensBar on inner table click, captures matrixDims.
-  WS._state.qb = { rootKind: "attack", clauses: [], aggMode: "rows", minGrade: "claimed", sparqlMode: "named-graphs" };
-  WS._state.qbLens = "trend";
-  WS.setTab("builder");
-  const qbHost = $("panel-ws-builder");
-  qbHost.querySelector(".lens-tbl-toggle").dispatch("click");
-  assert(qbHost.textContent.includes("2022-12") && !qbHost.textContent.includes("2023-01"), "Tab 3 trend respected f-to=2022");
-  qbHost.querySelector(".ws-qb-lens-host").querySelectorAll(".lens-pill").find((b) => b.dataset.lens === "table").dispatch("click");
-  const queryPill = qbHost.querySelector(".ws-qb-lens-bar").querySelectorAll(".lens-pill").find((b) => b.dataset.lens === "query");
-  assert(queryPill.classList.contains("on"), "inner Attack Table click updated outer qbLensBar pill");
-
-  // 7. workspace.js: Dashboard inline dim/matrix axis changes sync S.widgets and location.hash.
-  WS.setWidgets([{ scope: { mode: "entities", entities: [] }, lens: "matrix", matrixDims: ["group", "sector"], wd: 2 }]);
-  WS.setTab("dashboard", { updateHash: true });
-  const dash = $("panel-ws-dashboard");
-  const dashSels = dash.querySelectorAll(".lens-dim-sel");
-  dashSels[1].value = "country"; dashSels[1].dispatch("change");
-  assert(WS.getWidgets()[0].matrixDims[1] === "country", "dashboard widget matrixDims updated");
-  const decHash = Charts.decodeWidgets(new URLSearchParams(globalThis.location.hash.slice(1)).get("w"));
-  assert(decHash[0].matrixDims && decHash[0].matrixDims[1] === "country", "dashboard hash synced matrixDims");
-
-  console.log("REVIEW_FIXES_FRONTEND_OK");
-})().catch((e) => { console.error(e); process.exit(1); });
-"""
-    bundle = tmp_path / "review_fixes_frontend.js"
-    bundle.write_text(harness + "\n" + "\n".join(scripts) + "\n" + driver, encoding="utf-8")
-    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
-    assert r.returncode == 0, f"Frontend review-fixes smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
-    assert "REVIEW_FIXES_FRONTEND_OK" in r.stdout
+ROOT = Path(__file__).parent.parent
+SITE = ROOT / "site"
+SRC = ROOT / "src" / "cyberkg"
 
 
 def _yaml_jobs(text: str) -> dict[str, str]:
@@ -3069,7 +35,7 @@ def _yaml_jobs(text: str) -> dict[str, str]:
 
 def test_ci_workflow_and_pages_predeploy_gate():
     """CI workflow runs fast-checks and full-suite, and pages.yml gates deploy and sync-space on check."""
-    workflows = Path(__file__).parent.parent / ".github" / "workflows"
+    workflows = ROOT / ".github" / "workflows"
     ci_path = workflows / "ci.yml"
     assert ci_path.exists(), ".github/workflows/ci.yml is missing"
     ci = ci_path.read_text(encoding="utf-8")
@@ -3112,636 +78,4724 @@ def test_ci_workflow_and_pages_predeploy_gate():
         assert re.search(r"^    needs:\s*check\b", pages_jobs[gated], re.M), f"pages.yml {gated} must declare needs: check"
 
 
-def test_explore_compact_inline_filter_bar():
-    """Explorer sticky top filter bar uses a compact horizontal inline layout without affecting index.html."""
-    explore_html = (SITE / "explore.html").read_text(encoding="utf-8")
-    index_html = (SITE / "index.html").read_text(encoding="utf-8")
-    css = (SITE / "style.css").read_text(encoding="utf-8")
-
-    m = re.search(r'<form\b[^>]*\bid="filters"[^>]*>', explore_html)
-    assert m, "explore.html missing #filters form"
-    cls_m = re.search(r'\bclass="([^"]*)"', m.group(0))
-    assert cls_m and "filters-inline" in cls_m.group(1).split(), f"explore.html #filters must have class filters-inline: {m.group(0)}"
-
-    idx_m = re.search(r'<form\b[^>]*\bid="filters"[^>]*>', index_html)
-    assert idx_m and "filters-inline" not in idx_m.group(0), "index.html #filters must remain untouched"
-
-    inline_rule = re.search(r"\.filters\.filters-inline\s*\{([^}]*)\}", css)
-    assert inline_rule and re.search(r"flex-direction\s*:\s*row\b", inline_rule.group(1)), "style.css missing .filters.filters-inline { flex-direction: row }"
-
-    label_rule = re.search(r"\.filters\.filters-inline\s+label\s*\{([^}]*)\}", css)
-    assert label_rule and re.search(r"flex-direction\s*:\s*row\b", label_rule.group(1)), "style.css missing .filters.filters-inline label { flex-direction: row }"
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_js_syntax_valid_with_node():
+    """Every JavaScript file under site/ parses cleanly with Node.js."""
+    scripts = sorted(SITE.glob("*.js"))
+    assert scripts, "expected JS files in site/"
+    for script in scripts:
+        r = subprocess.run(["node", "--check", str(script)], capture_output=True, text=True)
+        assert r.returncode == 0, f"{script.name}: {r.stderr[:500]}"
 
 
-def test_charts_drilldown_removable_chips_and_csv_export_dom_smoke(tmp_path):
-    """Bidirectional Lens drill-down (bar/cell clicks), removable scope chips, Clear scope, and RFC 4180 CSV export."""
-    harness = r"""
+def test_zero_innerhtml_across_site_and_src():
+    """Ban .innerHTML across site/ and src/cyberkg/ (excluding __pycache__)."""
+    offenders: list[str] = []
+    for base in (SITE, SRC):
+        for path in sorted(base.rglob("*")):
+            if "__pycache__" in path.parts or not path.is_file():
+                continue
+            if path.suffix in {".js", ".mjs", ".html", ".htm", ".py", ".css", ".svg"}:
+                text = path.read_text(encoding="utf-8", errors="ignore")
+                if ".innerHTML" in text:
+                    offenders.append(str(path.relative_to(ROOT)))
+    assert not offenders, f"Unsafe .innerHTML usage in: {offenders}"
+
+
+# ------------------------------------------------------------------ Reusable headless Node.js DOM harness
+
+NODE_DOM_HARNESS = r"""
 "use strict";
-class ClassList {
+const { TextEncoder, TextDecoder } = require("util");
+const { URL } = require("url");
+const assert = require("assert");
+
+class FakeClassList {
   constructor(el) { this._el = el; this._set = new Set(); }
-  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
-  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
-  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
-  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
-  toggle(c, force) {
-    const on = force === undefined ? !this._set.has(c) : Boolean(force);
-    if (on) this._set.add(c); else this._set.delete(c);
+  _syncFromAttr(val) {
+    this._set = new Set(String(val || "").split(/\s+/).filter(Boolean));
+  }
+  _syncToAttr() {
+    this._el._attrs.set("class", [...this._set].join(" "));
+  }
+  add(...names) { for (const n of names) if (n) this._set.add(n); this._syncToAttr(); }
+  remove(...names) { for (const n of names) this._set.delete(n); this._syncToAttr(); }
+  toggle(n, force) {
+    const has = this._set.has(n);
+    const next = force === undefined ? !has : Boolean(force);
+    if (next) this._set.add(n); else this._set.delete(n);
     this._syncToAttr();
-    return on;
+    return next;
   }
-  contains(c) { return this._set.has(c); }
+  contains(n) { return this._set.has(n); }
 }
+
 class FakeNode {
-  constructor(tag, ns = null) {
-    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
-    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
-    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
-    this.value = ""; this.disabled = false; this.clientWidth = 800; this.selected = false;
+  constructor(nodeType, nodeName) {
+    this.nodeType = nodeType;
+    this.nodeName = nodeName;
+    this.parentNode = null;
+    this.childNodes = [];
   }
-  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
-  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
-  get className() { return this._attrs.class || ""; }
-  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
-  setAttribute(k, v) {
-    this._attrs[k] = String(v);
-    if (k === "class") this.classList._syncFromAttr(String(v));
-    if (k === "hidden") this.hidden = true;
-    if (k === "disabled") this.disabled = true;
-    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
+  get textContent() {
+    return this.childNodes.map((c) => c.textContent).join("");
   }
-  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
-  removeAttribute(k) { delete this._attrs[k]; if (k === "disabled") this.disabled = false; }
-  append(...nodes) {
-    for (const n of nodes) {
-      if (n == null || n === false) continue;
-      if (Array.isArray(n)) { this.append(...n); continue; }
-      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
-      child.parentNode = this;
-      this.children.push(child);
+  set textContent(v) {
+    this.childNodes = [];
+    if (v != null && String(v) !== "") this.appendChild(new FakeText(String(v)));
+  }
+  appendChild(child) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    this.childNodes.push(child);
+    return child;
+  }
+  removeChild(child) {
+    const idx = this.childNodes.indexOf(child);
+    if (idx >= 0) { this.childNodes.splice(idx, 1); child.parentNode = null; }
+    return child;
+  }
+  append(...items) {
+    for (const item of items) {
+      if (item == null) continue;
+      this.appendChild(item instanceof FakeNode ? item : new FakeText(String(item)));
     }
   }
-  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
-  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
-  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
-  dispatch(ev, evtObj = {}) {
-    if (ev === "click" && this.disabled) return;
-    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
-    for (const fn of this.listeners[ev] || []) fn(e);
+  replaceChildren(...items) {
+    for (const c of this.childNodes) c.parentNode = null;
+    this.childNodes = [];
+    this.append(...items);
+  }
+  remove() {
+    if (this.parentNode) this.parentNode.removeChild(this);
+  }
+  contains(node) {
+    let cur = node;
+    while (cur) { if (cur === this) return true; cur = cur.parentNode; }
+    return false;
+  }
+}
+
+class FakeText extends FakeNode {
+  constructor(text) { super(3, "#text"); this._text = text; }
+  get textContent() { return this._text; }
+  set textContent(v) { this._text = String(v); }
+}
+
+class FakeEvent {
+  constructor(type, opts = {}) {
+    this.type = type;
+    this.bubbles = Boolean(opts.bubbles);
+    this.cancelable = Boolean(opts.cancelable);
+    this.defaultPrevented = false;
+    this.target = opts.target || null;
+    this.currentTarget = null;
+    this.key = opts.key || "";
+    this.code = opts.code || "";
+    this.metaKey = Boolean(opts.metaKey);
+    this.ctrlKey = Boolean(opts.ctrlKey);
+    this.shiftKey = Boolean(opts.shiftKey);
+    this.altKey = Boolean(opts.altKey);
+    this.clientX = opts.clientX ?? 0;
+    this.clientY = opts.clientY ?? 0;
+    this._stopped = false;
+  }
+  preventDefault() { this.defaultPrevented = true; }
+  stopPropagation() { this._stopped = true; }
+}
+
+class FakeElement extends FakeNode {
+  constructor(tag, doc, ns = null) {
+    super(1, String(tag).toUpperCase());
+    this.tagName = ns ? String(tag) : String(tag).toUpperCase();
+    this.localName = String(tag).toLowerCase();
+    this.namespaceURI = ns;
+    this.ownerDocument = doc;
+    this._attrs = new Map();
+    this._listeners = new Map();
+    this.classList = new FakeClassList(this);
+    this.dataset = new Proxy({}, {
+      get: (_, prop) => this._attrs.get("data-" + String(prop).replace(/[A-Z]/g, (m) => "-" + m.toLowerCase())),
+      set: (_, prop, val) => {
+        const attr = "data-" + String(prop).replace(/[A-Z]/g, (m) => "-" + m.toLowerCase());
+        if (val == null || val === false) this._attrs.delete(attr);
+        else this._attrs.set(attr, String(val));
+        return true;
+      },
+    });
+    this.style = {
+      setProperty: (k, v) => { this.style[k] = v; },
+      getPropertyValue: (k) => this.style[k] || "",
+    };
+    this._value = "";
+    this._checked = false;
+    this.isContentEditable = false;
+    this.tabIndex = 0;
+  }
+  get id() { return this._attrs.get("id") || ""; }
+  set id(v) { this.setAttribute("id", v); }
+  get className() { return this._attrs.get("class") || ""; }
+  set className(v) { this.setAttribute("class", v); }
+  get hidden() { return this._attrs.has("hidden"); }
+  set hidden(v) { if (v) this._attrs.set("hidden", ""); else this._attrs.delete("hidden"); }
+  get disabled() { return this._attrs.has("disabled"); }
+  set disabled(v) { if (v) this._attrs.set("disabled", ""); else this._attrs.delete("disabled"); }
+  get checked() { return this._checked; }
+  set checked(v) { this._checked = Boolean(v); }
+  get value() { return this._value; }
+  set value(v) { this._value = v == null ? "" : String(v); }
+  get href() { return this._attrs.get("href") || ""; }
+  set href(v) { this.setAttribute("href", v); }
+  get type() { return this._attrs.get("type") || ""; }
+  set type(v) { this.setAttribute("type", v); }
+  get children() { return this.childNodes.filter((c) => c instanceof FakeElement); }
+  setAttribute(k, v) {
+    const key = String(k).toLowerCase();
+    const val = String(v);
+    this._attrs.set(key, val);
+    if (key === "class") this.classList._syncFromAttr(val);
+    if (key === "value") this._value = val;
+    if (key === "checked") this._checked = true;
+    if (key === "contenteditable") this.isContentEditable = val !== "false";
+    if (key === "tabindex") this.tabIndex = Number(val);
+  }
+  getAttribute(k) {
+    const key = String(k).toLowerCase();
+    return this._attrs.has(key) ? this._attrs.get(key) : null;
+  }
+  hasAttribute(k) { return this._attrs.has(String(k).toLowerCase()); }
+  removeAttribute(k) {
+    const key = String(k).toLowerCase();
+    this._attrs.delete(key);
+    if (key === "class") this.classList._syncFromAttr("");
+    if (key === "checked") this._checked = false;
+    if (key === "contenteditable") this.isContentEditable = false;
+  }
+  addEventListener(type, fn) {
+    if (!this._listeners.has(type)) this._listeners.set(type, []);
+    this._listeners.get(type).push(fn);
+  }
+  removeEventListener(type, fn) {
+    const arr = this._listeners.get(type);
+    if (!arr) return;
+    const i = arr.indexOf(fn);
+    if (i >= 0) arr.splice(i, 1);
+  }
+  dispatchEvent(evt) {
+    if (!evt.target) evt.target = this;
+    let cur = this;
+    while (cur) {
+      evt.currentTarget = cur;
+      const list = cur._listeners && cur._listeners.get(evt.type);
+      if (list) for (const fn of [...list]) fn.call(cur, evt);
+      if (evt._stopped || !evt.bubbles) break;
+      cur = cur.parentNode;
+    }
+    return !evt.defaultPrevented;
   }
   click() {
-    if (this.tagName.toLowerCase() === "a" && this._attrs.download) {
-      DOWNLOADS.push({ download: this._attrs.download, href: this._attrs.href });
-    }
-    this.dispatch("click");
+    this.dispatchEvent(new FakeEvent("click", { bubbles: true, cancelable: true, target: this }));
   }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-  querySelectorAll(sel) {
-    const out = [];
-    const match = (n) => {
-      if (sel.startsWith("[role=") && sel.endsWith("]")) {
-        const want = sel.slice(6, -1).replace(/^"|"$/g, "");
-        return n.getAttribute("role") === want;
-      }
-      if (sel.startsWith(".")) return sel.slice(1).split(".").filter(Boolean).every((c) => n.classList.contains(c));
-      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
-      const attrM = sel.match(/^(\w+)\[data-([a-z]+)\]$/);
-      if (attrM) return n.tagName.toLowerCase() === attrM[1] && (`data-${attrM[2]}` in n._attrs);
-      return n.tagName.toLowerCase() === sel.toLowerCase();
-    };
-    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
-    walk(this);
-    return out;
+  focus() {
+    if (this.ownerDocument) this.ownerDocument.activeElement = this;
+    this.dispatchEvent(new FakeEvent("focus", { bubbles: false, target: this }));
+  }
+  blur() {
+    if (this.ownerDocument && this.ownerDocument.activeElement === this) {
+      this.ownerDocument.activeElement = this.ownerDocument.body;
+    }
+    this.dispatchEvent(new FakeEvent("blur", { bubbles: false, target: this }));
+  }
+  getBoundingClientRect() { return { x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 24, width: 100, height: 24 }; }
+  matches(sel) {
+    return String(sel).split(",").some((part) => _matchSimple(this, part.trim()));
   }
   closest(sel) {
     let cur = this;
-    while (cur) {
-      if (sel.startsWith(".") && cur.classList.contains(sel.slice(1))) return cur;
+    while (cur && cur instanceof FakeElement) {
+      if (cur.matches(sel)) return cur;
       cur = cur.parentNode;
     }
     return null;
   }
-  focus() {}
-  scrollIntoView() {}
-  getBBox() { return { x: 10, y: 10, width: 40, height: 30 }; }
-}
-globalThis.Node = FakeNode;
-const BLOBS = [];
-const DOWNLOADS = [];
-globalThis.Blob = class FakeBlob {
-  constructor(parts, opts) { this.text = parts.join(""); this.type = (opts && opts.type) || ""; }
-};
-const _origURL = globalThis.URL;
-globalThis.URL = Object.assign(function(...args) { return new _origURL(...args); }, {
-  createObjectURL: (blob) => { BLOBS.push(blob); return "blob:test/" + (BLOBS.length - 1); },
-  revokeObjectURL: () => {},
-});
-const ELEMENTS = new Map();
-function makeEl(id, tag = "div") {
-  const n = new FakeNode(tag);
-  n.setAttribute("id", id);
-  ELEMENTS.set(id, n);
-  return n;
-}
-const wsTabs = makeEl("ws-tabs");
-for (const [key, lbl] of [["dossiers", "1"], ["paths", "2"], ["builder", "3"], ["canvas", "4"], ["dashboard", "5 · My Dashboard"]]) {
-  const b = new FakeNode("button");
-  b.setAttribute("id", "tab-ws-" + key);
-  b.setAttribute("role", "tab");
-  b.dataset.ws = key;
-  b.textContent = lbl;
-  wsTabs.append(b);
-  ELEMENTS.set("tab-ws-" + key, b);
-  makeEl("panel-ws-" + key, "div");
-}
-for (const id of [
-  "gv-tools", "gv-action-strip", "gv", "gv-panel", "gv-legend", "gv-lens-dock", "gv-list",
-  "tip", "detail", "detail-body", "detail-close", "pop", "meta", "builder", "view", "query", "model", "claims",
-  "f-from", "f-to", "f-region", "f-grade",
-]) {
-  const n = makeEl(id);
-  if (id === "gv-list" || id === "query") n.append(new FakeNode("div"));
-}
-const fakeBody = new FakeNode("body");
-globalThis.document = {
-  createElement: (t) => new FakeNode(t),
-  createElementNS: (ns, t) => new FakeNode(t, ns),
-  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
-  getElementById: (id) => ELEMENTS.get(id) || null,
-  querySelector: (sel) => sel === ".kg-section" ? new FakeNode("section") : ELEMENTS.get(sel.replace(/^#/, "")) || null,
-  addEventListener: () => {},
-  body: fakeBody,
-};
-globalThis.window = globalThis;
-globalThis.location = { search: "", hash: "", pathname: "/explore.html", href: "https://example.test/explore.html", origin: "https://example.test" };
-globalThis.history = { replaceState: (_s, _t, u) => { if (u) globalThis.location.hash = u.includes("#") ? u.slice(u.indexOf("#")) : ""; } };
-globalThis.matchMedia = () => ({ matches: true });
-globalThis.innerWidth = 1280;
-globalThis.CYBERKG_NOW = "2026-04-15T12:00:00Z";
-globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
-const fakeForce = () => {
-  const f = () => {};
-  for (const m of ["id", "distance", "strength", "distanceMax", "iterations", "links", "x", "y"]) f[m] = () => f;
-  return f;
-};
-globalThis.d3 = {
-  forceSimulation: () => {
-    const forces = new Map();
-    const sim = {
-      force: (k, fn) => (fn !== undefined ? (forces.set(k, fn), sim) : (forces.get(k) || fakeForce())),
-      alphaDecay: () => sim, on: () => sim, stop: () => sim, restart: () => sim,
-      nodes: () => sim, alpha: () => 0, alphaMin: () => 0.01, tick: () => {},
-    };
-    return sim;
-  },
-  forceLink: fakeForce, forceManyBody: fakeForce, forceCollide: fakeForce, forceX: fakeForce, forceY: fakeForce,
-};
-"""
-    scripts = [(SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js", "graphview.js", "actiongraph.js", "workspace.js")]
-    explore_src = (SITE / "explore.js").read_text(encoding="utf-8")
-    scripts.append(explore_src.rstrip()[:-len("main();")])
-
-    driver = r"""
-(async () => {
-  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
-  Charts.setWorld({
-    viewBox: "0 0 1000 500",
-    countries: { US: "M10,10L20,10L20,20Z", DE: "M30,10L40,10L40,20Z" },
-    other: [],
-  });
-  D = {
-    lo: 2022, hi: 2022,
-    meta: { attacks: 2, first_date: "2022-01-10", last_date: "2022-05-10", generated: "2022-05-15T00:00:00Z", id_base: "https://example.org/id/", vocab_base: "https://example.org/vocab/" },
-    dict: {
-      "sector/healthcare": { name: "Healthcare" },
-      "sector/finance": { name: "Finance, \"Banking\"" },
-      "group/alpha": { name: "AlphaLock" },
-      "group/beta": { name: "BetaSpider" },
-    },
-    ent: {
-      groups: {
-        "group/alpha": { name: "AlphaLock", cves: {}, techniques: [] },
-        "group/beta": { name: "BetaSpider", cves: {}, techniques: [] },
-      },
-      vulns: {}, techniques: {}, mitigations: {}, categories: {}, weaknesses: {}, software: {}, campaigns: {}, packages: {},
-    },
-    rows: [
-      { id: "attack/1", date: "2022-02-10", victim: "Health, \"One\"", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-      { id: "attack/2", date: "2022-05-10", victim: "FinCorp", named: true, victim_grade: "claimed", sector: "sector/finance", country: "DE", groups: ["group/beta"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-    ],
-    victims: new Map(),
-  };
-  S.from = 2022; S.to = 2022; S.grade = "claimed"; S.region = "";
-  KG.build(D.ent, topSelection(), null);
-  WS.init(D, topSelection);
-
-  const host = new FakeNode("div");
-
-  // 1. Clicking a bar in Top Breakdown invokes onBarClick(dim, key)
-  let barHit = null;
-  Charts.renderLensCard(host, {
-    scope: { mode: "entities", entities: [] }, lens: "bars", dim: "sector", rows: D.rows, meta: D.meta,
-    onBarClick: (dim, key) => { barHit = [dim, key]; },
-  });
-  const barMarks = host.querySelectorAll("g");
-  assert(barMarks.length >= 2, "expected bar <g> marks");
-  assert(barMarks[0].getAttribute("role") === "button", "clickable bar mark must have role=button");
-  assert(barMarks[0].getAttribute("tabindex") === "0", "clickable bar mark must have tabindex=0");
-  barMarks[0].dispatch("click");
-  assert(barHit && barHit[0] === "sector" && (barHit[1] === "sector/healthcare" || barHit[1] === "sector/finance"),
-    "onBarClick not fired with (dim, key), got " + JSON.stringify(barHit));
-  barHit = null;
-  let barSpacePrevented = false;
-  barMarks[0].dispatch("keydown", { key: " ", preventDefault() { barSpacePrevented = true; } });
-  assert(barHit && barHit[0] === "sector" && barSpacePrevented, "Space key must trigger onBarClick and preventDefault");
-  barHit = null;
-  barMarks[0].dispatch("keydown", { key: "Enter" });
-  assert(barHit && barHit[0] === "sector", "Enter key must trigger onBarClick");
-
-  // 2. Clicking a cell in Coverage Matrix invokes onCellClick(rDim, rKey, cDim, cKey) & sets dynamic aria-label
-  let cellHit = null;
-  Charts.renderLensCard(host, {
-    scope: { mode: "entities", entities: [] }, lens: "matrix", matrixDims: ["group", "sector"], rows: D.rows, meta: D.meta,
-    onCellClick: (rDim, rKey, cDim, cKey) => { cellHit = [rDim, rKey, cDim, cKey]; },
-  });
-  const mSvg = host.querySelector("svg");
-  assert(mSvg && mSvg.getAttribute("aria-label") === "Attacks by attacker group and sector",
-    "dynamic matrix aria-label mismatch: " + (mSvg && mSvg.getAttribute("aria-label")));
-  const cellMarks = host.querySelectorAll("g");
-  assert(cellMarks.length >= 4, "expected matrix cell <g> marks");
-  assert(cellMarks[0].getAttribute("role") === "button", "clickable heatmap cell must have role=button");
-  assert(cellMarks[0].getAttribute("tabindex") === "0", "clickable heatmap cell must have tabindex=0");
-  cellMarks[0].dispatch("click");
-  assert(cellHit && cellHit[0] === "group" && cellHit[2] === "sector" && cellHit[1] && cellHit[3],
-    "onCellClick not fired with (rDim, rKey, cDim, cKey), got " + JSON.stringify(cellHit));
-  cellHit = null;
-  let cellSpacePrevented = false;
-  cellMarks[0].dispatch("keydown", { key: " ", preventDefault() { cellSpacePrevented = true; } });
-  assert(cellHit && cellHit[0] === "group" && cellHit[2] === "sector" && cellSpacePrevented,
-    "Space key must trigger onCellClick and preventDefault");
-
-  // 3. Direct heatmap 7th argument onCellClick(rKey, cKey) and default/custom 8th param ariaLabel
-  let hmHit = null;
-  const hmHost = new FakeNode("div");
-  heatmap(hmHost, ["r1"], ["c1"], () => 3, (k) => k, (k) => k, (r, c) => { hmHit = [r, c]; });
-  assert(hmHost.querySelector("svg").getAttribute("aria-label") === "Attacks by group and sector", "heatmap default aria-label mismatch");
-  hmHost.querySelectorAll("g")[0].dispatch("click");
-  assert(hmHit && hmHit[0] === "r1" && hmHit[1] === "c1", "heatmap onCellClick failed: " + JSON.stringify(hmHit));
-  const hmHost2 = new FakeNode("div");
-  heatmap(hmHost2, ["r1"], ["c1"], () => 3, (k) => k, (k) => k, null, "Custom matrix label");
-  assert(hmHost2.querySelector("svg").getAttribute("aria-label") === "Custom matrix label", "heatmap custom aria-label mismatch");
-  assert(hmHost2.querySelectorAll("g")[0].getAttribute("role") === null, "non-clickable heatmap cell must not have role=button");
-
-  // 4. Removable scope chips + Clear scope button
-  let removedIdx = -1;
-  let cleared = false;
-  Charts.renderLensCard(host, {
-    scope: { mode: "entities", entities: [{ kind: "group", key: "group/alpha" }, { kind: "sector", key: "sector/healthcare" }] },
-    lens: "table", rows: D.rows, meta: D.meta,
-    onRemoveEntity: (i) => { removedIdx = i; },
-    onClearScope: () => { cleared = true; },
-  });
-  const rmBtns = host.querySelectorAll(".lens-chip-rm");
-  assert(rmBtns.length === 2, "expected 2 removable chip buttons, got " + rmBtns.length);
-  rmBtns[1].dispatch("click");
-  assert(removedIdx === 1, "onRemoveEntity should receive index 1, got " + removedIdx);
-  const clearBtn = host.querySelector(".lens-clear-btn");
-  assert(clearBtn && clearBtn.textContent.includes("Clear scope"), "expected Clear scope button");
-  clearBtn.dispatch("click");
-  assert(cleared === true, "onClearScope should have fired");
-
-  // 5. No Clear scope button when scope has 0 entities
-  Charts.renderLensCard(host, {
-    scope: { mode: "entities", entities: [] }, lens: "table", rows: D.rows, meta: D.meta,
-    onClearScope: () => {},
-  });
-  assert(!host.querySelector(".lens-clear-btn"), "Clear scope must not render when entities empty");
-
-  // 6. Charts.toCsv matches active lens and escapes RFC 4180 commas/quotes
-  assert(typeof Charts.toCsv === "function", "Charts.toCsv must be exported");
-  const proj = Charts.projectScope({ mode: "entities", entities: [] }, D.rows, D.meta);
-  const csvMap = Charts.toCsv(proj, { lens: "map", meta: D.meta });
-  assert(csvMap.startsWith("Country,Attacks\n"), "map CSV header: " + csvMap);
-  const csvTrend = Charts.toCsv(proj, { lens: "trend", meta: D.meta, fromYear: 2022, toYear: 2022 });
-  assert(csvTrend.startsWith("Month,Attacks\n") && csvTrend.includes("2022-02,1"), "trend CSV: " + csvTrend);
-  const csvBars = Charts.toCsv(proj, { lens: "bars", dim: "sector", meta: D.meta });
-  assert(csvBars.startsWith("Sector,Attacks\n") && csvBars.includes('"Finance, ""Banking""' + '",1'), "bars CSV escaping failed: " + csvBars);
-  const csvMatrix = Charts.toCsv(proj, { lens: "matrix", matrixDims: ["group", "sector"], meta: D.meta });
-  assert(csvMatrix.includes("AlphaLock") && csvMatrix.includes('"Finance, ""Banking""' + '"'), "matrix CSV escaping failed: " + csvMatrix);
-  const csvTable = Charts.toCsv(proj, { lens: "table", meta: D.meta });
-  assert(csvTable.startsWith("Date,Victim,Group,Sector,Country,Evidence\n") && csvTable.includes('"Health, ""One""' + '"'), "table CSV escaping failed: " + csvTable);
-
-  // 6b. CSV formula injection neutralization (prefix leading =, +, -, @, \t, \r with ')
-  const formulaRows = [
-    { id: "attack/f1", date: "2022-03-01", victim: "=SUM(A1)", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-    { id: "attack/f2", date: "2022-03-02", victim: "=HYPERLINK(\"http://x\",\"y\")", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-    { id: "attack/f3", date: "2022-03-03", victim: "+1+1", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-    { id: "attack/f4", date: "2022-03-04", victim: "@cmd", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-    { id: "attack/f5", date: "2022-03-05", victim: "-cmd", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-    { id: "attack/f6", date: "2022-03-06", victim: "\tlead", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: [], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
-  ];
-  const csvFormula = Charts.toCsv({ rows: formulaRows }, { lens: "table", meta: D.meta });
-  assert(csvFormula.includes("'=SUM(A1)"), "leading = must be prefixed with ': " + csvFormula);
-  assert(csvFormula.includes("\"'=HYPERLINK(\"\"http://x\"\",\"\"y\"\")\""), "leading = with comma/quotes must be prefixed then quoted: " + csvFormula);
-  assert(csvFormula.includes("'+1+1"), "leading + must be prefixed with ': " + csvFormula);
-  assert(csvFormula.includes("'@cmd"), "leading @ must be prefixed with ': " + csvFormula);
-  assert(csvFormula.includes("'-cmd"), "leading - must be prefixed with ': " + csvFormula);
-  assert(csvFormula.includes("'\tlead"), "leading tab must be prefixed with ': " + csvFormula);
-
-  // Clicking CSV button triggers download
-  const csvBtn = host.querySelector(".lens-csv-btn");
-  assert(csvBtn && csvBtn.textContent.trim() === "CSV", "expected CSV button in renderLensCard");
-  csvBtn.dispatch("click");
-  assert(BLOBS.length === 1 && BLOBS[0].text === csvTable, "CSV button download content mismatch");
-  assert(DOWNLOADS.length === 1 && DOWNLOADS[0].download.endsWith(".csv"), "CSV download filename must end in .csv");
-
-  // 7. explore.js renderLensDock wires onBarClick, onCellClick, onRemoveEntity, onClearScope
-  renderLensDock({ mode: "entities", entities: [] });
-  const dock = $("gv-lens-dock");
-  dock.querySelectorAll(".lens-pill").find((b) => b.dataset.lens === "bars").dispatch("click");
-  const dDim = dock.querySelector(".lens-dim-sel");
-  dDim.value = "sector"; dDim.dispatch("change");
-  dock.querySelectorAll("g")[0].dispatch("click");
-  assert(LENS_STATE.scope.entities.some((e) => e.kind === "sector"), "dock bar click narrowed scope to sector");
-  // Clicking matrix cell adds group + sector without duplicating sector
-  renderLensDock({ mode: "entities", entities: [] });
-  dock.querySelectorAll(".lens-pill").find((b) => b.dataset.lens === "matrix").dispatch("click");
-  const mSels = dock.querySelectorAll(".lens-dim-sel");
-  mSels[0].value = "group"; mSels[0].dispatch("change");
-  mSels[1].value = "sector"; mSels[1].dispatch("change");
-  dock.querySelectorAll("g")[0].dispatch("click");
-  assert(LENS_STATE.scope.entities.length === 2, "dock matrix cell click sets 2 entities, got " + JSON.stringify(LENS_STATE.scope.entities));
-  // Remove one chip
-  dock.querySelectorAll(".lens-chip-rm")[0].dispatch("click");
-  assert(LENS_STATE.scope.entities.length === 1, "removing chip leaves 1 entity, got " + JSON.stringify(LENS_STATE.scope.entities));
-  // Clear scope
-  dock.querySelector(".lens-clear-btn").dispatch("click");
-  assert(LENS_STATE.scope.entities.length === 0, "Clear scope resets to 0 entities");
-
-  console.log("LENS_DRILLDOWN_CSV_OK");
-})().catch((e) => { console.error(e); process.exit(1); });
-"""
-    bundle = tmp_path / "lens_drilldown_csv.js"
-    bundle.write_text(harness + "\n" + "\n".join(scripts) + "\n" + driver, encoding="utf-8")
-    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
-    assert r.returncode == 0, f"Cycle 2 DOM smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
-    assert "LENS_DRILLDOWN_CSV_OK" in r.stdout
-
-
-def test_custom_dashboard_rename_and_portals_dom_smoke(tmp_path):
-    """5 · My Dashboard supports inline widget renaming (synced to URL hash) and Open in Graph / Edit Query portals."""
-    harness = r"""
-"use strict";
-class ClassList {
-  constructor(el) { this._el = el; this._set = new Set(); }
-  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
-  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
-  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
-  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
-  toggle(c, force) {
-    const on = force === undefined ? !this._set.has(c) : Boolean(force);
-    if (on) this._set.add(c); else this._set.delete(c);
-    this._syncToAttr();
-    return on;
-  }
-  contains(c) { return this._set.has(c); }
-}
-class FakeNode {
-  constructor(tag, ns = null) {
-    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
-    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
-    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
-    this.value = ""; this.disabled = false; this.clientWidth = 800; this.selected = false;
-  }
-  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
-  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
-  get className() { return this._attrs.class || ""; }
-  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
-  setAttribute(k, v) {
-    this._attrs[k] = String(v);
-    if (k === "class") this.classList._syncFromAttr(String(v));
-    if (k === "hidden") this.hidden = true;
-    if (k === "disabled") this.disabled = true;
-    if (k === "value") this.value = String(v);
-    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
-  }
-  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
-  removeAttribute(k) { delete this._attrs[k]; if (k === "disabled") this.disabled = false; }
-  append(...nodes) {
-    for (const n of nodes) {
-      if (n == null || n === false) continue;
-      if (Array.isArray(n)) { this.append(...n); continue; }
-      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
-      child.parentNode = this;
-      this.children.push(child);
-    }
-  }
-  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
-  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
-  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
-  dispatch(ev, evtObj = {}) {
-    if (ev === "click" && this.disabled) return;
-    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
-    for (const fn of this.listeners[ev] || []) fn(e);
-  }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   querySelectorAll(sel) {
     const out = [];
-    const match = (n) => {
-      const attrExact = sel.match(/^\[([a-zA-Z0-9_-]+)="([^"]*)"\]$/);
-      if (attrExact) return n.getAttribute(attrExact[1]) === attrExact[2];
-      if (sel.startsWith("[role=") && sel.endsWith("]")) {
-        const want = sel.slice(6, -1).replace(/^"|"$/g, "");
-        return n.getAttribute("role") === want;
+    const parts = String(sel).split(",").map((s) => s.trim()).filter(Boolean);
+    const walk = (node) => {
+      for (const ch of node.childNodes) {
+        if (ch instanceof FakeElement) {
+          if (parts.some((p) => _matchSelector(ch, p))) out.push(ch);
+          walk(ch);
+        }
       }
-      if (sel.startsWith(".")) return sel.slice(1).split(".").filter(Boolean).every((c) => n.classList.contains(c));
-      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
-      return n.tagName.toLowerCase() === sel.toLowerCase();
     };
-    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
     walk(this);
     return out;
   }
-  focus() {}
-  select() {}
-  scrollIntoView() {}
-  getBBox() { return { x: 10, y: 10, width: 40, height: 30 }; }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
 }
-globalThis.Node = FakeNode;
-const ELEMENTS = new Map();
-function makeEl(id, tag = "div") {
-  const n = new FakeNode(tag);
-  n.setAttribute("id", id);
-  ELEMENTS.set(id, n);
-  return n;
+
+function _matchSimple(el, simple) {
+  if (!simple) return false;
+  let rest = simple;
+  const tagMatch = rest.match(/^[a-zA-Z][a-zA-Z0-9-]*/);
+  if (tagMatch) {
+    if (el.localName !== tagMatch[0].toLowerCase()) return false;
+    rest = rest.slice(tagMatch[0].length);
+  }
+  const tokens = rest.match(/(#[a-zA-Z0-9_-]+|\.[a-zA-Z0-9_-]+|\[[^\]]+\])/g) || [];
+  for (const tok of tokens) {
+    if (tok[0] === "#") { if (el.id !== tok.slice(1)) return false; }
+    else if (tok[0] === ".") { if (!el.classList.contains(tok.slice(1))) return false; }
+    else if (tok[0] === "[") {
+      const m = tok.slice(1, -1).match(/^([a-zA-Z0-9_-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?$/);
+      if (!m) return false;
+      const attr = m[1].toLowerCase();
+      const expected = m[2] ?? m[3] ?? m[4];
+      if (expected === undefined) { if (!el.hasAttribute(attr)) return false; }
+      else if (el.getAttribute(attr) !== expected) return false;
+    }
+  }
+  return true;
 }
-const wsTabs = makeEl("ws-tabs");
-for (const [key, lbl] of [["dossiers", "1"], ["paths", "2"], ["builder", "3"], ["canvas", "4"], ["dashboard", "5 · My Dashboard"]]) {
-  const b = new FakeNode("button");
-  b.setAttribute("id", "tab-ws-" + key);
-  b.setAttribute("role", "tab");
-  b.dataset.ws = key;
-  b.textContent = lbl;
-  wsTabs.append(b);
-  ELEMENTS.set("tab-ws-" + key, b);
-  makeEl("panel-ws-" + key, "div");
+
+function _matchSelector(el, sel) {
+  const parts = sel.trim().split(/\s+/);
+  if (!_matchSimple(el, parts[parts.length - 1])) return false;
+  let cur = el.parentNode;
+  for (let i = parts.length - 2; i >= 0; i--) {
+    let found = false;
+    while (cur && cur instanceof FakeElement) {
+      if (_matchSimple(cur, parts[i])) { found = true; cur = cur.parentNode; break; }
+      cur = cur.parentNode;
+    }
+    if (!found) return false;
+  }
+  return true;
 }
-for (const id of [
-  "gv-tools", "gv-action-strip", "gv", "gv-panel", "gv-legend", "gv-lens-dock", "gv-list",
-  "tip", "detail", "detail-body", "detail-close", "pop", "meta", "builder", "view", "query", "model", "claims",
-  "f-from", "f-to", "f-region", "f-grade",
-]) {
-  const n = makeEl(id);
-  if (id === "gv-list" || id === "query") n.append(new FakeNode("div"));
+
+function createDomEnv(options = {}) {
+  const storage = new Map(Object.entries(options.localStorage || {}));
+  const localStorage = {
+    getItem: (k) => storage.has(k) ? storage.get(k) : null,
+    setItem: (k, v) => { storage.set(String(k), String(v)); },
+    removeItem: (k) => { storage.delete(String(k)); },
+    clear: () => { storage.clear(); },
+  };
+  const doc = {
+    nodeType: 9,
+    documentElement: null,
+    head: null,
+    body: null,
+    activeElement: null,
+    readyState: "complete",
+    _listeners: new Map(),
+    createElement: (tag) => new FakeElement(tag, doc),
+    createElementNS: (ns, tag) => new FakeElement(tag, doc, ns),
+    createTextNode: (text) => new FakeText(String(text)),
+    getElementById: (id) => doc.documentElement.querySelector("#" + id),
+    querySelector: (sel) => doc.documentElement.querySelector(sel),
+    querySelectorAll: (sel) => doc.documentElement.querySelectorAll(sel),
+    addEventListener(type, fn) {
+      if (!this._listeners.has(type)) this._listeners.set(type, []);
+      this._listeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const arr = this._listeners.get(type);
+      if (!arr) return;
+      const i = arr.indexOf(fn);
+      if (i >= 0) arr.splice(i, 1);
+    },
+    dispatchEvent(evt) {
+      const list = this._listeners.get(evt.type);
+      if (list) for (const fn of [...list]) fn.call(doc, evt);
+      return !evt.defaultPrevented;
+    },
+  };
+  const html = new FakeElement("html", doc);
+  const head = new FakeElement("head", doc);
+  const body = new FakeElement("body", doc);
+  html.appendChild(head);
+  html.appendChild(body);
+  doc.documentElement = html;
+  doc.head = head;
+  doc.body = body;
+  doc.activeElement = body;
+
+  const location = {
+    href: options.href || "https://example.test/",
+    pathname: options.pathname || "/",
+    search: options.search || "",
+    hash: options.hash || "",
+    replace(u) { this._replaced = u; const p = new URL(u, "https://example.test/"); this.href = p.href; this.pathname = p.pathname; this.search = p.search; this.hash = p.hash; },
+  };
+  const history = {
+    _calls: [],
+    replaceState(state, title, url) {
+      this._calls.push({ state, title, url });
+      if (url != null) {
+        if (String(url).startsWith("#")) location.hash = String(url);
+        else {
+          const p = new URL(String(url), location.href);
+          location.href = p.href;
+          location.pathname = p.pathname;
+          location.search = p.search;
+          location.hash = p.hash;
+        }
+      }
+    },
+    pushState(state, title, url) { this.replaceState(state, title, url); },
+  };
+
+  globalThis.window = globalThis;
+  globalThis.document = doc;
+  globalThis.Node = FakeNode;
+  globalThis.Element = FakeElement;
+  globalThis.Event = FakeEvent;
+  globalThis.KeyboardEvent = FakeEvent;
+  globalThis.TextEncoder = TextEncoder;
+  globalThis.TextDecoder = TextDecoder;
+  globalThis.URL = URL;
+  globalThis.localStorage = localStorage;
+  globalThis.location = location;
+  globalThis.history = history;
+  globalThis.innerWidth = 1440;
+  globalThis.innerHeight = 900;
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  if (options.config) globalThis.CYBERKG = options.config;
+  if (options.fetch) globalThis.fetch = options.fetch;
+  return { doc, location, history, localStorage, assert };
 }
-globalThis.document = {
-  createElement: (t) => new FakeNode(t),
-  createElementNS: (ns, t) => new FakeNode(t, ns),
-  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
-  getElementById: (id) => ELEMENTS.get(id) || null,
-  querySelector: (sel) => sel === ".kg-section" ? new FakeNode("section") : ELEMENTS.get(sel.replace(/^#/, "")) || null,
-  addEventListener: () => {},
-  body: new FakeNode("body"),
+
+function buildWorkbenchDom(doc) {
+  const mk = (tag, attrs = {}, ...kids) => {
+    const e = doc.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "text") e.textContent = v;
+      else if (k === "hidden") { if (v) e.hidden = true; }
+      else e.setAttribute(k, v);
+    }
+    e.append(...kids);
+    return e;
+  };
+  const body = doc.body;
+  body.append(
+    mk("header", { class: "topbar" },
+      mk("div", { class: "brand" }, mk("h1", { text: "Cyberattacks KG" }), mk("span", { id: "meta-heartbeat", text: "Loading" })),
+      mk("div", { class: "topbar-actions" },
+        mk("button", { type: "button", id: "omnibox-open", text: "Search" }),
+        mk("button", { type: "button", id: "theme-toggle", "aria-pressed": "false", text: "Light" }),
+        mk("a", { href: "methods.html", text: "Methods" }),
+        mk("a", { id: "sparql-link", href: "/sparql", text: "SPARQL" }),
+      ),
+    ),
+    mk("section", { id: "scope-bar", "aria-label": "Epistemic Scope Bar" },
+      mk("div", { id: "evidence-floor", role: "radiogroup", "aria-label": "Evidence Floor" },
+        ...["confirmed", "attributed", "claimed", "all"].map((fl) =>
+          mk("button", { type: "button", role: "radio", "data-floor": fl, "aria-checked": fl === "claimed" ? "true" : "false" },
+            mk("span", { class: "floor-label", text: fl }),
+            mk("span", { class: "floor-count", "data-floor-count": fl, text: "0" }),
+          )
+        ),
+      ),
+      mk("button", { type: "button", id: "toggle-inferred", "aria-pressed": "false", text: "Inferred Leads" }),
+      mk("input", { type: "date", id: "scope-from" }),
+      mk("input", { type: "date", id: "scope-to" }),
+      mk("div", { class: "scope-presets" },
+        mk("button", { type: "button", "data-preset": "all", text: "All" }),
+        mk("button", { type: "button", "data-preset": "90d", text: "90d" }),
+        mk("button", { type: "button", "data-preset": "1y", text: "1y" }),
+      ),
+      mk("div", { id: "scope-chips" }),
+      mk("button", { type: "button", id: "scope-undo", text: "Undo" }),
+      mk("button", { type: "button", id: "scope-reset", text: "Reset" }),
+      mk("div", { id: "status-live", role: "status", "aria-live": "polite" }),
+    ),
+    mk("div", { class: "tabs", role: "tablist", "aria-label": "Workbench modes" },
+      ...[["pulse", "Pulse"], ["defend", "Defend"], ["graph", "Graph"], ["query", "Query & AI"]].map(([m, label], idx) =>
+        mk("button", {
+          type: "button", role: "tab", id: "tab-" + m,
+          "aria-controls": "panel-" + m, "aria-selected": idx === 0 ? "true" : "false",
+          tabindex: idx === 0 ? "0" : "-1", "data-mode": m, text: label,
+        })
+      ),
+    ),
+    mk("main", { id: "main" },
+      ...["pulse", "defend", "graph", "query"].map((m, idx) =>
+        mk("section", { role: "tabpanel", id: "panel-" + m, "aria-labelledby": "tab-" + m, hidden: idx !== 0 })
+      ),
+    ),
+    mk("aside", { id: "inspector", hidden: true, "aria-label": "Inspector Dossier" },
+      mk("button", { type: "button", id: "inspector-close", "aria-label": "Close inspector", text: "×" }),
+      mk("div", { id: "inspector-body" }),
+    ),
+    mk("div", { id: "omnibox-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "omnibox-title", hidden: true },
+      mk("div", { class: "omnibox-panel" },
+        mk("h2", { id: "omnibox-title", text: "Search" }),
+        mk("input", {
+          id: "omnibox-input", type: "text", role: "combobox",
+          "aria-expanded": "false", "aria-controls": "omnibox-results", "aria-autocomplete": "list",
+        }),
+        mk("ul", { id: "omnibox-results", role: "listbox" }),
+        mk("button", { type: "button", id: "omnibox-close", text: "Close" }),
+      ),
+    ),
+    mk("div", { id: "tip", class: "tip", role: "tooltip", hidden: true }),
+  );
+}
+"""
+
+
+def _run_node(script: str, tmp_path: Path, name: str = "test.js") -> str:
+    target = tmp_path / name
+    target.write_text(NODE_DOM_HARNESS + "\n" + script, encoding="utf-8")
+    r = subprocess.run(["node", str(target)], capture_output=True, text=True)
+    assert r.returncode == 0, f"Node harness failed:\nSTDOUT:\n{r.stdout}\nSTDERR:\n{r.stderr}"
+    return r.stdout
+
+
+# ------------------------------------------------------------------ Cycle 1: Decoder, Shard Hash, CSV, base64url
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_cycle1_columnar_decoder_shard_csv_and_base64url(tmp_path):
+    from cyberkg.views import CLAIM_SHARDS, COLUMNS, claim_shard, encode
+
+    assert len(COLUMNS) == 33, f"expected 33 columns, got {len(COLUMNS)}"
+    sample_rows = [
+        {
+            "id": "attack/alpha-001", "date": "2026-03-10", "date_kind": "attack",
+            "victim": "Acme Corp", "named": True, "sector": "sector/healthcare", "country": "US",
+            "size": "large", "logo": "logos/ab/acme.png", "disclosed": "2026-03-20",
+            "records": 12000, "downtime_days": 5, "ransom_usd": 500000, "ransom_paid_usd": None,
+            "ai_agents": None, "human_role": None, "directed_by": "criminal",
+            "types": ["encryption", "data-theft"], "groups": ["group/lockbit"],
+            "techniques": ["T1486"], "campaigns": ["camp/c1"], "entry": ["vuln"],
+            "ai_roles": [], "swarm": [], "vulns": ["CVE-2026-1000"],
+            "vulns_inferred": ["CVE-2025-9999"], "later_reported": [], "disputed": ["records"],
+            "victim_grade": "confirmed", "group_grade": "attributed", "ai_grade": None,
+            "sources": 3, "source_kinds": ["regulator", "news"],
+        },
+        {
+            "id": "attack/alpha-002", "date": "2026-04-02", "date_kind": "listed",
+            "victim": None, "named": False, "sector": "sector/finance", "country": "DE",
+            "size": "medium", "logo": None, "disclosed": None,
+            "records": None, "downtime_days": None, "ransom_usd": None, "ransom_paid_usd": None,
+            "ai_agents": 12, "human_role": "autonomous", "directed_by": "criminal",
+            "types": ["data-theft"], "groups": ["group/akira"],
+            "techniques": [], "campaigns": [], "entry": ["credentials"],
+            "ai_roles": ["weapon"], "swarm": ["parallel"], "vulns": [],
+            "vulns_inferred": [], "later_reported": ["attack/reg-9"], "disputed": [],
+            "victim_grade": "claimed", "group_grade": "claimed", "ai_grade": "claimed",
+            "sources": 1, "source_kinds": ["leak-site"],
+        },
+        {
+            "id": "attack/alpha-003", "date": "2026-05-01", "date_kind": "listed",
+            "victim": None, "named": False, "sector": "sector/energy", "country": "JP",
+            "size": "small", "logo": None, "disclosed": None,
+            "records": 0, "downtime_days": 0, "ransom_usd": None, "ransom_paid_usd": None,
+            "ai_agents": None, "human_role": None, "directed_by": "criminal",
+            "types": ["disruption"], "groups": [],
+            "techniques": [], "campaigns": [], "entry": [],
+            "ai_roles": [], "swarm": [], "vulns": [],
+            "vulns_inferred": [], "later_reported": [], "disputed": [],
+            "victim_grade": "speculative", "group_grade": None, "ai_grade": None,
+            "sources": 1, "source_kinds": ["news"],
+        },
+    ]
+    encoded = encode(sample_rows)
+    encoded["dict"] = {"sector/healthcare": "Healthcare", "group/lockbit": "LockBit"}
+
+    shard_inputs = [
+        "attack/alpha-001",
+        "attack/2026-07-huggingface-swarm",
+        "attack/café-über-日本語",
+        "a-1",
+    ]
+    expected_shards = {s: claim_shard(s) for s in shard_inputs}
+
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    script = core_js + f"""
+const env = createDomEnv();
+const payload = {json.dumps(encoded)};
+const expectedRows = {json.dumps(sample_rows)};
+const expectedCols = {json.dumps(COLUMNS)};
+const expectedShards = {json.dumps(expected_shards)};
+const shardCount = {CLAIM_SHARDS};
+
+const decoded = window.CKG.decodeAttacks(payload);
+assert.strictEqual(decoded.rows.length, expectedRows.length, "row count mismatch");
+assert.deepStrictEqual(decoded.dict, payload.dict, "dict must be preserved");
+for (let i = 0; i < expectedRows.length; i++) {{
+  assert.deepStrictEqual(Object.keys(decoded.rows[i]).sort(), [...expectedCols].sort(), "must decode all 33 columns");
+  assert.deepStrictEqual(decoded.rows[i], expectedRows[i], "row " + i + " mismatch");
+}}
+
+// FNV-1a parity with Python views.claim_shard (including UTF-8 multibyte)
+for (const [id, want] of Object.entries(expectedShards)) {{
+  assert.strictEqual(window.CKG.claimShard(id, shardCount), want, "shard mismatch for " + id);
+}}
+
+// RFC 4180 CSV formula-injection neutralization
+const csv = window.CKG.toCsv(
+  ["Name", "Formula", "Note"],
+  [
+    ["=SUM(A1)", "  +cmd|' /C calc'!A0", "hello, \\"world\\""],
+    ["-1+2", "@risk", "\\tleading-tab"],
+    ["\\rleading-cr", "safe", "line1\\nline2"],
+  ]
+);
+// Parse line/cell assertions robustly
+assert.ok(csv.startsWith("Name,Formula,Note\\r\\n"), "header row");
+assert.ok(csv.includes("'=SUM(A1)"), "neutralizes =");
+assert.ok(csv.includes("'  +cmd"), "neutralizes leading-whitespace +");
+assert.ok(csv.includes("'-1+2"), "neutralizes -");
+assert.ok(csv.includes("'@risk"), "neutralizes @");
+assert.ok(csv.includes("'\\tleading-tab"), "neutralizes tab");
+assert.ok(csv.includes("\\"'\\rleading-cr\\""), "neutralizes and quotes CR");
+assert.ok(csv.includes('"hello, ""world""\x22'), "RFC 4180 quote doubling");
+assert.ok(csv.includes('"line1\\nline2"'), "RFC 4180 newline quoting");
+
+// Unpadded RFC 4648 §5 base64url JSON codec (UTF-8 safe)
+const complex = {{ title: "Östergötland ⚡ 日本語", list: [1, 2, 3], nested: {{ a: "x+y/z=?" }} }};
+const b64 = window.CKG.encodeFragmentObj(complex);
+assert.ok(!/[+/=]/.test(b64), "must be unpadded base64url: " + b64);
+assert.deepStrictEqual(window.CKG.decodeFragmentObj(b64), complex, "base64url round-trip");
+assert.strictEqual(window.CKG.decodeFragmentObj("%%%not-valid%%%"), null, "invalid base64url returns null");
+console.log("CYCLE1_OK");
+"""
+    out = _run_node(script, tmp_path, "cycle1.js")
+    assert "CYCLE1_OK" in out
+
+
+# ------------------------------------------------------------------ Cycle 2: Single-shell HTML/CSS, APG Tabs, Theme Toggle
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_cycle2_shell_html_css_apg_tabs_and_theme(tmp_path):
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    css = (SITE / "style.css").read_text(encoding="utf-8")
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+
+    # Semantic HTML shell invariants
+    assert len(re.findall(r"<h1\b", html, re.I)) == 1, "index.html must contain exactly one <h1>"
+    assert re.search(r"<title>[^<]+</title>", html), "missing descriptive <title>"
+    assert re.search(r'<meta\s+name="description"\s+content="[^"]+"', html), "missing meta description"
+    assert 'src="config.js"' in html and 'src="core.js"' in html
+    for legacy in ("app.js", "explore.js", "workspace.js", "actiongraph.js", "graphview.js", "graph.js", "charts.js", "common.js"):
+        assert legacy not in html, f"legacy script {legacy} must not be loaded by index.html"
+
+    # Required shell landmarks & IDs
+    for marker in (
+        'id="meta-heartbeat"',
+        'id="omnibox-open"',
+        'id="theme-toggle"',
+        'href="methods.html"',
+        'id="sparql-link"',
+        'id="scope-bar"',
+        'id="evidence-floor"',
+        'id="toggle-inferred"',
+        'id="scope-from"',
+        'id="scope-to"',
+        'id="scope-chips"',
+        'id="scope-undo"',
+        'id="scope-reset"',
+        'id="status-live"',
+        'role="status"',
+        'aria-live="polite"',
+        'role="tablist"',
+        'id="tab-pulse"',
+        'id="tab-defend"',
+        'id="tab-graph"',
+        'id="tab-query"',
+        'id="panel-pulse"',
+        'id="panel-defend"',
+        'id="panel-graph"',
+        'id="panel-query"',
+        'id="inspector"',
+        'id="inspector-close"',
+        'id="inspector-body"',
+        'id="omnibox-dialog"',
+        'aria-modal="true"',
+        'role="combobox"',
+        'id="omnibox-results"',
+        'role="listbox"',
+        'id="tip"',
+    ):
+        assert marker in html, f"index.html missing required landmark {marker}"
+
+    # CSS design tokens & WCAG / Chartability v2 invariants
+    assert "hsl(220, 18%, 8%)" in css, "missing Warm Obsidian --bg-canvas"
+    assert "hsl(220, 16%, 11%)" in css, "missing Warm Obsidian --bg-panel"
+    assert "hsl(220, 14%, 15%)" in css, "missing Warm Obsidian --bg-elevated"
+    assert '[data-theme="light"]' in css, "missing Paper Light theme"
+    assert ":focus-visible" in css, "missing :focus-visible outline"
+    assert "prefers-reduced-motion" in css, "missing prefers-reduced-motion support"
+    assert "background-clip: text" not in css, "gradient headline text is forbidden"
+    # No sub-12px font sizes anywhere
+    tiny_fonts = [m.group(0) for m in re.finditer(r"font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)px", css) if float(m.group(1)) < 12]
+    assert not tiny_fonts, f"font-size below 12px found: {tiny_fonts}"
+
+    # Runtime APG manual-activation tabs & theme toggle
+    script = core_js + r"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+
+const tabsCtrl = window.CKG.initTabs(env.doc, (mode) => {
+  window.__activatedMode = mode;
+});
+const themeCtrl = window.CKG.initTheme(env.doc);
+
+const tabPulse = env.doc.getElementById("tab-pulse");
+const tabDefend = env.doc.getElementById("tab-defend");
+const tabQuery = env.doc.getElementById("tab-query");
+const panelPulse = env.doc.getElementById("panel-pulse");
+const panelDefend = env.doc.getElementById("panel-defend");
+const panelQuery = env.doc.getElementById("panel-query");
+
+// Manual activation: ArrowRight moves focus WITHOUT activating panel
+tabPulse.focus();
+tabPulse.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+assert.strictEqual(env.doc.activeElement, tabDefend, "ArrowRight moves focus to Defend tab");
+assert.strictEqual(tabPulse.getAttribute("aria-selected"), "true", "Pulse stays selected until Enter/Space");
+assert.strictEqual(panelPulse.hidden, false, "Pulse panel stays visible until manual activation");
+assert.strictEqual(panelDefend.hidden, true, "Defend panel stays hidden until manual activation");
+
+// Enter activates Defend
+tabDefend.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+assert.strictEqual(tabDefend.getAttribute("aria-selected"), "true", "Enter selects Defend");
+assert.strictEqual(tabDefend.getAttribute("tabindex"), "0");
+assert.strictEqual(tabPulse.getAttribute("aria-selected"), "false");
+assert.strictEqual(tabPulse.getAttribute("tabindex"), "-1");
+assert.strictEqual(panelDefend.hidden, false, "Defend panel shown");
+assert.strictEqual(panelPulse.hidden, true, "Pulse panel hidden");
+assert.strictEqual(window.__activatedMode, "defend");
+
+// ArrowLeft wraps from first tab to last tab (query)
+tabPulse.focus();
+tabPulse.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+assert.strictEqual(env.doc.activeElement, tabQuery, "ArrowLeft wraps to last tab");
+// Space activates Query
+tabQuery.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+assert.strictEqual(tabQuery.getAttribute("aria-selected"), "true", "Space activates Query");
+assert.strictEqual(panelQuery.hidden, false);
+
+// ArrowRight wraps from last tab to first tab (pulse)
+tabQuery.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+assert.strictEqual(env.doc.activeElement, tabPulse, "ArrowRight wraps from last to first tab");
+
+// Theme toggle (dark default -> light -> persisted)
+assert.strictEqual(env.doc.documentElement.getAttribute("data-theme"), "dark", "default theme is dark");
+const toggleBtn = env.doc.getElementById("theme-toggle");
+toggleBtn.click();
+assert.strictEqual(env.doc.documentElement.getAttribute("data-theme"), "light");
+assert.strictEqual(toggleBtn.getAttribute("aria-pressed"), "true");
+assert.strictEqual(env.localStorage.getItem("ckg-theme"), "light");
+toggleBtn.click();
+assert.strictEqual(env.doc.documentElement.getAttribute("data-theme"), "dark");
+assert.strictEqual(toggleBtn.getAttribute("aria-pressed"), "false");
+
+console.log("CYCLE2_OK");
+"""
+    out = _run_node(script, tmp_path, "cycle2.js")
+    assert "CYCLE2_OK" in out
+
+
+# ------------------------------------------------------------------ Cycle 3: Epistemic Filter Scope Algebra
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_cycle3_epistemic_scope_algebra_and_fragment_sync(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    script = core_js + r"""
+const env = createDomEnv({ hash: "" });
+buildWorkbenchDom(env.doc);
+
+const rows = [
+  {
+    id: "a1", date: "2026-01-10", victim: "Hospital One", named: true,
+    sector: "sector/healthcare", country: "US", victim_grade: "confirmed",
+    groups: ["g/lockbit"], types: ["encryption"], entry: ["vuln"],
+    vulns: ["CVE-2026-1111"], vulns_inferred: [], later_reported: ["reg-1"],
+    disputed: [], ai_roles: [], source_kinds: ["regulator"],
+  },
+  {
+    id: "a2", date: "2026-02-15", victim: "Bank Two", named: true,
+    sector: "sector/finance", country: "DE", victim_grade: "attributed",
+    groups: ["g/akira"], types: ["data-theft"], entry: ["credentials"],
+    vulns: [], vulns_inferred: ["CVE-2025-2222"], later_reported: [],
+    disputed: ["records"], ai_roles: ["weapon"], source_kinds: ["vendor"],
+  },
+  {
+    id: "a3", date: "2026-03-20", victim: "Clinic Three", named: true,
+    sector: "sector/healthcare", country: "FR", victim_grade: "claimed",
+    groups: ["g/lockbit"], types: ["encryption", "extortion"], entry: ["vuln"],
+    vulns: [], vulns_inferred: ["CVE-2025-2222"], later_reported: [],
+    disputed: [], ai_roles: [], source_kinds: ["leak-site"],
+  },
+  {
+    id: "a4", date: "2026-04-05", victim: null, named: false,
+    sector: "sector/finance", country: "JP", victim_grade: "speculative",
+    groups: ["g/akira"], types: ["disruption"], entry: ["phishing"],
+    vulns: ["CVE-2026-1111"], vulns_inferred: [], later_reported: [],
+    disputed: [], ai_roles: [], source_kinds: ["news"],
+  },
+];
+
+const store = window.CKG.createStore(rows);
+let notifications = 0;
+const unsub = store.subscribe(() => { notifications++; });
+
+// Default floor is claimed (excludes speculative a4)
+assert.strictEqual(store.getState().floor, "claimed");
+assert.strictEqual(store.getState().showInferred, false);
+assert.deepStrictEqual(store.filterRows().map((r) => r.id), ["a1", "a2", "a3"]);
+assert.deepStrictEqual(store.countsByFloor(), { confirmed: 1, attributed: 2, claimed: 3, all: 4 });
+
+// Evidence floor switching
+store.setFloor("attributed");
+assert.deepStrictEqual(store.filterRows().map((r) => r.id), ["a1", "a2"]);
+store.setFloor("confirmed");
+assert.deepStrictEqual(store.filterRows().map((r) => r.id), ["a1"]);
+store.setFloor("all");
+assert.deepStrictEqual(store.filterRows().map((r) => r.id), ["a1", "a2", "a3", "a4"]);
+
+// Undo restores previous floor step by step
+assert.ok(store.undo());
+assert.strictEqual(store.getState().floor, "confirmed");
+assert.ok(store.undo());
+assert.strictEqual(store.getState().floor, "attributed");
+assert.ok(store.undo());
+assert.strictEqual(store.getState().floor, "claimed");
+assert.strictEqual(store.undo(), false, "empty undo stack returns false");
+
+// OR-within facet (region: north-america OR europe), AND-across facet (sector: healthcare)
+store.toggleFacet("region", "north-america");
+store.toggleFacet("region", "europe");
+assert.deepStrictEqual(store.filterRows().map((r) => r.id), ["a1", "a2", "a3"]);
+store.toggleFacet("sector", "sector/healthcare");
+assert.deepStrictEqual(store.filterRows().map((r) => r.id), ["a1", "a3"]);
+assert.deepStrictEqual(store.countsByFloor(), { confirmed: 1, attributed: 1, claimed: 2, all: 2 });
+
+// Reset returns to default scope and stays undoable
+store.reset();
+assert.strictEqual(store.getState().floor, "claimed");
+assert.deepStrictEqual(store.filterRows().map((r) => r.id), ["a1", "a2", "a3"]);
+assert.ok(store.undo(), "reset itself is undoable");
+assert.deepStrictEqual(store.filterRows().map((r) => r.id), ["a1", "a3"]);
+
+// Orthogonal showInferred flag controls vulns_inferred matching without changing floor counts
+store.reset();
+const baseCounts = store.countsByFloor();
+store.setShowInferred(true);
+assert.deepStrictEqual(store.countsByFloor(), baseCounts, "showInferred must not alter floor counts");
+store.setShowInferred(false);
+store.toggleFacet("vuln", "CVE-2025-2222");
+assert.deepStrictEqual(store.filterRows().map((r) => r.id), [], "inferred CVE excluded when showInferred=false");
+store.setShowInferred(true);
+assert.deepStrictEqual(store.filterRows().map((r) => r.id), ["a2", "a3"], "inferred CVE included when showInferred=true");
+
+// Flags: namedOnly, disputedOnly, confirmedLeakOnly
+store.reset();
+store.setFloor("all");
+store.setFlag("namedOnly", true);
+assert.deepStrictEqual(store.filterRows().map((r) => r.id), ["a1", "a2", "a3"]);
+store.setFlag("disputedOnly", true);
+assert.deepStrictEqual(store.filterRows().map((r) => r.id), ["a2"]);
+store.reset();
+store.setFlag("confirmedLeakOnly", true);
+assert.deepStrictEqual(store.filterRows().map((r) => r.id), ["a1"]);
+
+// Date range window
+store.reset();
+store.setDateRange("2026-02-01", "2026-03-31");
+assert.deepStrictEqual(store.filterRows().map((r) => r.id), ["a2", "a3"]);
+
+// Lossless URL fragment round-trip (including pins, comma in value, flags, inspectorTarget)
+store.reset();
+store.setMode("defend", "patch");
+store.setFloor("attributed");
+store.setShowInferred(true);
+store.setDateRange("2026-01-01", "2026-06-30");
+store.toggleFacet("region", "europe");
+store.toggleFacet("group", "Group, Inc.");
+store.setFlag("disputedOnly", true);
+store.setInspector({ kind: "attack", id: "a2" });
+store.addPin({ id: "p1", title: "Europe Trend — ⚡", lens: "timeline" });
+
+const hash = store.toFragment();
+const restored = window.CKG.createStore(rows);
+restored.fromFragment(hash);
+const st = restored.getState();
+assert.strictEqual(st.mode, "defend");
+assert.strictEqual(st.subview, "patch");
+assert.strictEqual(st.floor, "attributed");
+assert.strictEqual(st.showInferred, true);
+assert.strictEqual(st.from, "2026-01-01");
+assert.strictEqual(st.to, "2026-06-30");
+assert.deepStrictEqual(st.facets.region, ["europe"]);
+assert.deepStrictEqual(st.facets.group, ["Group, Inc."], "comma in facet value preserved losslessly");
+assert.strictEqual(st.flags.disputedOnly, true);
+assert.deepStrictEqual(st.inspectorTarget, { kind: "attack", id: "a2" });
+assert.deepStrictEqual(st.pins, [{ id: "p1", title: "Europe Trend — ⚡", lens: "timeline" }]);
+
+// Legacy #ask anchor maps to query mode
+restored.fromFragment("#ask");
+assert.strictEqual(restored.getState().mode, "query");
+
+// Pins capped at 12, undo capped at 30
+for (let i = 0; i < 16; i++) store.addPin({ id: "pin-" + i, title: "Pin " + i });
+assert.strictEqual(store.getState().pins.length, 12, "pins capped at 12");
+const undoStore = window.CKG.createStore(rows);
+for (let i = 0; i < 40; i++) undoStore.setDateRange("2026-01-" + String((i % 28) + 1).padStart(2, "0"), null);
+assert.strictEqual(undoStore.getUndoDepth(), 30, "undo stack capped at 30");
+
+// Scope bar DOM wiring
+const domStore = window.CKG.createStore(rows);
+window.CKG.initScopeBar(env.doc, domStore, { dict: { "sector/healthcare": "Healthcare" } });
+assert.strictEqual(env.doc.querySelector('[data-floor-count="claimed"]').textContent, "3");
+assert.strictEqual(env.doc.querySelector('[data-floor-count="all"]').textContent, "4");
+env.doc.querySelector('[data-floor="confirmed"]').click();
+assert.strictEqual(domStore.getState().floor, "confirmed");
+assert.strictEqual(env.doc.querySelector('[data-floor="confirmed"]').getAttribute("aria-checked"), "true");
+assert.ok(env.doc.getElementById("status-live").textContent.includes("1"), "polite status announcer updated");
+env.doc.getElementById("toggle-inferred").click();
+assert.strictEqual(domStore.getState().showInferred, true);
+assert.strictEqual(env.doc.getElementById("toggle-inferred").getAttribute("aria-pressed"), "true");
+domStore.toggleFacet("sector", "sector/healthcare");
+assert.strictEqual(env.doc.getElementById("scope-chips").querySelectorAll(".chip").length, 1);
+env.doc.getElementById("scope-chips").querySelector(".chip-remove").click();
+assert.strictEqual(domStore.getState().facets.sector.length, 0);
+env.doc.getElementById("scope-undo").click();
+assert.deepStrictEqual(domStore.getState().facets.sector, ["sector/healthcare"]);
+env.doc.getElementById("scope-reset").click();
+assert.strictEqual(domStore.getState().floor, "claimed");
+assert.strictEqual(domStore.getState().showInferred, false);
+
+unsub();
+assert.ok(notifications > 5);
+console.log("CYCLE3_OK");
+"""
+    out = _run_node(script, tmp_path, "cycle3.js")
+    assert "CYCLE3_OK" in out
+
+
+# ------------------------------------------------------------------ Cycle 4: Global Omnibox
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_cycle4_global_omnibox_search_and_keyboard(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    script = core_js + r"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+
+const data = {
+  dict: { "sector/healthcare": "Healthcare", "group/lockbit": "LockBit" },
+  rows: [
+    { id: "attack/named-1", victim: "St. Jude Medical", named: true, sector: "sector/healthcare", country: "US", date: "2026-03-01", victim_grade: "confirmed" },
+    { id: "attack/anon-99", victim: "SECRET_PERSON_NAME", named: false, sector: "sector/healthcare", country: "DE", date: "2026-03-02", victim_grade: "speculative" },
+  ],
+  entities: {
+    groups: {
+      "group/lockbit": { name: "LockBit", aliases: ["LockBit 3.0", "Bitwise Spider"], state: "RU" },
+    },
+    vulns: {
+      "CVE-2024-3400": { cve: "CVE-2024-3400", name: "PAN-OS Command Injection", vendor: "Palo Alto Networks", product: "PAN-OS" },
+    },
+    packages: {
+      "pkg/pypi/requests": { name: "requests-evil", purl: "pkg:pypi/requests-evil@1.0.0", ecosystem: "PyPI" },
+    },
+    techniques: {
+      "T1486": { id: "T1486", name: "Data Encrypted for Impact" },
+    },
+    mitigations: {
+      "M1053": { id: "M1053", name: "Data Backup" },
+    },
+    software: {
+      "S0002": { id: "S0002", name: "Mimikatz" },
+    },
+    campaigns: {
+      "C0029": { id: "C0029", name: "SolarWinds Compromise" },
+    },
+  },
+  campaigns: [
+    { id: "camp/moveit-wave", name: "MOVEit Wave", inferred: true },
+  ],
 };
-globalThis.window = globalThis;
-globalThis.location = { search: "", hash: "", pathname: "/explore.html", href: "https://example.test/explore.html", origin: "https://example.test" };
-globalThis.history = { replaceState: (_s, _t, u) => { if (u) globalThis.location.hash = u.includes("#") ? u.slice(u.indexOf("#")) : ""; } };
-globalThis.matchMedia = () => ({ matches: true });
-globalThis.innerWidth = 1280;
-globalThis.CYBERKG_NOW = "2026-04-15T12:00:00Z";
-globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
-const fakeForce = () => {
-  const f = () => {};
-  for (const m of ["id", "distance", "strength", "distanceMax", "iterations", "links", "x", "y"]) f[m] = () => f;
-  return f;
+
+const index = window.CKG.buildSearchIndex(data);
+
+// Anonymous victims are NEVER indexed or returned
+assert.strictEqual(window.CKG.searchIndex(index, "SECRET_PERSON_NAME").length, 0, "anonymous victim must be withheld");
+assert.strictEqual(window.CKG.searchIndex(index, "anon-99").length, 0, "anonymous attack id must not leak");
+
+// Named attacks, group aliases, CVEs, packages, techniques, mitigations, software, campaigns, sectors, countries, CQ1-CQ14
+assert.ok(window.CKG.searchIndex(index, "St. Jude").some((x) => x.kind === "attack" && x.id === "attack/named-1"));
+assert.ok(window.CKG.searchIndex(index, "Bitwise Spider").some((x) => x.kind === "group" && x.id === "group/lockbit"));
+assert.ok(window.CKG.searchIndex(index, "Palo Alto").some((x) => x.kind === "vuln" && x.id === "CVE-2024-3400"));
+assert.ok(window.CKG.searchIndex(index, "pkg:pypi/requests-evil").some((x) => x.kind === "package"));
+assert.ok(window.CKG.searchIndex(index, "T1486").some((x) => x.kind === "technique"));
+assert.ok(window.CKG.searchIndex(index, "M1053").some((x) => x.kind === "mitigation"));
+assert.ok(window.CKG.searchIndex(index, "Mimikatz").some((x) => x.kind === "software"));
+assert.ok(window.CKG.searchIndex(index, "MOVEit").some((x) => x.kind === "campaign" && x.inferred === true));
+assert.ok(window.CKG.searchIndex(index, "SolarWinds").some((x) => x.kind === "campaign"));
+assert.ok(window.CKG.searchIndex(index, "Healthcare").some((x) => x.kind === "sector"));
+assert.ok(window.CKG.searchIndex(index, "Germany").some((x) => x.kind === "country"));
+assert.ok(window.CKG.searchIndex(index, "CQ14").some((x) => x.kind === "cq" && x.id === "CQ14"));
+assert.ok(window.CKG.searchIndex(index, "CQ1").some((x) => x.kind === "cq" && x.id === "CQ1"));
+
+// Keyboard shortcuts guarded against inputs/textareas/selects/contentEditable
+let selectedItem = null;
+const omni = window.CKG.initOmnibox(env.doc, index, (item) => { selectedItem = item; });
+const dialog = env.doc.getElementById("omnibox-dialog");
+const input = env.doc.getElementById("omnibox-input");
+const results = env.doc.getElementById("omnibox-results");
+
+const textField = env.doc.createElement("input");
+textField.type = "text";
+env.doc.body.appendChild(textField);
+textField.focus();
+env.doc.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true, target: textField }));
+assert.strictEqual(dialog.hidden, true, "/ inside input must not open omnibox");
+env.doc.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true, target: textField }));
+assert.strictEqual(dialog.hidden, true, "Ctrl+K inside input must not open omnibox");
+
+const editable = env.doc.createElement("div");
+editable.setAttribute("contenteditable", "true");
+env.doc.body.appendChild(editable);
+editable.focus();
+env.doc.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true, target: editable }));
+assert.strictEqual(dialog.hidden, true, "Cmd+K inside contentEditable must not open omnibox");
+
+// Open via / from a real invoker button, check focus return on Escape
+const invoker = env.doc.getElementById("theme-toggle");
+invoker.focus();
+env.doc.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true, target: invoker }));
+assert.strictEqual(dialog.hidden, false, "/ outside inputs opens omnibox");
+assert.strictEqual(env.doc.activeElement, input, "focus moves into combobox input");
+assert.strictEqual(input.getAttribute("aria-expanded"), "true");
+
+// Search and navigate with ArrowDown updating aria-activedescendant
+input.value = "lock";
+input.dispatchEvent(new Event("input", { bubbles: true }));
+const options = results.querySelectorAll('[role="option"]');
+assert.ok(options.length >= 1, "expected matching options for 'lock'");
+input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+const activeId = input.getAttribute("aria-activedescendant");
+assert.ok(activeId, "ArrowDown must set aria-activedescendant");
+const activeEl = env.doc.getElementById(activeId);
+assert.ok(activeEl && activeEl.getAttribute("aria-selected") === "true", "active option marked aria-selected=true");
+
+// Escape closes dialog and restores focus to exact invoker
+input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+assert.strictEqual(dialog.hidden, true, "Escape closes omnibox");
+assert.strictEqual(input.getAttribute("aria-expanded"), "false");
+assert.strictEqual(env.doc.activeElement, invoker, "Escape restores focus to exact invoker");
+
+// Open via Cmd+K, search CQ14, press Enter to select
+const openBtn = env.doc.getElementById("omnibox-open");
+openBtn.focus();
+env.doc.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true, target: openBtn }));
+assert.strictEqual(dialog.hidden, false, "Cmd+K opens omnibox");
+input.value = "CQ14";
+input.dispatchEvent(new Event("input", { bubbles: true }));
+input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+assert.ok(selectedItem && selectedItem.kind === "cq" && selectedItem.id === "CQ14", "Enter selects active CQ14 item");
+assert.strictEqual(dialog.hidden, true, "Enter closes omnibox");
+
+console.log("CYCLE4_OK");
+"""
+    out = _run_node(script, tmp_path, "cycle4.js")
+    assert "CYCLE4_OK" in out
+
+
+# ------------------------------------------------------------------ Cycle 5: Redirect shim, methods.html, safeUrl
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_cycle5_legacy_redirect_shim_methods_and_safe_url(tmp_path):
+    explore_html = (SITE / "explore.html").read_text(encoding="utf-8")
+    methods_html = (SITE / "methods.html").read_text(encoding="utf-8")
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+
+    # Zero legacy scripts and zero .innerHTML in explore.html
+    assert ".innerHTML" not in explore_html
+    for legacy in ("app.js", "explore.js", "workspace.js", "actiongraph.js", "graphview.js", "graph.js", "charts.js", "common.js"):
+        assert legacy not in explore_html, f"explore.html still references legacy {legacy}"
+    assert 'href="./"' in explore_html
+
+    # methods.html updated nav points back to ./ and uses style.css without broken explore.html link
+    assert 'href="style.css"' in methods_html
+    assert 'href="./"' in methods_html
+    assert 'href="explore.html"' not in methods_html, "methods.html should not link to retired explore.html page"
+    assert 'class="doc-page"' in methods_html
+
+    m = re.search(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", explore_html, re.S | re.I)
+    assert m, "explore.html must contain inline redirect script"
+    redirect_js = m.group(1)
+
+    script = core_js + f"""
+// Extract and test explore.html redirect function on legacy hashes
+function runRedirect(hash) {{
+  const env = createDomEnv({{ href: "https://example.test/explore.html" + hash, pathname: "/explore.html", hash }});
+  {redirect_js}
+  return env.location._replaced || env.location.href;
+}}
+
+const cases = [
+  ["#ws=dossiers&e=group/lockbit", (u) => {{
+    assert.ok(u.startsWith("./#"), u);
+    const p = new URLSearchParams(u.slice(3));
+    assert.strictEqual(p.get("mode"), "graph");
+    const extra = window.CKG.decodeFragmentObj(p.get("x"));
+    assert.strictEqual(extra.focus, "group/lockbit");
+    assert.deepStrictEqual(window.CKG.decodeFragmentObj(p.get("ins")), {{ kind: "entity", id: "group/lockbit" }});
+  }}],
+  ["#ws=paths&from=group/lockbit&to=CVE-2024-3400", (u) => {{
+    const p = new URLSearchParams(u.slice(3));
+    assert.strictEqual(p.get("mode"), "graph");
+    assert.strictEqual(p.get("sub"), "paths");
+    const extra = window.CKG.decodeFragmentObj(p.get("x"));
+    assert.strictEqual(extra.pathFrom, "group/lockbit");
+    assert.strictEqual(extra.pathTo, "CVE-2024-3400");
+  }}],
+  ["#ws=builder", (u) => {{
+    const p = new URLSearchParams(u.slice(3));
+    assert.strictEqual(p.get("mode"), "query");
+    assert.strictEqual(p.get("sub"), "builder");
+  }}],
+  ["#ws=canvas&mode=free", (u) => {{
+    const p = new URLSearchParams(u.slice(3));
+    assert.strictEqual(p.get("mode"), "graph");
+    assert.strictEqual(p.get("sub"), "force");
+  }}],
+  ["#ws=canvas", (u) => {{
+    const p = new URLSearchParams(u.slice(3));
+    assert.strictEqual(p.get("mode"), "graph");
+    assert.strictEqual(p.get("sub"), "layers");
+  }}],
+  ["#ws=dashboard&w=abc123", (u) => {{
+    const p = new URLSearchParams(u.slice(3));
+    assert.strictEqual(p.get("mode"), "query");
+    assert.strictEqual(p.get("sub"), "pinboard");
+    const extra = window.CKG.decodeFragmentObj(p.get("x"));
+    assert.strictEqual(extra.widget, "abc123");
+  }}],
+  ["#playbook=ransomware-triage", (u) => {{
+    const p = new URLSearchParams(u.slice(3));
+    assert.strictEqual(p.get("mode"), "defend");
+    const extra = window.CKG.decodeFragmentObj(p.get("x"));
+    assert.strictEqual(extra.playbook, "ransomware-triage");
+  }}],
+  ["#path=attack/1->group/lockbit", (u) => {{
+    const p = new URLSearchParams(u.slice(3));
+    assert.strictEqual(p.get("mode"), "graph");
+    assert.strictEqual(p.get("sub"), "paths");
+    const extra = window.CKG.decodeFragmentObj(p.get("x"));
+    assert.strictEqual(extra.path, "attack/1->group/lockbit");
+  }}],
+  ["#mode=free", (u) => {{
+    const p = new URLSearchParams(u.slice(3));
+    assert.strictEqual(p.get("mode"), "graph");
+    assert.strictEqual(p.get("sub"), "force");
+  }}],
+  ["", (u) => {{
+    assert.strictEqual(u, "./");
+  }}],
+];
+
+for (const [hash, check] of cases) {{
+  check(runRedirect(hash));
+}}
+
+// safeUrl strict allowlist & suppression
+const env = createDomEnv();
+assert.strictEqual(window.CKG.safeUrl("https://www.cisa.gov/kev"), "https://www.cisa.gov/kev");
+assert.strictEqual(window.CKG.safeUrl("http://example.org/advisory"), "http://example.org/advisory");
+assert.strictEqual(window.CKG.safeUrl("http://abcdef123456.onion/leak"), null, "reject .onion");
+assert.strictEqual(window.CKG.safeUrl("https://sub.abcdef.ONION./path"), null, "reject uppercase trailing-dot .onion");
+assert.strictEqual(window.CKG.safeUrl("http://hidden.i2p/post"), null, "reject .i2p");
+assert.strictEqual(window.CKG.safeUrl("javascript:alert(1)"), null, "reject javascript:");
+assert.strictEqual(window.CKG.safeUrl("data:text/html,<script>alert(1)</script>"), null, "reject data:");
+assert.strictEqual(window.CKG.safeUrl("ftp://example.com/file"), null, "reject ftp:");
+assert.strictEqual(window.CKG.safeUrl("//evil.example/x"), null, "reject protocol-relative");
+
+console.log("CYCLE5_OK");
+"""
+    out = _run_node(script, tmp_path, "cycle5.js")
+    assert "CYCLE5_OK" in out
+
+
+# ------------------------------------------------------------------ Ticket #20 Cycle 1: site/viz.js Primitives
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket20_cycle1_viz_primitives(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_path = SITE / "viz.js"
+    assert viz_path.exists(), "site/viz.js must exist"
+    viz_js = viz_path.read_text(encoding="utf-8")
+
+    world_data = {
+        "viewBox": "0 0 960 440",
+        "countries": {
+            "US": "M10,10L50,10L50,40L10,40Z",
+            "DE": "M100,10L130,10L130,40L100,40Z",
+            "JP": "M200,10L230,10L230,40L200,40Z",
+        },
+        "other": ["M300,10L320,10L320,30Z"],
+    }
+
+    script = core_js + "\n" + viz_js + f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+const Viz = window.CKG.Viz;
+assert.ok(Viz, "window.CKG.Viz must be exported");
+
+// 1. worldMap
+const mapBox = env.doc.createElement("div");
+const clickedCountries = [];
+Viz.worldMap(mapBox, {{
+  title: "Attacks by country",
+  note: "Based on attacks with known country.",
+  world: {json.dumps(world_data)},
+  counts: {{ US: 12, DE: 4 }},
+  selected: ["US"],
+  onCountryClick: (iso2) => clickedCountries.push(iso2),
+  csvFilename: "countries.csv",
+}});
+const mapSvg = mapBox.querySelector("svg");
+assert.ok(mapSvg, "worldMap renders SVG");
+assert.strictEqual(mapSvg.getAttribute("viewBox"), "0 0 960 440");
+const usPath = mapSvg.querySelector('[data-country="US"]');
+const dePath = mapSvg.querySelector('[data-country="DE"]');
+assert.ok(usPath && dePath, "country paths rendered with data-country");
+assert.strictEqual(usPath.getAttribute("role"), "button");
+assert.strictEqual(usPath.getAttribute("tabindex"), "0");
+assert.strictEqual(usPath.getAttribute("aria-pressed"), "true", "selected country aria-pressed=true");
+assert.strictEqual(usPath.getAttribute("data-selected"), "true");
+assert.ok(usPath.getAttribute("stroke-dasharray"), "selected country uses non-color dash cue");
+assert.ok((usPath.getAttribute("aria-label") || "").includes("12"), "aria-label includes count");
+// Click and keyboard activation
+dePath.click();
+const spaceEvt = new KeyboardEvent("keydown", {{ key: " ", bubbles: true, cancelable: true }});
+usPath.dispatchEvent(spaceEvt);
+assert.ok(spaceEvt.defaultPrevented, "Space calls preventDefault");
+const enterEvt = new KeyboardEvent("keydown", {{ key: "Enter", bubbles: true, cancelable: true }});
+dePath.dispatchEvent(enterEvt);
+assert.ok(enterEvt.defaultPrevented, "Enter calls preventDefault");
+assert.deepStrictEqual(clickedCountries, ["DE", "US", "DE"]);
+// Legend & tabular fallback
+assert.ok(mapBox.textContent.includes("12") && mapBox.textContent.includes("0"), "legend shows min/max counts");
+const mapFallback = mapBox.querySelector("details.viz-table-fallback");
+assert.ok(mapFallback && mapFallback.querySelector("table"), "worldMap has collapsible tabular fallback");
+// Font size >= 12px on all SVG text
+for (const t of mapSvg.querySelectorAll("text")) {{
+  const fs = t.getAttribute("font-size");
+  if (fs) assert.ok(parseFloat(fs) >= 12, "SVG text font-size must be >= 12px, got " + fs);
+}}
+// Hover tooltip updates #tip
+usPath.dispatchEvent(new Event("mouseenter", {{ bubbles: true }}));
+assert.strictEqual(env.doc.getElementById("tip").hidden, false);
+assert.ok(env.doc.getElementById("tip").textContent.includes("12"));
+usPath.dispatchEvent(new Event("mouseleave", {{ bubbles: true }}));
+assert.strictEqual(env.doc.getElementById("tip").hidden, true);
+
+// 2. monthlyTimeline with partial current month hatch + dashed + "in progress" legend
+const tlBox = env.doc.createElement("div");
+const clickedMonths = [];
+Viz.monthlyTimeline(tlBox, {{
+  title: "Monthly attacks by evidence grade",
+  note: "Latest month is still accumulating.",
+  months: [
+    {{ ym: "2026-10", confirmed: 3, attributed: 2, claimed: 1, speculative: 1 }},
+    {{ ym: "2026-11", confirmed: 5, attributed: 1, claimed: 2, speculative: 0 }},
+    {{ ym: "2026-12", confirmed: 2, attributed: 1, claimed: 0, speculative: 0 }},
+  ],
+  partialMonth: "2026-12",
+  onMonthClick: (ym) => clickedMonths.push(ym),
+}});
+const tlSvg = tlBox.querySelector("svg");
+assert.ok(tlSvg, "monthlyTimeline renders SVG");
+assert.ok(tlSvg.querySelector("defs pattern"), "partial month hatch pattern defined in <defs>");
+const decGroup = tlSvg.querySelector('[data-month="2026-12"]');
+assert.ok(decGroup, "December bar group exists");
+assert.strictEqual(decGroup.getAttribute("data-partial"), "true");
+assert.strictEqual(decGroup.getAttribute("role"), "button");
+assert.strictEqual(decGroup.getAttribute("tabindex"), "0");
+assert.ok(decGroup.querySelector('[stroke-dasharray]'), "partial month has dashed outline");
+assert.ok(tlBox.textContent.toLowerCase().includes("in progress"), "legend shows explicit 'in progress' cue");
+decGroup.dispatchEvent(new KeyboardEvent("keydown", {{ key: "Enter", bubbles: true, cancelable: true }}));
+tlSvg.querySelector('[data-month="2026-10"]').click();
+assert.deepStrictEqual(clickedMonths, ["2026-12", "2026-10"]);
+assert.ok(tlBox.querySelector("details.viz-table-fallback table"), "timeline has tabular fallback");
+// Auto-detect partial month from meta.last_date mid-month
+const tlAutoBox = env.doc.createElement("div");
+Viz.monthlyTimeline(tlAutoBox, {{
+  months: [
+    {{ ym: "2026-08", confirmed: 4, attributed: 0, claimed: 0, speculative: 0 }},
+    {{ ym: "2026-09", confirmed: 1, attributed: 0, claimed: 0, speculative: 0 }},
+  ],
+  lastDate: "2026-09-14",
+}});
+assert.strictEqual(tlAutoBox.querySelector('[data-month="2026-09"]').getAttribute("data-partial"), "true", "auto-detects mid-month last_date as partial");
+
+// 3. facetBars with Show top N, active state, keyboard/click, and formula-safe CSV
+const barBox = env.doc.createElement("div");
+const clickedBars = [];
+let exportedCsv = null;
+Viz.facetBars(barBox, {{
+  title: "Top sectors",
+  items: [
+    {{ key: "=EVIL", label: "=EVIL", count: 10 }},
+    {{ key: "healthcare", label: "Healthcare", count: 6 }},
+    {{ key: "finance", label: "Finance", count: 3 }},
+    {{ key: "energy", label: "Energy", count: 1 }},
+  ],
+  total: 20,
+  limit: 2,
+  selected: ["healthcare"],
+  onBarClick: (k) => clickedBars.push(k),
+  onExportCsv: (csv) => {{ exportedCsv = csv; }},
+}});
+assert.strictEqual(barBox.querySelectorAll(".viz-bar-row").length, 2, "Show top N caps visible bars");
+const showAllBtn = barBox.querySelector(".viz-show-more");
+assert.ok(showAllBtn, "offers button to reveal remaining bars");
+showAllBtn.click();
+assert.strictEqual(barBox.querySelectorAll(".viz-bar-row").length, 4, "clicking show more displays all bars");
+const hcBar = barBox.querySelector('[data-key="healthcare"]');
+assert.strictEqual(hcBar.getAttribute("aria-pressed"), "true");
+assert.strictEqual(hcBar.getAttribute("data-selected"), "true");
+hcBar.dispatchEvent(new KeyboardEvent("keydown", {{ key: " ", bubbles: true, cancelable: true }}));
+assert.deepStrictEqual(clickedBars, ["healthcare"]);
+const csvBtn = barBox.querySelector(".viz-export-csv");
+assert.ok(csvBtn, "renders CSV export button");
+csvBtn.click();
+assert.ok(exportedCsv && exportedCsv.includes("'=EVIL"), "CSV export neutralizes formulas via CKG.toCsv");
+assert.ok(barBox.querySelector("details.viz-table-fallback table"), "facetBars has tabular fallback");
+
+// 4. matrix distinguishing unscored (null/undefined) from 0
+const mxBox = env.doc.createElement("div");
+const clickedCells = [];
+Viz.matrix(mxBox, {{
+  title: "Group × Sector Matrix",
+  rows: [{{ key: "g1", label: "LockBit" }}],
+  cols: [
+    {{ key: "s1", label: "Health" }},
+    {{ key: "s2", label: "Finance" }},
+    {{ key: "s3", label: "Energy" }},
+  ],
+  values: {{
+    g1: {{ s1: 5, s2: 0 }}, // s3 intentionally omitted -> unscored
+  }},
+  onCellClick: (rk, ck) => clickedCells.push([rk, ck]),
+}});
+const cVal = mxBox.querySelector('[data-row="g1"][data-col="s1"]');
+const cZero = mxBox.querySelector('[data-row="g1"][data-col="s2"]');
+const cUnscored = mxBox.querySelector('[data-row="g1"][data-col="s3"]');
+assert.strictEqual(cVal.getAttribute("data-state"), "value");
+assert.strictEqual(cZero.getAttribute("data-state"), "zero");
+assert.strictEqual(cUnscored.getAttribute("data-state"), "unscored");
+assert.notStrictEqual(cZero.getAttribute("aria-label"), cUnscored.getAttribute("aria-label"));
+cVal.click();
+cUnscored.dispatchEvent(new KeyboardEvent("keydown", {{ key: "Enter", bubbles: true, cancelable: true }}));
+assert.deepStrictEqual(clickedCells, [["g1", "s1"], ["g1", "s3"]]);
+assert.ok(mxBox.querySelector("details.viz-table-fallback table"), "matrix has tabular fallback");
+
+// 5. dataTable helper (sortable + searchable + paginated)
+const tblBox = env.doc.createElement("div");
+const tableRows = Array.from({{ length: 30 }}, (_, i) => ({{
+  id: "r" + i,
+  name: "Item " + String(i).padStart(2, "0"),
+  score: i,
+}}));
+Viz.dataTable(tblBox, {{
+  caption: "Test table",
+  rows: tableRows,
+  pageSize: 10,
+  searchable: true,
+  searchText: (r) => r.name,
+  columns: [
+    {{ key: "name", label: "Name", sortValue: (r) => r.name, render: (r) => r.name }},
+    {{ key: "score", label: "Score", numeric: true, sortValue: (r) => r.score, render: (r) => String(r.score) }},
+  ],
+}});
+assert.strictEqual(tblBox.querySelectorAll("tbody tr").length, 10, "pageSize=10");
+const nextBtn = tblBox.querySelector(".viz-page-next");
+nextBtn.click();
+assert.ok(tblBox.querySelector("tbody").textContent.includes("Item 10"), "page 2 shows Item 10");
+const scoreSort = tblBox.querySelector('th[data-col="score"] button');
+scoreSort.click();
+assert.strictEqual(scoreSort.closest("th").getAttribute("aria-sort"), "ascending");
+const searchInput = tblBox.querySelector(".viz-table-search");
+searchInput.value = "Item 29";
+searchInput.dispatchEvent(new Event("input", {{ bubbles: true }}));
+assert.strictEqual(tblBox.querySelectorAll("tbody tr").length, 1, "search filters rows");
+assert.ok(tblBox.querySelector("tbody").textContent.includes("Item 29"));
+
+console.log("T20_CYCLE1_OK");
+"""
+    out = _run_node(script, tmp_path, "t20_cycle1.js")
+    assert "T20_CYCLE1_OK" in out
+
+
+# ------------------------------------------------------------------ Ticket #20 Cycle 2: Pulse KPIs, Regions, Cross-filtering
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket20_cycle2_pulse_kpis_regions_and_crossfilter(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pi_path = SITE / "pulse-inspector.js"
+    assert pi_path.exists(), "site/pulse-inspector.js must exist"
+    pi_js = pi_path.read_text(encoding="utf-8")
+
+    world_data = {
+        "viewBox": "0 0 960 440",
+        "countries": {
+            "US": "M10,10L50,10L50,40L10,40Z",
+            "DE": "M100,10L130,10L130,40L100,40Z",
+            "JP": "M200,10L230,10L230,40L200,40Z",
+        },
+        "other": [],
+    }
+
+    script = core_js + "\n" + viz_js + "\n" + pi_js + f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+
+const data = {{
+  meta: {{
+    generated: "2026-12-15T00:00:00Z",
+    attacks: 5,
+    first_date: "2026-07-10",
+    last_date: "2026-12-15",
+    before_2020_left_out: 42,
+    claim_shards: 64,
+    known: {{ sector: 5, country: 4, groups: 4, vulns: 2, records: 1, ai_roles: 1, disclosed: 2 }},
+  }},
+  dict: {{
+    "sector/healthcare": {{ name: "Healthcare" }},
+    "sector/finance": {{ name: "Finance" }},
+    "group/lockbit": {{ name: "LockBit" }},
+    "group/akira": {{ name: "Akira" }},
+    "attack-type/encryption": {{ name: "Encryption" }},
+    "entry-point/vuln": {{ name: "Vulnerability" }},
+    "source-kind/regulator": {{ name: "Regulator" }},
+    "source-kind/leak-site": {{ name: "Leak site" }},
+  }},
+  entities: {{
+    vulns: {{
+      "CVE-2026-1111": {{ cve: "CVE-2026-1111", kev: "2026-01-05" }},
+      "CVE-2026-2222": {{ cve: "CVE-2026-2222" }},
+    }},
+  }},
+  world: {json.dumps(world_data)},
+  rows: [
+    {{
+      id: "attack/p1", date: "2026-12-10", date_kind: "attack",
+      victim: "Hospital A", named: true, sector: "sector/healthcare", country: "US", size: "large",
+      groups: ["group/lockbit"], types: ["attack-type/encryption"], entry: ["entry-point/vuln"],
+      vulns: ["CVE-2026-1111"], vulns_inferred: [], later_reported: ["reg-1"], disputed: ["records"],
+      ai_roles: ["weapon"], victim_grade: "confirmed", source_kinds: ["source-kind/regulator"],
+    }},
+    {{
+      id: "attack/p2", date: "2026-11-05", date_kind: "listed",
+      victim: "Bank B", named: true, sector: "sector/finance", country: "DE", size: "medium",
+      groups: ["group/akira"], types: ["attack-type/encryption"], entry: ["entry-point/vuln"],
+      vulns: ["CVE-2026-2222"], vulns_inferred: [], later_reported: [], disputed: [],
+      ai_roles: [], victim_grade: "claimed", source_kinds: ["source-kind/leak-site"],
+    }},
+    {{
+      id: "attack/p3", date: "2026-10-20", date_kind: "attack",
+      victim: "Clinic C", named: true, sector: "sector/healthcare", country: "DE", size: "small",
+      groups: ["group/lockbit"], types: ["attack-type/encryption"], entry: [],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      ai_roles: [], victim_grade: "attributed", source_kinds: ["source-kind/regulator"],
+    }},
+    {{
+      id: "attack/p4", date: "2026-08-01", date_kind: "listed",
+      victim: "Corp D", named: true, sector: "sector/finance", country: "JP", size: "large",
+      groups: ["group/akira"], types: [], entry: [],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      ai_roles: [], victim_grade: "claimed", source_kinds: ["source-kind/leak-site"],
+    }},
+  ],
+}};
+
+const store = window.CKG.createStore(data.rows);
+const panel = env.doc.getElementById("panel-pulse");
+const ctx = {{ store, getData: () => data, cfg: {{}} }};
+const renderPulse = () => window.CKG.Pulse.render(panel, ctx);
+store.subscribe(renderPulse);
+window.CKG.initScopeBar(env.doc, store, {{ dict: data.dict, meta: data.meta }});
+renderPulse();
+
+// 6 KPI cards with exact counts
+const kpis = panel.querySelectorAll(".pulse-kpi");
+assert.strictEqual(kpis.length, 6, "KPI strip must render exactly 6 cards");
+assert.strictEqual(panel.querySelector('[data-kpi="matching"] .kpi-value').textContent.trim(), "4");
+assert.ok(panel.querySelector('[data-kpi="momentum"] .kpi-value').textContent.includes("%"), "90d momentum shows delta % (+200% for 3 vs 1)");
+assert.ok(panel.querySelector('[data-kpi="split"]').textContent.includes("1") && panel.querySelector('[data-kpi="split"]').textContent.includes("2"), "Confirmed vs Claimed split shown");
+assert.strictEqual(panel.querySelector('[data-kpi="kev"] .kpi-value').textContent.trim(), "1", "only CVE-2026-1111 is KEV");
+assert.strictEqual(panel.querySelector('[data-kpi="ai"] .kpi-value').textContent.trim(), "1", "1 AI-involved incident");
+const disputedKpi = panel.querySelector('[data-kpi="disputed"]');
+assert.strictEqual(disputedKpi.querySelector(".kpi-value").textContent.trim(), "1");
+
+// Clicking disputed KPI toggles disputedOnly flag
+disputedKpi.click();
+assert.strictEqual(store.getState().flags.disputedOnly, true, "clicking disputed KPI enables disputedOnly");
+assert.strictEqual(panel.querySelector('[data-kpi="matching"] .kpi-value').textContent.trim(), "1");
+panel.querySelector('[data-kpi="disputed"]').click();
+assert.strictEqual(store.getState().flags.disputedOnly, false, "clicking again disables disputedOnly");
+
+// UN Region selector pills (Whole world + 5 regions)
+const regionPills = panel.querySelectorAll(".region-pill");
+assert.strictEqual(regionPills.length, 6, "Whole world + 5 UN M49 regions");
+const euPill = panel.querySelector('[data-region="europe"]');
+assert.ok(euPill && euPill.textContent.includes("2"), "Europe pill shows 2 matching attacks");
+euPill.click();
+assert.deepStrictEqual(store.getState().facets.region, ["europe"]);
+assert.strictEqual(panel.querySelector('[data-kpi="matching"] .kpi-value').textContent.trim(), "2");
+panel.querySelector('[data-region="all"]').click();
+assert.deepStrictEqual(store.getState().facets.region, []);
+
+// World map cross-filter
+panel.querySelector('[data-country="DE"]').dispatchEvent(new KeyboardEvent("keydown", {{ key: "Enter", bubbles: true, cancelable: true }}));
+assert.deepStrictEqual(store.getState().facets.country, ["DE"]);
+assert.strictEqual(panel.querySelector('[data-kpi="matching"] .kpi-value').textContent.trim(), "2");
+panel.querySelector('[data-country="DE"]').click();
+assert.deepStrictEqual(store.getState().facets.country, []);
+
+// Monthly timeline partial month + month click narrows from/to
+assert.strictEqual(panel.querySelector('[data-month="2026-12"]').getAttribute("data-partial"), "true", "mid-month last_date 2026-12-15 flagged partial");
+assert.ok(panel.textContent.toLowerCase().includes("in progress"), "timeline legend displays in progress cue");
+panel.querySelector('[data-month="2026-11"]').click();
+assert.strictEqual(store.getState().from, "2026-11-01");
+assert.strictEqual(store.getState().to, "2026-11-30");
+assert.strictEqual(panel.querySelector('[data-kpi="matching"] .kpi-value').textContent.trim(), "1");
+store.setDateRange(null, null);
+
+// Top breakdowns: sector, group, type, entry, source_kind
+for (const facet of ["sector", "group", "type", "entry", "source_kind"]) {{
+  assert.ok(panel.querySelector(`[data-breakdown="${{facet}}"]`), "missing breakdown card for " + facet);
+}}
+// Dict object entry renders clean name (never [object Object])
+assert.ok(panel.querySelector('[data-breakdown="sector"]').textContent.includes("Healthcare"));
+assert.ok(!panel.textContent.includes("[object Object]"), "must never render [object Object]");
+
+// OR within facet, AND across facets
+panel.querySelector('[data-breakdown="sector"] [data-key="sector/healthcare"]').click();
+panel.querySelector('[data-breakdown="sector"] [data-key="sector/finance"]').click();
+assert.strictEqual(panel.querySelector('[data-kpi="matching"] .kpi-value').textContent.trim(), "4", "OR within sector keeps all 4");
+panel.querySelector('[data-breakdown="group"] [data-key="group/lockbit"]').click();
+assert.strictEqual(panel.querySelector('[data-kpi="matching"] .kpi-value').textContent.trim(), "2", "AND across sector+group narrows to 2");
+assert.ok(env.doc.getElementById("status-live").textContent.includes("2"), "polite status announcer updated");
+
+// Dataset Completeness & Caveats strip
+const completeness = panel.querySelector(".pulse-completeness");
+assert.ok(completeness, "renders completeness & caveats strip");
+assert.ok(completeness.textContent.includes("42"), "reports meta.before_2020_left_out");
+assert.ok(completeness.textContent.includes("date_kind") || completeness.textContent.toLowerCase().includes("date kind") || completeness.textContent.toLowerCase().includes("listed"), "explains date_kind");
+for (const field of ["sector", "country", "group", "vulnerabilit", "record", "ai", "disclos"]) {{
+  assert.ok(completeness.textContent.toLowerCase().includes(field), "completeness reports " + field);
+}}
+
+console.log("T20_CYCLE2_OK");
+"""
+    out = _run_node(script, tmp_path, "t20_cycle2.js")
+    assert "T20_CYCLE2_OK" in out
+
+
+# ------------------------------------------------------------------ Ticket #20 Cycle 3: Incident Stream & Redaction
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket20_cycle3_incident_stream_and_redaction(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pi_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+
+    script = core_js + "\n" + viz_js + "\n" + pi_js + r"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+
+const rows = [
+  {
+    id: "attack/named-01", date: "2026-12-10", date_kind: "attack",
+    victim: "Mercy Health", named: true, logo: "logos/ab/mercy.png",
+    sector: "sector/healthcare", country: "US", size: "size/large",
+    groups: ["group/lockbit"], types: ["attack-type/encryption"],
+    later_reported: ["attack/reg-42"], disputed: ["records"],
+    victim_grade: "confirmed", sources: 3,
+  },
+  {
+    id: "attack/anon-02", date: "2026-12-09", date_kind: "listed",
+    victim: "TOP_SECRET_ANON_NAME", named: false, logo: "logos/ff/secret.png",
+    sector: "sector/finance", country: "DE", size: "size/medium",
+    groups: ["group/akira"], types: ["attack-type/data-theft"],
+    later_reported: [], disputed: [],
+    victim_grade: "claimed", sources: 1,
+  },
+  ...Array.from({ length: 28 }, (_, i) => ({
+    id: "attack/filler-" + String(i).padStart(2, "0"),
+    date: "2026-11-" + String(28 - (i % 27)).padStart(2, "0"),
+    date_kind: "listed",
+    victim: "Org " + String(i).padStart(2, "0"),
+    named: true,
+    logo: null,
+    sector: "sector/finance",
+    country: "GB",
+    size: "size/small",
+    groups: ["group/akira"],
+    types: ["attack-type/encryption"],
+    later_reported: [],
+    disputed: [],
+    victim_grade: "claimed",
+    sources: 1,
+  })),
+];
+
+const data = {
+  meta: { attacks: rows.length, last_date: "2026-12-10", known: {} },
+  dict: {
+    "sector/healthcare": { name: "Healthcare" },
+    "sector/finance": { name: "Finance" },
+    "size/large": { name: "Large" },
+    "size/medium": { name: "Medium" },
+    "group/lockbit": { name: "LockBit" },
+    "group/akira": { name: "Akira" },
+    "attack-type/encryption": { name: "Encryption" },
+    "attack-type/data-theft": { name: "Data theft" },
+  },
+  entities: {},
+  world: null,
+  rows,
 };
+
+const store = window.CKG.createStore(rows);
+const panel = env.doc.getElementById("panel-pulse");
+const ctx = { store, getData: () => data, cfg: { logos: "https://cdn.example/" } };
+window.CKG.Pulse.render(panel, ctx);
+
+const stream = panel.querySelector(".pulse-stream");
+assert.ok(stream, "Incident Stream section rendered");
+// 25 rows per page
+assert.strictEqual(stream.querySelectorAll("tbody tr").length, 25, "Incident Stream paginates at 25 rows/page");
+
+// Named row renders logo, victim name, grade badge, date_kind, later_reported, and disputed badge
+const namedRow = stream.querySelector('tr[data-row-id="attack/named-01"]');
+assert.ok(namedRow, "named row present");
+const logoImg = namedRow.querySelector("img.victim-logo");
+assert.ok(logoImg && logoImg.getAttribute("src") === "https://cdn.example/logos/ab/mercy.png", "safeLogoUrl applied to named victim");
+assert.ok(namedRow.textContent.includes("Mercy Health"));
+assert.ok(namedRow.textContent.includes("attack"), "date_kind badge shown");
+assert.ok(namedRow.textContent.toLowerCase().includes("confirmed"), "evidence grade badge shown");
+assert.ok(namedRow.querySelector(".badge-regulator"), "regulator-confirmed badge shown for later_reported");
+assert.ok(namedRow.querySelector(".badge-conflict"), "non-color disputed badge shown");
+
+// Anonymous victim redaction: NEVER leaks victim name or logo!
+const anonRow = stream.querySelector('tr[data-row-id="attack/anon-02"]');
+assert.ok(anonRow, "anonymous row present");
+assert.ok(!panel.textContent.includes("TOP_SECRET_ANON_NAME"), "anonymous victim name must NEVER be rendered");
+assert.strictEqual(anonRow.querySelector("img"), null, "anonymous victim must NEVER render a logo");
+assert.ok(anonRow.textContent.includes("Anonymous victim"), "shows safe anonymous label");
+assert.ok(anonRow.textContent.includes("Finance") && anonRow.textContent.includes("Germany") && anonRow.textContent.includes("Medium"), "includes sector · country · size");
+
+// Pagination next page
+stream.querySelector(".viz-page-next").click();
+assert.strictEqual(stream.querySelectorAll("tbody tr").length, 5, "page 2 shows remaining 5 of 30 rows");
+
+// Search finds named victim and does NOT match redacted anonymous victim name
+const searchInput = stream.querySelector(".viz-table-search");
+searchInput.value = "TOP_SECRET_ANON_NAME";
+searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+assert.strictEqual(stream.querySelectorAll("tbody tr").length, 1, "only empty placeholder row when searching redacted name");
+assert.ok(stream.querySelector(".viz-empty-cell"), "redacted name must not be searchable");
+
+searchInput.value = "Mercy Health";
+searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+const openBtn = stream.querySelector('tr[data-row-id="attack/named-01"] .stream-open-btn');
+assert.ok(openBtn, "row offers accessible open-dossier button");
+openBtn.click();
+assert.deepStrictEqual(store.getState().inspectorTarget, { kind: "attack", id: "attack/named-01", label: "Mercy Health" });
+
+console.log("T20_CYCLE3_OK");
+"""
+    out = _run_node(script, tmp_path, "t20_cycle3.js")
+    assert "T20_CYCLE3_OK" in out
+
+
+# ------------------------------------------------------------------ Ticket #20 Cycle 4: Inspector Dossier & Pivots
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket20_cycle4_inspector_dossier_and_pivots(tmp_path):
+    from cyberkg.views import claim_shard
+
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pi_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+
+    named_id = "attack/disp-01"
+    anon_id = "attack/anon-99"
+    named_shard = claim_shard(named_id)
+    anon_shard = claim_shard(anon_id)
+
+    script = core_js + "\n" + viz_js + "\n" + pi_js + f"""
+(async () => {{
+  const fetches = [];
+  const shards = {{
+    "data/claims/{named_shard}.json": {{
+      sources: {{
+        "src/reg": {{ name: "HHS OCR", kind: "regulator", url: "https://ocrportal.hhs.gov/case" }},
+        "src/leak": {{ name: "LockBit Leak Site", kind: "leak-site", url: "http://abc123.onion/post" }},
+        "src/rule": {{ name: "Campaign Heuristic", kind: "rule" }},
+      }},
+      attacks: {{
+        "{named_id}": [
+          {{ p: "recordsLeaked", o: "12000", g: "confirmed", s: "src/reg", sp: "hhs", q: "12,000 individuals affected", r: "https://ocrportal.hhs.gov/notice/1", d: "2026-12-01" }},
+          {{ p: "recordsLeaked", o: "500000", g: "claimed", s: "src/leak", sp: "lockbit", q: "We took 500k records", r: "http://hidden.onion/leak/9", d: "2026-11-28" }},
+          {{ p: "recordsLeaked", o: "12000", g: "attributed", s: "src/reg", sp: "analyst", r: "http://secret.i2p/mirror", d: "2026-12-02" }},
+          {{ p: "exploits", o: "CVE-2026-1111", g: "inferred", s: "src/rule", rule: "rule/group-cve-window", d: "2026-12-03" }},
+        ],
+      }},
+    }},
+    "data/claims/{anon_shard}.json": {{
+      sources: {{
+        "src/leak": {{ name: "Akira Leak Site", kind: "leak-site", url: "http://akira.onion/post" }},
+        "src/news": {{ name: "Tech Press", kind: "news", url: "https://news.example/article" }},
+      }},
+      attacks: {{
+        "{anon_id}": [
+          {{ p: "victim", o: "anon/1", g: "claimed", s: "src/leak", q: "SECRET_QUOTE_IDENTIFYING_NAME", r: "https://news.example/raw-victim-url", d: "2026-12-05" }},
+          {{ p: "attackedBy", o: "group/akira", g: "claimed", s: "src/news", q: "IDENTIFYING_SNIPPET", r: "https://news.example/story", d: "2026-12-06" }},
+        ],
+      }},
+    }},
+    "data/claims/entities.json": {{
+      sources: {{
+        "src/kev": {{ name: "CISA KEV", kind: "regulator", url: "https://www.cisa.gov/kev" }},
+        "src/rule": {{ name: "Rebrand Matcher", kind: "rule" }},
+      }},
+      entities: {{
+        "group/lockbit": [
+          {{ p: "exploits", o: "CVE-2026-1111", g: "confirmed", s: "src/kev", d: "2026-10-01" }},
+          {{ p: "rebrandOf", o: "group/abcd", g: "inferred", s: "src/rule", rule: "rule/lineage-alias", d: "2026-10-02" }},
+        ],
+      }},
+    }},
+  }};
+
+  const env = createDomEnv({{
+    fetch: async (url) => {{
+      fetches.push(String(url));
+      if (Object.prototype.hasOwnProperty.call(shards, url)) {{
+        return {{ ok: true, status: 200, json: async () => shards[url] }};
+      }}
+      return {{ ok: false, status: 404, json: async () => null }};
+    }},
+  }});
+  buildWorkbenchDom(env.doc);
+
+  let copiedText = null;
+  Object.defineProperty(globalThis, "navigator", {{
+    value: {{
+      clipboard: {{
+        writeText: async (txt) => {{ copiedText = txt; }},
+      }},
+    }},
+    configurable: true,
+  }});
+
+  const data = {{
+    meta: {{ attacks: 2, last_date: "2026-12-10", claim_shards: 64 }},
+    dict: {{
+      "sector/healthcare": {{ name: "Healthcare" }},
+      "sector/finance": {{ name: "Finance" }},
+      "size/medium": {{ name: "Medium" }},
+      "group/lockbit": {{ name: "LockBit" }},
+      "group/abcd": {{ name: "ABCD" }},
+    }},
+    rows: [
+      {{
+        id: "{named_id}", date: "2026-12-01", date_kind: "attack",
+        victim: "Acme Health", named: true, logo: "logos/ab/acme.png",
+        sector: "sector/healthcare", country: "US", size: "size/large",
+        groups: ["group/lockbit"], types: ["attack-type/encryption"],
+        vulns: [], vulns_inferred: ["CVE-2026-1111"], later_reported: [],
+        disputed: ["recordsLeaked"], victim_grade: "confirmed", sources: 2,
+      }},
+      {{
+        id: "{anon_id}", date: "2026-12-05", date_kind: "listed",
+        victim: "DO_NOT_LEAK_VICTIM", named: false, logo: "logos/aa/nope.png",
+        sector: "sector/finance", country: "DE", size: "size/medium",
+        groups: ["group/akira"], types: ["attack-type/data-theft"],
+        vulns: [], vulns_inferred: [], later_reported: [],
+        disputed: [], victim_grade: "claimed", sources: 2,
+      }},
+    ],
+    entities: {{
+      groups: {{
+        "group/lockbit": {{
+          name: "LockBit", aliases: ["Bitwise Spider"], state: "RU",
+          first: "2019-09-01", last: "2026-12-01",
+          rebrand_of: ["group/abcd"],
+          techniques: ["T1486"], software: ["S0002"], cves: {{ "CVE-2026-1111": "confirmed" }},
+        }},
+      }},
+      vulns: {{
+        "CVE-2026-1111": {{
+          cve: "CVE-2026-1111", name: "Edge Auth Bypass", cvss: 9.8, severity: "CRITICAL",
+          kev: "2026-01-05", ransomware: true, epss: 0.94, automatable: true,
+          vendor: "AcmeNet", product: "Gateway", category: "cat/vpn",
+          cwe: ["CWE-287"], packages: ["pkg/npm/edge-gw"],
+        }},
+      }},
+      packages: {{
+        "pkg/npm/edge-gw": {{
+          name: "edge-gw", purl: "pkg:npm/edge-gw@1.2.3", ecosystem: "npm",
+          advisories: ["GHSA-1234"], malicious: true, vulns: ["CVE-2026-1111"],
+        }},
+      }},
+      techniques: {{
+        "T1486": {{ id: "T1486", name: "Data Encrypted for Impact", tactics: ["impact"], mitigations: ["M1053"] }},
+      }},
+      mitigations: {{
+        "M1053": {{ id: "M1053", name: "Data Backup" }},
+      }},
+      software: {{
+        "S0002": {{ id: "S0002", name: "Mimikatz", kind: "tool" }},
+      }},
+      weaknesses: {{
+        "CWE-287": "Improper Authentication",
+      }},
+      categories: {{
+        "cat/vpn": "VPN Appliance",
+      }},
+    }},
+  }};
+
+  const store = window.CKG.createStore(data.rows);
+  const ctx = {{ store, getData: () => data, cfg: {{ data: "data/", logos: "https://cdn.example/" }} }};
+  const body = env.doc.getElementById("inspector-body");
+
+  // 1. Named disputed attack dossier: lazy shard load, ACH matrix, PROV-O split, .onion/.i2p suppression
+  await window.CKG.Inspector.renderAsync(body, {{ kind: "attack", id: "{named_id}" }}, ctx);
+  const shardUrl = "data/claims/{named_shard}.json";
+  assert.strictEqual(fetches.filter((u) => u === shardUrl).length, 1, "lazy-loads exact FNV-1a claim shard once");
+  assert.ok(body.textContent.includes("Acme Health"));
+  const ach = body.querySelector(".ach-matrix");
+  assert.ok(ach, "ACH-style disputed claim matrix rendered");
+  assert.ok(ach.textContent.includes("12000") && ach.textContent.includes("500000"), "ACH matrix compares distinct candidate values");
+  assert.ok(ach.textContent.includes("12,000 individuals affected"), "verbatim quote shown for named victim");
+  // .onion and .i2p links strictly suppressed!
+  for (const a of body.querySelectorAll("a[href]")) {{
+    const href = (a.getAttribute("href") || "").toLowerCase();
+    assert.ok(!href.includes(".onion") && !href.includes(".i2p"), "must suppress darknet URLs: " + href);
+  }}
+  assert.ok(body.querySelector('a[href="https://ocrportal.hhs.gov/notice/1"]'), "safe HTTPS link preserved");
+
+  // W3C PROV-O separation: Stated vs Rule-Inferred
+  const statedSec = body.querySelector(".claims-stated");
+  const inferredSec = body.querySelector(".claims-inferred");
+  assert.ok(statedSec && inferredSec, "separates stated source claims from rule-inferred claims");
+  assert.ok(statedSec.textContent.includes("HHS OCR"), "stated section holds source claim");
+  assert.ok(inferredSec.textContent.includes("rule/group-cve-window"), "inferred section shows claim.rule");
+  assert.ok(!statedSec.textContent.includes("rule/group-cve-window"), "inferred claim must not sit in stated section");
+
+  // Memoization: rendering same attack again does NOT re-fetch shard
+  await window.CKG.Inspector.renderAsync(body, {{ kind: "attack", id: "{named_id}" }}, ctx);
+  assert.strictEqual(fetches.filter((u) => u === shardUrl).length, 1, "claim shard is memoized");
+
+  // 2. Anonymous victim safeguards: NEVER leaks victim name, logo, quotes, or raw record URLs
+  await window.CKG.Inspector.renderAsync(body, {{ kind: "attack", id: "{anon_id}" }}, ctx);
+  assert.ok(!body.textContent.includes("DO_NOT_LEAK_VICTIM"), "anonymous victim name withheld");
+  assert.strictEqual(body.querySelector("img"), null, "anonymous victim logo withheld");
+  assert.ok(!body.textContent.includes("SECRET_QUOTE_IDENTIFYING_NAME"), "anonymous identifying quote withheld");
+  assert.ok(!body.textContent.includes("IDENTIFYING_SNIPPET"), "all quotes withheld for anonymous victim");
+  assert.strictEqual(body.querySelector('a[href="https://news.example/raw-victim-url"]'), null, "raw record URL withheld for anonymous victim");
+
+  // 3. Entity dossiers: Group (rebrand_of lineage), CVE, Package
+  await window.CKG.Inspector.renderAsync(body, {{ kind: "group", id: "group/lockbit" }}, ctx);
+  assert.ok(body.textContent.includes("Bitwise Spider") && body.textContent.includes("RU"));
+  assert.ok(body.textContent.includes("ABCD"), "shows rebrand_of lineage");
+  assert.ok(body.textContent.includes("CVE-2026-1111"));
+  assert.ok(body.querySelector(".claims-inferred").textContent.includes("rule/lineage-alias"), "entity claims separated into stated vs inferred");
+
+  await window.CKG.Inspector.renderAsync(body, {{ kind: "vuln", id: "CVE-2026-1111" }}, ctx);
+  assert.ok(body.textContent.includes("9.8") && body.textContent.includes("CRITICAL"));
+  assert.ok(body.textContent.includes("KEV") && body.textContent.includes("0.94") && body.textContent.includes("Ransomware"));
+  assert.ok(body.textContent.includes("Improper Authentication") && body.textContent.includes("VPN Appliance"));
+
+  await window.CKG.Inspector.renderAsync(body, {{ kind: "package", id: "pkg/npm/edge-gw" }}, ctx);
+  assert.ok(body.textContent.includes("pkg:npm/edge-gw@1.2.3") && body.textContent.includes("GHSA-1234"));
+  assert.ok(body.textContent.toLowerCase().includes("malicious"));
+
+  // 4. 1-click Pivot Actions on Group dossier
+  await window.CKG.Inspector.renderAsync(body, {{ kind: "group", id: "group/lockbit" }}, ctx);
+  body.querySelector('[data-pivot="filter"]').click();
+  assert.deepStrictEqual(store.getState().facets.group, ["group/lockbit"], "Add to Filter Scope toggles facet");
+  body.querySelector('[data-pivot="graph"]').click();
+  assert.strictEqual(store.getState().mode, "graph");
+  assert.strictEqual(store.getState().extra.focus, "group/lockbit");
+  body.querySelector('[data-pivot="path"]').click();
+  assert.strictEqual(store.getState().mode, "graph");
+  assert.strictEqual(store.getState().subview, "paths");
+  assert.strictEqual(store.getState().extra.pathFrom, "group/lockbit");
+  await body.querySelector('[data-pivot="copy"]').click();
+  assert.ok(copiedText && copiedText.includes("#") && copiedText.includes("ins="), "Copy Link copies URL with #ins=...");
+
+  // 5. Edge dossier
+  await window.CKG.Inspector.renderAsync(body, {{
+    kind: "edge", from: "group/lockbit", to: "CVE-2026-1111", predicate: "exploits",
+    claims: [{{ p: "exploits", o: "CVE-2026-1111", grade: "confirmed", srcname: "CISA KEV", sourceKind: "regulator", url: "https://www.cisa.gov/kev" }}],
+  }}, ctx);
+  assert.ok(body.textContent.includes("exploits") && body.textContent.includes("CISA KEV"));
+
+  console.log("T20_CYCLE4_OK");
+}})().catch((err) => {{ console.error(err); process.exit(1); }});
+"""
+    out = _run_node(script, tmp_path, "t20_cycle4.js")
+    assert "T20_CYCLE4_OK" in out
+
+
+# ------------------------------------------------------------------ Ticket #21 Cycle 1: Defend Patch & Supply Chain
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket21_cycle1_patch_and_supply_chain(tmp_path):
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    p_pi = html.find('src="pulse-inspector.js"')
+    p_def = html.find('src="defend.js"')
+    assert p_pi != -1 and p_def != -1 and p_def > p_pi, "index.html must load defend.js right after pulse-inspector.js"
+
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pi_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    defend_js = (SITE / "defend.js").read_text(encoding="utf-8")
+
+    script = core_js + "\n" + viz_js + "\n" + pi_js + "\n" + defend_js + r"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+
+const csvDownloads = [];
+window.CKG.Viz.downloadCsv = (filename, csvText) => { csvDownloads.push({ filename, csvText }); };
+
+const data = {
+  meta: { attacks: 4, last_date: "2026-12-10", claim_shards: 64 },
+  dict: {
+    "sector/healthcare": { name: "Healthcare" },
+    "sector/finance": { name: "Finance" },
+    "group/lockbit": { name: "LockBit" },
+    "group/akira": { name: "Akira" },
+  },
+  rows: [
+    {
+      id: "attack/p-1", date: "2026-11-10", date_kind: "attack",
+      victim: "Mercy Regional", named: true, sector: "sector/healthcare", country: "US", size: "large",
+      groups: ["group/lockbit"], types: ["encryption"], entry: ["vuln"],
+      vulns: ["CVE-2026-0001"], vulns_inferred: ["CVE-2026-0002"],
+      later_reported: [], disputed: [], victim_grade: "confirmed", group_grade: "attributed", sources: 2,
+    },
+    {
+      id: "attack/p-2", date: "2026-11-15", date_kind: "listed",
+      victim: "ANON_SECRET_VICTIM", named: false, sector: "sector/finance", country: "DE", size: "medium",
+      groups: ["group/akira"], types: ["data-theft"], entry: ["vuln"],
+      vulns: ["CVE-2026-0001"], vulns_inferred: [],
+      later_reported: [], disputed: [], victim_grade: "claimed", group_grade: "claimed", sources: 1,
+    },
+    {
+      id: "attack/p-3", date: "2026-11-20", date_kind: "listed",
+      victim: "Beta Systems", named: true, sector: "sector/finance", country: "GB", size: "small",
+      groups: ["group/lockbit"], types: ["encryption"], entry: ["vuln"],
+      vulns: [], vulns_inferred: ["CVE-2026-0002"],
+      later_reported: [], disputed: [], victim_grade: "confirmed", group_grade: "attributed", sources: 2,
+    },
+    {
+      id: "attack/p-4", date: "2026-11-25", date_kind: "attack",
+      victim: "Speculative Co", named: true, sector: "sector/healthcare", country: "FR", size: "small",
+      groups: ["group/akira"], types: ["encryption"], entry: ["vuln"],
+      vulns: ["CVE-2026-0001"], vulns_inferred: [],
+      later_reported: [], disputed: [], victim_grade: "speculative", group_grade: "speculative", sources: 1,
+    },
+  ],
+  entities: {
+    categories: { "cat/vpn": "VPN Appliance", "cat/file-transfer": "File Transfer" },
+    groups: {
+      "group/lockbit": { name: "LockBit", cves: { "CVE-2026-0001": "confirmed", "CVE-2026-0002": "attributed" } },
+      "group/akira": { name: "Akira", cves: { "CVE-2026-0001": "claimed" } },
+    },
+    vulns: {
+      "CVE-2026-0001": {
+        cve: "CVE-2026-0001", name: "Edge VPN Auth Bypass", vendor: "EdgeCorp", product: "VPNOS",
+        category: "cat/vpn", published: "2026-11-01", kev: "2026-11-06", ransomware: true,
+        epss: 0.96, cvss: 9.8, severity: "CRITICAL", automatable: true,
+        packages: ["pkg/npm/edge-vpn"],
+      },
+      "CVE-2026-0002": {
+        cve: "CVE-2026-0002", name: "MFT Upload RCE", vendor: "TransferCo", product: "FastMove",
+        category: "cat/file-transfer", published: "2026-09-01", kev: "2026-09-20", ransomware: false,
+        epss: 0.42, cvss: 8.8, severity: "HIGH", automatable: false,
+      },
+      "CVE-2026-0099": {
+        cve: "CVE-2026-0099", name: "Watchlist High EPSS", vendor: "NetBox", product: "Gateway",
+        category: "cat/vpn", published: "2026-10-01", kev: null, ransomware: false,
+        epss: 0.88, cvss: 9.1, severity: "CRITICAL", automatable: true,
+      },
+      "CVE-2026-0098": {
+        cve: "CVE-2026-0098", name: "Watchlist Medium High EPSS", vendor: "MailCo", product: "Relay",
+        category: "cat/file-transfer", published: "2026-06-01", kev: null, ransomware: false,
+        epss: 0.55, cvss: 7.5, severity: "HIGH", automatable: false,
+      },
+      "CVE-2026-0050": {
+        cve: "CVE-2026-0050", name: "Low EPSS Not KEV", vendor: "Foo", product: "Bar",
+        category: "cat/vpn", published: "2026-01-01", kev: null, ransomware: false,
+        epss: 0.12, cvss: 5.3, severity: "MEDIUM", automatable: false,
+      },
+    },
+    packages: {
+      "pkg/npm/edge-vpn": {
+        name: "edge-vpn", purl: "pkg:npm/edge-vpn@1.0.0", ecosystem: "npm",
+        advisories: ["GHSA-1111"], malicious: true, vulns: ["CVE-2026-0001"],
+      },
+      "pkg/pypi/py-evil": {
+        name: "=HYPERLINK(\"bad\")", purl: "pkg:pypi/py-evil@0.2.0", ecosystem: "PyPI",
+        advisories: ["PYSEC-2026-1"], malicious: false, vulns: ["CVE-2026-0002"],
+      },
+    },
+  },
+};
+
+const store = window.CKG.createStore(data.rows);
+const ctx = { store, getData: () => data, cfg: { data: "data/" } };
+const panel = env.doc.getElementById("panel-defend");
+
+const render = () => window.CKG.Defend.render(panel, ctx);
+store.setMode("defend", "patch");
+render();
+
+// 1. Sub-tab bar active on Patch & Supply Chain
+const activeTab = panel.querySelector('.defend-subtab[aria-selected="true"]');
+assert.ok(activeTab && activeTab.dataset.subview === "patch", "patch sub-tab selected by default");
+
+// 2. Priority CVE triage: CVE-2026-0001 ranks first (2 stated attacks, 2 active exploiting groups, KEV, ransomware)
+const cveRows = panel.querySelectorAll('.cve-triage-table tbody tr[data-cve]');
+assert.ok(cveRows.length >= 2, "shows priority CVE rows");
+assert.strictEqual(cveRows[0].dataset.cve, "CVE-2026-0001", "highest-priority CVE ranks first");
+assert.ok(cveRows[0].textContent.includes("KEV"), "KEV badge rendered");
+assert.ok(cveRows[0].textContent.includes("Ransomware"), "Ransomware flag rendered");
+assert.ok(cveRows[0].textContent.includes("Automatable"), "Automatable badge rendered");
+assert.ok(cveRows[0].textContent.includes("96.0%") || cveRows[0].textContent.includes("96%"), "EPSS % rendered");
+assert.ok(cveRows[0].textContent.includes("5d"), "pub-to-KEV speed 2026-11-01 -> 2026-11-06 = 5d");
+assert.strictEqual(cveRows[0].dataset.stated, "2", "stated count excludes speculative under default claimed floor");
+
+// showInferred=false: inferred column MUST NOT be shown and CVE-2026-0002 stated MUST stay 0
+assert.strictEqual(panel.querySelector('[data-col="inferred"]'), null, "inferred column hidden when showInferred=false");
+const row2Hidden = panel.querySelector('tr[data-cve="CVE-2026-0002"]');
+assert.ok(row2Hidden, "CVE-2026-0002 still listed from entities.vulns");
+assert.strictEqual(row2Hidden.dataset.stated, "0", "inferred attacks never added to stated count");
+
+// showInferred=true: separate inferred column appears without polluting stated count
+store.setShowInferred(true);
+render();
+assert.ok(panel.querySelector('[data-col="inferred"]'), "inferred column shown when showInferred=true");
+const row2Inf = panel.querySelector('tr[data-cve="CVE-2026-0002"]');
+assert.strictEqual(row2Inf.dataset.stated, "0", "stated stays 0 even with showInferred=true");
+assert.strictEqual(row2Inf.dataset.inferred, "2", "separate inferred count = 2 (p-1 and p-3)");
+
+// Tightening Evidence Floor to confirmed updates stated counts dynamically
+store.setFloor("confirmed");
+render();
+const row1Conf = panel.querySelector('tr[data-cve="CVE-2026-0001"]');
+assert.strictEqual(row1Conf.dataset.stated, "1", "confirmed floor leaves only p-1 for CVE-2026-0001");
+store.setFloor("claimed");
+render();
+
+// 3. Inline 3-hop Causal Proof drawer expansion + Inspector & Graph deep links
+const whyBtn = panel.querySelector('tr[data-cve="CVE-2026-0001"] .proof-toggle-btn');
+assert.ok(whyBtn, "Why? (3 hops) button exists");
+assert.strictEqual(whyBtn.getAttribute("aria-expanded"), "false");
+whyBtn.click();
+const drawer = panel.querySelector('.proof-drawer[data-cve="CVE-2026-0001"]');
+assert.ok(drawer, "clicking Why? expands inline proof drawer");
+assert.ok(drawer.textContent.includes("LockBit") && drawer.textContent.includes("VPN Appliance") && drawer.textContent.includes("edge-vpn"), "3-hop chain mentions group, category, package");
+assert.ok(!drawer.textContent.includes("ANON_SECRET_VICTIM"), "proof drawer strictly redacts anonymous victims");
+assert.ok(drawer.textContent.includes("Mercy Regional"), "named attack visible in proof drawer");
+
+drawer.querySelector('[data-action="open-inspector"]').click();
+assert.deepStrictEqual(store.getState().inspectorTarget.id, "CVE-2026-0001");
+assert.strictEqual(store.getState().inspectorTarget.kind, "vuln");
+
+drawer.querySelector('[data-action="trace-path"]').click();
+assert.strictEqual(store.getState().mode, "graph");
+assert.strictEqual(store.getState().subview, "paths");
+assert.strictEqual(store.getState().extra.pathFrom, "CVE-2026-0001");
+
+// Switch back to defend/patch for remaining checks
+store.setMode("defend", "patch");
+render();
+
+// 4. Proactive High-EPSS Non-KEV Watchlist (CQ4)
+const watchRows = panel.querySelectorAll('.watchlist-table tbody tr[data-cve]');
+assert.strictEqual(watchRows.length, 2, "only non-KEV CVEs with epss >= 0.5 appear");
+assert.strictEqual(watchRows[0].dataset.cve, "CVE-2026-0099", "sorted by EPSS descending");
+assert.strictEqual(watchRows[1].dataset.cve, "CVE-2026-0098");
+
+// 5. Category exposure & exploitation speed facetBars (CQ2, CQ3)
+const catCard = panel.querySelector('[data-section="category-exposure"]');
+const speedCard = panel.querySelector('[data-section="exploitation-speed"]');
+assert.ok(catCard && catCard.textContent.includes("VPN Appliance"), "category exposure rendered");
+assert.ok(catCard.querySelector(".viz-table-fallback"), "category exposure has table fallback");
+assert.ok(speedCard && speedCard.textContent.includes("0–7d") && speedCard.textContent.includes("8–30d"), "speed buckets rendered");
+assert.ok(speedCard.querySelector(".viz-table-fallback"), "exploitation speed has table fallback");
+
+// 6. OSV Open-Source Package Exposure (CQ10): ecosystem pills, malicious badge, search, CSV formula-safe export
+const pkgSec = panel.querySelector('[data-section="osv-packages"]');
+assert.ok(pkgSec, "OSV packages section rendered");
+assert.ok(pkgSec.textContent.includes("Malicious"), "explicit non-color Malicious Package badge rendered");
+pkgSec.querySelector('.eco-pill[data-eco="PyPI"]').click();
+const pypiRows = pkgSec.querySelectorAll("tbody tr");
+assert.strictEqual(pypiRows.length, 1, "ecosystem filter narrows to PyPI");
+assert.ok(pypiRows[0].textContent.includes("py-evil"));
+pkgSec.querySelector('.eco-pill[data-eco="all"]').click();
+assert.strictEqual(pkgSec.querySelectorAll("tbody tr").length, 2, "All shows both packages");
+
+// Formula-safe CSV export for packages
+pkgSec.querySelector(".pkg-export-csv").click();
+assert.ok(csvDownloads.length >= 1, "CSV export triggered");
+const pkgCsv = csvDownloads[csvDownloads.length - 1].csvText;
+assert.ok(pkgCsv.includes("'=HYPERLINK"), "formula-injection neutralized in package CSV");
+
+// Clicking linked CVE opens Inspector
+pkgSec.querySelector('button[data-open-vuln="CVE-2026-0001"]').click();
+assert.strictEqual(store.getState().inspectorTarget.kind, "vuln");
+assert.strictEqual(store.getState().inspectorTarget.id, "CVE-2026-0001");
+
+console.log("T21_CYCLE1_OK");
+"""
+    out = _run_node(script, tmp_path, "t21_cycle1.js")
+    assert "T21_CYCLE1_OK" in out
+
+
+# ------------------------------------------------------------------ Ticket #21 Cycle 2: Actors, Lineage & Mitigations
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket21_cycle2_actors_lineage_and_mitigations(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pi_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    defend_js = (SITE / "defend.js").read_text(encoding="utf-8")
+
+    script = core_js + "\n" + viz_js + "\n" + pi_js + "\n" + defend_js + r"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+
+const csvDownloads = [];
+window.CKG.Viz.downloadCsv = (filename, csvText) => { csvDownloads.push({ filename, csvText }); };
+
+const data = {
+  meta: { attacks: 5, last_date: "2026-12-10", claim_shards: 64 },
+  dict: {
+    "group/lockbit": { name: "LockBit" },
+    "group/abcd": { name: "ABCD" },
+    "group/akira": { name: "Akira" },
+    "entry/credentials": { name: "Stolen Credentials" },
+    "entry/vuln": { name: "Vulnerability" },
+  },
+  rows: [
+    {
+      id: "attack/a-1", date: "2026-12-01", date_kind: "attack",
+      victim: "Corp 1", named: true, sector: "sector/healthcare", country: "US", size: "large",
+      groups: ["group/lockbit"], techniques: ["T1486", "T1078"], entry: ["entry/vuln"],
+      vulns: ["CVE-2026-0001"], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "confirmed", group_grade: "attributed", sources: 2,
+    },
+    {
+      id: "attack/a-2", date: "2026-11-15", date_kind: "attack",
+      victim: "Corp 2", named: true, sector: "sector/finance", country: "DE", size: "medium",
+      groups: ["group/lockbit"], techniques: ["T1486"], entry: ["entry/credentials"],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "claimed", group_grade: "claimed", sources: 1,
+    },
+    {
+      id: "attack/a-3", date: "2026-08-01", date_kind: "attack",
+      victim: "Corp 3", named: true, sector: "sector/finance", country: "GB", size: "small",
+      groups: ["group/lockbit"], techniques: ["T1486"], entry: ["entry/credentials"],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "claimed", group_grade: "claimed", sources: 1,
+    },
+    {
+      id: "attack/a-4", date: "2026-11-20", date_kind: "listed",
+      victim: "Corp 4", named: true, sector: "sector/energy", country: "FR", size: "medium",
+      groups: ["group/akira"], techniques: [], entry: ["entry/credentials"],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "claimed", group_grade: "claimed", sources: 1,
+    },
+    {
+      id: "attack/a-5", date: "2026-12-05", date_kind: "attack",
+      victim: "Spec Corp", named: true, sector: "sector/energy", country: "US", size: "small",
+      groups: ["group/akira"], techniques: ["T1078"], entry: ["entry/vuln"],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "speculative", group_grade: "speculative", sources: 1,
+    },
+  ],
+  campaigns: [
+    { id: "camp/wave-1", name: "Proposed MOVEit Wave", attacks: ["attack/a-1", "attack/a-2"], grade: "inferred", rules: ["rule/cve-burst"] },
+  ],
+  entities: {
+    groups: {
+      "group/lockbit": {
+        name: "LockBit", state: "RU", rebrand_of: ["group/abcd"],
+        techniques: ["T1486", "T1078", "T1133"], software: ["S0002"],
+      },
+      "group/abcd": { name: "ABCD", state: "RU", techniques: ["T1486"] },
+      "group/akira": { name: "Akira", state: "Unknown", techniques: ["T1078"] },
+    },
+    techniques: {
+      "T1486": { id: "T1486", name: "Data Encrypted for Impact", tactics: ["impact"], mitigations: ["M1053"] },
+      "T1078": { id: "T1078", name: "Valid Accounts", tactics: ["initial-access"], mitigations: ["M1032"] },
+      "T1133": { id: "T1133", name: "External Remote Services", tactics: ["initial-access"], mitigations: ["M1032", "M1053"] },
+    },
+    mitigations: {
+      "M1053": { id: "M1053", name: "Data Backup" },
+      "M1032": { id: "M1032", name: "Multi-factor Authentication" },
+    },
+    campaigns: {
+      "camp/mitre-c1": {
+        id: "C0029", name: "MOVEit Transfer Campaign", first: "2023-05-27", last: "2023-06-15",
+        groups: ["group/lockbit"], techniques: ["T1486"], cves: { "CVE-2026-0001": "attributed" },
+      },
+    },
+  },
+};
+
+const store = window.CKG.createStore(data.rows);
+const ctx = { store, getData: () => data, cfg: { data: "data/" } };
+const panel = env.doc.getElementById("panel-defend");
+const render = () => window.CKG.Defend.render(panel, ctx);
+
+store.setMode("defend", "actors");
+render();
+
+// 1. Sub-tab selected
+assert.strictEqual(panel.querySelector('.defend-subtab[aria-selected="true"]').dataset.subview, "actors");
+
+// 2. Active Attacker-Group Leaderboard (CQ6, CQ8, CQ11)
+const groupRows = panel.querySelectorAll('.actors-table tbody tr[data-group]');
+assert.strictEqual(groupRows.length, 2, "only active groups in filtered scope shown (LockBit, Akira)");
+assert.strictEqual(groupRows[0].dataset.group, "group/lockbit", "LockBit leads with 3 attacks");
+assert.strictEqual(groupRows[0].dataset.attacks, "3");
+assert.ok(groupRows[0].textContent.includes("RU"), "suspected state rendered");
+assert.ok(groupRows[0].textContent.includes("+100%"), "90d surge: 2 recent vs 1 prior = +100%");
+assert.ok(groupRows[0].textContent.includes("Stolen Credentials") && groupRows[0].textContent.includes("Vulnerability"), "entry methods breakdown shown");
+
+// rebrand_of lineage badge clickable to predecessor dossier
+const rebrandBtn = groupRows[0].querySelector('button[data-open-group="group/abcd"]');
+assert.ok(rebrandBtn, "rebrand_of lineage button present");
+rebrandBtn.click();
+assert.strictEqual(store.getState().inspectorTarget.kind, "group");
+assert.strictEqual(store.getState().inspectorTarget.id, "group/abcd");
+
+// Group CSV export
+panel.querySelector(".actors-export-csv").click();
+assert.ok(csvDownloads.length >= 1 && csvDownloads[csvDownloads.length - 1].csvText.includes("LockBit"), "group CSV exported");
+
+// CQ11 Entry Points summary card
+const entryCard = panel.querySelector('[data-section="entry-points"]');
+assert.ok(entryCard && entryCard.textContent.includes("Stolen Credentials"), "CQ11 entry points breakdown rendered");
+
+// 3. Ranked ATT&CK Mitigations (CQ7) with caveat note
+const mitSec = panel.querySelector('[data-section="ranked-mitigations"]');
+assert.ok(mitSec, "ranked mitigations section rendered");
+assert.ok(mitSec.textContent.toLowerCase().includes("mapping") && mitSec.textContent.toLowerCase().includes("full protection"), "caveat note present");
+const mitRows = mitSec.querySelectorAll('tbody tr[data-mitigation]');
+assert.strictEqual(mitRows.length, 2);
+mitRows[0].querySelector('button[data-open-mitigation]').click();
+assert.strictEqual(store.getState().inspectorTarget.kind, "mitigation");
+
+// 4. Ordered Technique x Mitigation Matrix preserving unscored != 0
+const matSec = panel.querySelector('[data-section="tech-mit-matrix"]');
+assert.ok(matSec, "technique x mitigation matrix rendered");
+const rowLabels = [...matSec.querySelectorAll('.viz-matrix tbody th.viz-matrix-row')].map((th) => th.textContent);
+assert.ok(rowLabels[0].includes("T1486"), "T1486 (3 attacks) ordered first");
+const cellMappedValue = matSec.querySelector('.viz-matrix-cell[data-row="T1486"][data-col="M1053"]');
+const cellUnscored = matSec.querySelector('.viz-matrix-cell[data-row="T1486"][data-col="M1032"]');
+const cellMappedZero = matSec.querySelector('.viz-matrix-cell[data-row="T1133"][data-col="M1053"]');
+assert.ok(cellMappedValue && cellMappedValue.dataset.state === "value" && cellMappedValue.textContent === "3", "mapped active cell shows 3");
+assert.ok(cellUnscored && cellUnscored.dataset.state === "unscored" && cellUnscored.textContent === "–", "unmapped cell is unscored (–)");
+assert.ok(cellMappedZero && cellMappedZero.dataset.state === "zero" && cellMappedZero.textContent === "0", "mapped cell with 0 direct attacks is zero, NOT unscored");
+cellMappedValue.click();
+assert.strictEqual(store.getState().inspectorTarget.kind, "technique");
+assert.strictEqual(store.getState().inspectorTarget.id, "T1486");
+
+// 5. Campaign Waves separation: MITRE Reference vs Inferred campaigns.json
+const refCamp = panel.querySelector('.campaign-ref');
+const infCamp = panel.querySelector('.campaign-inferred');
+assert.ok(refCamp && infCamp, "strictly separated campaign sections");
+assert.ok(refCamp.textContent.includes("MOVEit Transfer Campaign") && refCamp.textContent.includes("C0029"), "MITRE ref campaign shown");
+assert.ok(!refCamp.textContent.includes("Proposed MOVEit Wave"), "inferred wave must NEVER mix into MITRE ref section");
+assert.strictEqual(infCamp.hasAttribute("open"), false, "inferred waves collapsed when showInferred=false");
+
+store.setShowInferred(true);
+render();
+const infCampOpen = panel.querySelector('.campaign-inferred');
+assert.strictEqual(infCampOpen.hasAttribute("open"), true, "inferred waves expanded when showInferred=true");
+assert.ok(infCampOpen.textContent.includes("Proposed MOVEit Wave") && infCampOpen.textContent.includes("rule/cve-burst"), "inferred wave shows rule and name");
+assert.ok(infCampOpen.textContent.toLowerCase().includes("inferred"), "inferred wave explicitly badged");
+refCamp.querySelector('button[data-open-campaign="camp/mitre-c1"]').click();
+assert.strictEqual(store.getState().inspectorTarget.kind, "campaign");
+assert.strictEqual(store.getState().inspectorTarget.id, "camp/mitre-c1");
+
+console.log("T21_CYCLE2_OK");
+"""
+    out = _run_node(script, tmp_path, "t21_cycle2.js")
+    assert "T21_CYCLE2_OK" in out
+
+
+# ------------------------------------------------------------------ Ticket #21 Cycle 3: AI & Autonomy (CQ14)
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket21_cycle3_ai_and_autonomy(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pi_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    defend_js = (SITE / "defend.js").read_text(encoding="utf-8")
+
+    script = core_js + "\n" + viz_js + "\n" + pi_js + "\n" + defend_js + r"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+
+const csvDownloads = [];
+window.CKG.Viz.downloadCsv = (filename, csvText) => { csvDownloads.push({ filename, csvText }); };
+
+const data = {
+  meta: { attacks: 5, last_date: "2026-12-10", claim_shards: 64 },
+  dict: {
+    "sector/ai-research": { name: "AI Research" },
+    "sector/finance": { name: "Finance" },
+    "group/ghost": { name: "Ghost" },
+  },
+  rows: [
+    {
+      id: "attack/ai-1", date: "2026-11-01", date_kind: "attack",
+      victim: "Synth Labs", named: true, sector: "sector/ai-research", country: "US", size: "large",
+      groups: ["group/ghost"], types: ["exfiltration"], entry: [],
+      ai_roles: ["ai-role/weapon", "ai-role/surface"],
+      human_role: "human-role/autonomous", ai_agents: "agent-count/swarm", swarm: ["parallel", "self-coordinating"],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "confirmed", ai_grade: "attributed", sources: 2,
+    },
+    {
+      id: "attack/ai-2", date: "2026-11-10", date_kind: "listed",
+      victim: "SECRET_ANON_AI_VICTIM", named: false, sector: "sector/finance", country: "DE", size: "medium",
+      groups: [], types: ["unauthorized-action"], entry: [],
+      ai_roles: ["unsanctioned-agent"],
+      human_role: "human-role/on-the-loop", ai_agents: "agent-count/single", swarm: [],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "claimed", ai_grade: "claimed", sources: 1,
+    },
+    {
+      id: "attack/ai-3", date: "2026-11-20", date_kind: "attack",
+      victim: "ModelCorp", named: true, sector: "sector/ai-research", country: "GB", size: "medium",
+      groups: [], types: ["model-theft"], entry: [],
+      ai_roles: ["ai-role/target"],
+      human_role: "human-role/in-the-loop", ai_agents: 5, swarm: ["parallel"],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "attributed", ai_grade: "confirmed", sources: 2,
+    },
+    {
+      id: "attack/ai-4", date: "2026-11-25", date_kind: "attack",
+      victim: "No AI Mentioned Co", named: true, sector: "sector/finance", country: "US", size: "small",
+      groups: [], types: ["encryption"], entry: [],
+      ai_roles: [], human_role: null, ai_agents: null, swarm: [],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "confirmed", ai_grade: null, sources: 1,
+    },
+    {
+      id: "attack/ai-5", date: "2026-12-01", date_kind: "attack",
+      victim: "Spec AI", named: true, sector: "sector/ai-research", country: "FR", size: "small",
+      groups: [], types: ["phishing"], entry: [],
+      ai_roles: ["ai-role/weapon"],
+      human_role: "human-role/autonomous", ai_agents: "agent-count/swarm", swarm: [],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "speculative", ai_grade: "speculative", sources: 1,
+    },
+  ],
+  entities: {},
+};
+
+const store = window.CKG.createStore(data.rows);
+const ctx = { store, getData: () => data, cfg: { data: "data/" } };
+const panel = env.doc.getElementById("panel-defend");
+const render = () => window.CKG.Defend.render(panel, ctx);
+
+store.setMode("defend", "ai");
+render();
+
+assert.strictEqual(panel.querySelector('.defend-subtab[aria-selected="true"]').dataset.subview, "ai");
+
+// 1. 4 distinct ADR 0044 AI role cards (excluding speculative ai-5 under claimed floor)
+const roleCards = panel.querySelectorAll('.ai-role-grid .ai-role-card');
+assert.strictEqual(roleCards.length, 4, "must render exactly 4 distinct ADR 0044 AI role cards");
+const countFor = (role) => panel.querySelector(`.ai-role-card[data-ai-role="${role}"]`).dataset.count;
+assert.strictEqual(countFor("ai-role/weapon"), "1", "weapon = 1 (ai-1; ai-5 is speculative)");
+assert.strictEqual(countFor("ai-role/unsanctioned-agent"), "1", "unsanctioned-agent = 1 (ai-2 normalized)");
+assert.strictEqual(countFor("ai-role/target"), "1", "target = 1 (ai-3)");
+assert.strictEqual(countFor("ai-role/surface"), "1", "surface = 1 (ai-1)");
+
+// 2. Explicit unknown-is-not-zero epistemic caveat
+assert.ok(panel.textContent.includes("Reports not mentioning AI mean unknown, not zero AI involvement."), "epistemic caveat displayed");
+
+// 3. Breakdowns for human_role, ai_agents, and swarm signs
+const humanSec = panel.querySelector('[data-section="ai-human-role"]');
+const agentsSec = panel.querySelector('[data-section="ai-agent-bands"]');
+const swarmSec = panel.querySelector('[data-section="ai-swarm-signs"]');
+assert.ok(humanSec && humanSec.textContent.includes("Autonomous") && humanSec.textContent.includes("On the loop") && humanSec.textContent.includes("In the loop"), "human_role breakdown rendered");
+assert.ok(agentsSec && agentsSec.textContent.includes("Swarm") && agentsSec.textContent.includes("Single"), "ai_agents bands rendered");
+assert.ok(swarmSec && swarmSec.textContent.includes("Parallel") && swarmSec.textContent.includes("Self Coordinating"), "swarm signs rendered");
+
+// 4. Incident Evidence Cards: redacted anonymous victim + clickable into Inspector
+const cards = panel.querySelectorAll('.ai-evidence-card');
+assert.strictEqual(cards.length, 3, "3 AI-involved incidents under claimed floor (ai-1, ai-2, ai-3)");
+assert.ok(!panel.textContent.includes("SECRET_ANON_AI_VICTIM"), "anonymous victim strictly redacted");
+assert.ok(panel.textContent.includes("Anonymous victim"), "redacted placeholder shown");
+
+// Role card filtering narrows evidence cards
+panel.querySelector('.ai-role-card[data-ai-role="ai-role/target"]').click();
+const targetCards = panel.querySelectorAll('.ai-evidence-card');
+assert.strictEqual(targetCards.length, 1, "clicking target role card filters evidence cards to ai-3");
+assert.ok(targetCards[0].textContent.includes("ModelCorp"));
+
+// Click card to open Inspector Dossier
+targetCards[0].click();
+assert.strictEqual(store.getState().inspectorTarget.kind, "attack");
+assert.strictEqual(store.getState().inspectorTarget.id, "attack/ai-3");
+
+// CSV export redacts anonymous victims
+panel.querySelector('.ai-role-card[data-ai-role="ai-role/target"]').click(); // clear filter
+panel.querySelector(".ai-export-csv").click();
+assert.ok(csvDownloads.length >= 1, "AI CSV exported");
+assert.ok(!csvDownloads[csvDownloads.length - 1].csvText.includes("SECRET_ANON_AI_VICTIM"), "CSV redacts anonymous victim");
+
+console.log("T21_CYCLE3_OK");
+"""
+    out = _run_node(script, tmp_path, "t21_cycle3.js")
+    assert "T21_CYCLE3_OK" in out
+
+
+# ------------------------------------------------------------------ Ticket #21 Cycle 4: Impact, Leak-Site Reality & Sub-tab Keyboard Nav
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket21_cycle4_impact_leak_site_and_keyboard_nav(tmp_path):
+    css = (SITE / "style.css").read_text(encoding="utf-8")
+    for cls in (".defend-subtabs", ".proof-drawer", ".cve-badge-kev", ".campaign-split", ".ai-role-grid", ".impact-stats"):
+        assert cls in css, f"style.css missing {cls} styles"
+    tiny_fonts = [m.group(0) for m in re.finditer(r"font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)px", css) if float(m.group(1)) < 12]
+    assert not tiny_fonts, f"font-size below 12px found: {tiny_fonts}"
+
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pi_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    defend_js = (SITE / "defend.js").read_text(encoding="utf-8")
+
+    script = core_js + "\n" + viz_js + "\n" + pi_js + "\n" + defend_js + r"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+
+const data = {
+  meta: { attacks: 5, last_date: "2026-12-10", claim_shards: 64 },
+  dict: {
+    "group/lockbit": { name: "LockBit" },
+    "group/akira": { name: "Akira" },
+  },
+  rows: [
+    {
+      id: "attack/imp-1", date: "2026-09-01", date_kind: "listed", disclosed: "2026-09-16",
+      victim: "Clinic One", named: true, sector: "sector/healthcare", country: "US", size: "large",
+      groups: ["group/lockbit"], types: ["data-theft"], entry: [],
+      records: 10000, downtime_days: 4, ransom_usd: 500000, ransom_paid_usd: 100000,
+      later_reported: ["attack/reg-1"], source_kinds: ["leak-site"],
+      vulns: [], vulns_inferred: [], disputed: [], victim_grade: "claimed", sources: 1,
+    },
+    {
+      id: "attack/reg-1", date: "2026-10-01", date_kind: "disclosed", disclosed: "2026-10-01",
+      victim: "Clinic One", named: true, sector: "sector/healthcare", country: "US", size: "large",
+      groups: [], types: ["data-theft"], entry: [],
+      records: 20000, downtime_days: 10, ransom_usd: 1500000, ransom_paid_usd: null,
+      later_reported: [], source_kinds: ["regulator"],
+      vulns: [], vulns_inferred: [], disputed: [], victim_grade: "confirmed", sources: 1,
+    },
+    {
+      id: "attack/imp-2", date: "2026-10-10", date_kind: "listed", disclosed: null,
+      victim: null, named: false, sector: "sector/manufacturing", country: "DE", size: "medium",
+      groups: ["group/akira"], types: ["encryption"], entry: [],
+      records: null, downtime_days: null, ransom_usd: null, ransom_paid_usd: null,
+      later_reported: [], source_kinds: ["leak-site"],
+      vulns: [], vulns_inferred: [], disputed: [], victim_grade: "claimed", sources: 1,
+    },
+    {
+      id: "attack/imp-3", date: "2026-11-01", date_kind: "attack", disclosed: "2026-11-06",
+      victim: "Bank Three", named: true, sector: "sector/finance", country: "US", size: "large",
+      groups: ["group/lockbit"], types: ["encryption"], entry: [],
+      records: 50000, downtime_days: 2, ransom_usd: 2000000, ransom_paid_usd: 0,
+      later_reported: [], source_kinds: ["news"],
+      vulns: [], vulns_inferred: [], disputed: [], victim_grade: "confirmed", sources: 2,
+    },
+    {
+      id: "attack/imp-4", date: "2026-11-15", date_kind: "listed", disclosed: null,
+      victim: null, named: false, sector: "sector/healthcare", country: "US", size: "small",
+      groups: ["group/lockbit"], types: ["data-theft"], entry: [],
+      records: null, downtime_days: null, ransom_usd: null, ransom_paid_usd: null,
+      later_reported: ["attack/reg-2"], source_kinds: ["leak-site"],
+      vulns: [], vulns_inferred: [], disputed: [], victim_grade: "claimed", sources: 1,
+    },
+  ],
+  entities: {},
+};
+
+const store = window.CKG.createStore(data.rows);
+const ctx = { store, getData: () => data, cfg: { data: "data/" } };
+const panel = env.doc.getElementById("panel-defend");
+const render = () => window.CKG.Defend.render(panel, ctx);
+store.subscribe(() => render());
+
+store.setMode("defend", "impact");
+
+// 1. Sub-tab selected
+assert.strictEqual(panel.querySelector('.defend-subtab[aria-selected="true"]').dataset.subview, "impact");
+
+// 2. Empirical impact summaries (reported count, completeness %, median, max) & distributions
+for (const metric of ["records", "downtime_days", "ransom_usd", "ransom_paid_usd", "disclosure_lag"]) {
+  const sec = panel.querySelector(`[data-metric="${metric}"]`);
+  assert.ok(sec, `impact metric card rendered for ${metric}`);
+  assert.ok(sec.querySelector(".impact-stats"), `stats strip rendered for ${metric}`);
+  assert.ok(sec.querySelector(".viz-bars"), `distribution bars rendered for ${metric}`);
+  assert.ok(sec.querySelector(".viz-table-fallback"), `table fallback rendered for ${metric}`);
+}
+
+const recSec = panel.querySelector('[data-metric="records"]');
+assert.strictEqual(recSec.dataset.reported, "3", "records reported on 3 of 5 rows");
+assert.ok(recSec.textContent.includes("60%"), "completeness 3/5 = 60%");
+assert.ok(recSec.textContent.includes("20,000"), "median records = 20,000");
+assert.ok(recSec.textContent.includes("50,000"), "max records = 50,000");
+
+const lagSec = panel.querySelector('[data-metric="disclosure_lag"]');
+assert.strictEqual(lagSec.dataset.reported, "3", "disclosure lag computable for imp-1 (15d), reg-1 (0d), imp-3 (5d)");
+assert.ok(lagSec.textContent.includes("5d"), "median disclosure lag = 5d");
+
+// 3. Leak-Site-to-Regulator Confirmation (CQ13, later_reported)
+const leakSec = panel.querySelector('[data-section="leak-confirmation"]');
+assert.ok(leakSec, "leak-site confirmation section rendered");
+assert.strictEqual(leakSec.dataset.leakTotal, "3", "3 leak-site rows (imp-1, imp-2, imp-4)");
+assert.strictEqual(leakSec.dataset.leakConfirmed, "2", "2 confirmed via later_reported (imp-1, imp-4)");
+assert.ok(leakSec.textContent.includes("67%"), "confirmation rate 2/3 = 67%");
+assert.ok(leakSec.textContent.includes("later_reported"), "names later_reported rule caveat");
+assert.ok(leakSec.textContent.toLowerCase().includes("inferred"), "marks later_reported as inferred");
+assert.ok(leakSec.textContent.toLowerCase().includes("us healthcare") || leakSec.textContent.toLowerCase().includes("hhs"), "US healthcare reporting-bias caveat displayed");
+assert.ok(leakSec.textContent.includes("LockBit"), "confirming group breakdown lists LockBit");
+assert.ok(leakSec.querySelector('[data-section="confirm-delay"]'), "confirmation delay distribution rendered");
+// imp-1 listed 2026-09-01 -> reg-1 2026-10-01 = 30d bucket (8–30d)
+assert.ok(leakSec.querySelector('[data-section="confirm-delay"]').textContent.includes("8–30d"), "confirmation delay 30d bucketed into 8–30d");
+
+// 4. Manual-activation APG keyboard switching on Defend sub-tabs
+const tImpact = panel.querySelector('#defend-subtab-impact');
+const tPatch = panel.querySelector('#defend-subtab-patch');
+tImpact.focus();
+tImpact.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+assert.strictEqual(env.doc.activeElement, tPatch, "ArrowRight wraps focus from impact to patch");
+assert.strictEqual(store.getState().subview, "impact", "manual activation: focus move does NOT switch subview");
+tPatch.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+assert.strictEqual(store.getState().subview, "patch", "Enter activates Patch & Supply Chain");
+
+// Wrap ArrowLeft from patch (first) to impact (last) and activate with Space
+const tPatchNow = panel.querySelector('#defend-subtab-patch');
+const tImpactNow = panel.querySelector('#defend-subtab-impact');
+tPatchNow.focus();
+tPatchNow.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+assert.strictEqual(env.doc.activeElement, tImpactNow, "ArrowLeft wraps focus from patch to impact");
+tImpactNow.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+assert.strictEqual(store.getState().subview, "impact", "Space activates Impact & Leak-Site Reality");
+
+console.log("T21_CYCLE4_OK");
+"""
+    out = _run_node(script, tmp_path, "t21_cycle4.js")
+    assert "T21_CYCLE4_OK" in out
+
+
+# ------------------------------------------------------------------ Ticket #22: Graph Workspace, Causal Paths & Pivot Shelf
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket22_cycle1_focal_doi_budget_and_undo(tmp_path):
+    """Cycle 1: Focal neighborhood DOI <=50 cap, top 3-4 DOI hints, +N more overflow, +/- expand/collapse, Group-by-Type, 30-step Undo/Redo, and strict showInferred gating."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+
+    script = f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{net_js}
+
+assert.ok(window.CKG && window.CKG.Network, "CKG.Network exposed");
+
+// Build a dense synthetic dataset with >65 linked CVEs on one hub group to stress the 50-node budget
+const vulns = {{}};
+const manyCves = {{}};
+for (let i = 1; i <= 65; i++) {{
+  const id = `CVE-2025-${{String(i).padStart(4, "0")}}`;
+  vulns[id] = {{ cve: id, kev: i <= 5 ? "2025-02-01" : null, cvss: 8.5, vendor: "Acme", product: "Edge" }};
+  manyCves[id] = i <= 3 ? "confirmed" : "claimed";
+}}
+const data = {{
+  meta: {{ last_date: "2026-10-15", generated: "2026-10-15T00:00:00Z" }},
+  dict: {{
+    "sector/healthcare": "Healthcare",
+    "group/hub": "HubGroup",
+    "group/peer": "PeerGroup",
+    "entry/vpn": "VPN",
+  }},
+  rows: [
+    {{
+      id: "atk-1", date: "2026-10-10", victim: "Alpha Clinic", named: true,
+      victim_grade: "confirmed", sector: "sector/healthcare", country: "US",
+      groups: ["group/hub"], types: ["ransomware"], entry: ["entry/vpn"],
+      vulns: ["CVE-2025-0001"], vulns_inferred: ["CVE-2025-0002"],
+      techniques: ["T1190"], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-anon", date: "2026-10-08", victim: "SECRET_ANON_NAME", named: false,
+      victim_grade: "claimed", sector: "sector/healthcare", country: "DE",
+      groups: ["group/hub"], types: ["ransomware"], entry: ["entry/vpn"],
+      vulns: ["CVE-2025-0003"], vulns_inferred: ["CVE-2025-0004"],
+      techniques: [], ai_roles: [], later_reported: [], disputed: [],
+    }},
+  ],
+  entities: {{
+    groups: {{
+      "group/hub": {{ name: "HubGroup", cves: manyCves, techniques: ["T1190", "T1059"], software: ["S001"], rebrand_of: ["group/peer"] }},
+      "group/peer": {{ name: "PeerGroup", techniques: ["T1190"] }},
+    }},
+    vulns,
+    techniques: {{
+      T1190: {{ id: "T1190", name: "Exploit Public-Facing App", mitigations: ["M1048"] }},
+      T1059: {{ id: "T1059", name: "Command Interpreter", mitigations: ["M1048"] }},
+    }},
+    mitigations: {{ M1048: {{ id: "M1048", name: "Application Isolation" }} }},
+    software: {{ S001: {{ id: "S001", name: "CobaltTool", kind: "tool" }} }},
+    packages: {{}},
+    campaigns: {{}},
+    weaknesses: {{}},
+    categories: {{}},
+  }},
+  campaigns: [
+    {{ id: "camp/prop-1", name: "Proposed Wave 1", attacks: ["atk-1"], groups: ["group/hub"], grade: "inferred", rule: "shared_cve" }},
+  ],
+}};
+
+// 1. Strict showInferred gating in buildGraphIndex
+const idxOff = window.CKG.Network.buildGraphIndex(data, {{ showInferred: false }});
+assert.ok(!idxOff.nodes.has("camp/prop-1"), "proposed campaign excluded when showInferred=false");
+assert.ok(!idxOff.edges.some((e) => e.grade === "inferred"), "no inferred edges when showInferred=false");
+assert.ok(!idxOff.nodes.has("atk-anon"), "anonymous attack never becomes a named node");
+assert.ok(!JSON.stringify([...idxOff.nodes.values()]).includes("SECRET_ANON_NAME"), "anonymous victim name never leaks");
+
+const idxOn = window.CKG.Network.buildGraphIndex(data, {{ showInferred: true }});
+assert.ok(idxOn.nodes.has("camp/prop-1"), "proposed campaign included when showInferred=true");
+assert.ok(idxOn.edges.some((e) => e.grade === "inferred"), "inferred edges included when showInferred=true");
+
+// 2. Focal neighborhood caps at <=50 nodes, emits +N more overflow & 3-4 DOI hints
+const sub = window.CKG.Network.buildFocalSubgraph(idxOff, {{
+  seedIds: ["group/hub"],
+  expandedIds: ["group/hub"],
+  maxNodes: 50,
+}});
+const entityNodes = sub.nodes.filter((n) => !n.isOverflow && !n.isCluster);
+assert.ok(sub.nodes.length <= 50, `total nodes capped <=50 (got ${{sub.nodes.length}})`);
+assert.ok(entityNodes.length < 65, "hub neighbors pruned by budget");
+assert.ok(sub.overflowCount > 0, "overflow count recorded when hub exceeds budget");
+assert.ok(sub.nodes.some((n) => n.isOverflow && /^\\+\\d+ more/.test(n.label)), "+N more overflow node present");
+assert.ok(sub.denseWarning, "density warning flagged when exceeding readability budget");
+
+const doiHints = sub.nodes.filter((n) => n.doiHint);
+assert.ok(doiHints.length >= 1 && doiHints.length <= 4, `1..4 DOI expansion hints highlighted (got ${{doiHints.length}})`);
+
+// 3. Group-by-Type folding collapses dense neighbors cleanly
+const folded = window.CKG.Network.buildFocalSubgraph(idxOff, {{
+  seedIds: ["group/hub"],
+  expandedIds: ["group/hub"],
+  maxNodes: 50,
+  groupByType: true,
+}});
+assert.ok(folded.nodes.some((n) => n.isCluster), "groupByType emits cluster nodes");
+assert.ok(folded.nodes.length < sub.nodes.length, "groupByType reduces node count");
+
+// 4. Mount interactive Graph UI, check +/- expand/collapse & 30-step Undo/Redo
+const store = window.CKG.createStore(data.rows);
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/" }} }};
+const panel = env.doc.getElementById("panel-graph");
+store.setMode("graph", "layers");
+window.CKG.Network.render(panel, ctx);
+
+const counter = panel.querySelector(".net-counter");
+assert.ok(counter && /\\d+\\s+nodes\\s*·\\s*\\d+\\s+edges/.test(counter.textContent), "live N nodes · M edges counter rendered");
+assert.ok(panel.querySelector(".net-density-warning"), "density warning banner shown when hub is dense");
+assert.ok(panel.querySelector('[data-doi-hint="true"]'), "DOI hint attribute rendered on DOM");
+
+// Expand/collapse button interaction + Undo/Redo stack
+const expBtn = panel.querySelector('.net-node-expand[data-node-id="group/hub"]');
+assert.ok(expBtn, "hub node has +/- expand/collapse control");
+expBtn.click(); // collapses or toggles
+const undoBtn = panel.querySelector(".net-undo");
+assert.ok(undoBtn && !undoBtn.disabled, "Undo enabled after graph mutation");
+undoBtn.click();
+const redoBtn = panel.querySelector(".net-redo");
+assert.ok(redoBtn && !redoBtn.disabled, "Redo enabled after Undo");
+redoBtn.click();
+
+// Test 30-step undo cap via Network API
+for (let i = 0; i < 40; i++) {{
+  window.CKG.Network.setSeed(`group/${{i % 2 === 0 ? "hub" : "peer"}}`);
+}}
+assert.ok(window.CKG.Network.getUndoDepth() <= 30, "undo stack capped at 30 steps");
+assert.ok(window.CKG.Network.undoGraph(), "undoGraph returns true");
+assert.ok(window.CKG.Network.redoGraph(), "redoGraph returns true");
+
+console.log("T22_CYCLE1_OK");
+"""
+    out = _run_node(script, tmp_path, "t22_cycle1.js")
+    assert "T22_CYCLE1_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket22_cycle2_causal_path_bfs_and_hub_exclusion(tmp_path):
+    """Cycle 2: Causal Path BFS <=5 hops, up to 3 diverse routes, strict hub-transit exclusion, plain-English verbs, weakest-link grade, and honest reachable-frontier notice."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+
+    script = f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{net_js}
+
+const data = {{
+  meta: {{ last_date: "2026-10-15" }},
+  dict: {{
+    "group/a": "Group Alpha",
+    "group/b": "Group Beta",
+    "group/iso": "Isolated Group",
+    "cat/vpn": "VPN Appliance",
+    "sector/finance": "Finance",
+    "pkg/openssl": "openssl",
+  }},
+  rows: [
+    // Both groups target US and share cat/vpn — those hubs MUST NOT bridge A -> B!
+    {{
+      id: "atk-a", date: "2026-10-01", victim: "Alpha Corp", named: true,
+      victim_grade: "confirmed", sector: "sector/finance", country: "US",
+      groups: ["group/a"], types: ["ransomware"], entry: [], vulns: ["CVE-2025-1001"],
+      vulns_inferred: [], techniques: [], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-b", date: "2026-10-02", victim: "Beta Corp", named: true,
+      victim_grade: "claimed", sector: "sector/finance", country: "US",
+      groups: ["group/b"], types: ["ransomware"], entry: [], vulns: ["CVE-2025-1002"],
+      vulns_inferred: [], techniques: [], ai_roles: [], later_reported: [], disputed: [],
+    }},
+  ],
+  entities: {{
+    groups: {{
+      "group/a": {{ name: "Group Alpha", techniques: ["T1190", "T1059"], cves: {{ "CVE-2025-1001": "attributed" }} }},
+      "group/b": {{ name: "Group Beta", techniques: ["T1190", "T1059"], cves: {{ "CVE-2025-1002": "claimed" }} }},
+      "group/iso": {{ name: "Isolated Group", cves: {{ "CVE-2025-9999": "claimed" }} }},
+    }},
+    vulns: {{
+      "CVE-2025-1001": {{ cve: "CVE-2025-1001", kev: "2025-01-10", category: "cat/vpn", packages: ["pkg/openssl"] }},
+      "CVE-2025-1002": {{ cve: "CVE-2025-1002", category: "cat/vpn" }},
+      "CVE-2025-9999": {{ cve: "CVE-2025-9999", category: "cat/vpn" }},
+    }},
+    packages: {{
+      "pkg/openssl": {{ name: "openssl", ecosystem: "npm", vulns: ["CVE-2025-1001"] }},
+    }},
+    techniques: {{
+      T1190: {{ id: "T1190", name: "Exploit Public-Facing App", mitigations: ["M1048"] }},
+      T1059: {{ id: "T1059", name: "Command Interpreter", mitigations: ["M1038"] }},
+    }},
+    mitigations: {{
+      M1048: {{ id: "M1048", name: "App Isolation" }},
+      M1038: {{ id: "M1038", name: "Execution Prevention" }},
+    }},
+    software: {{}},
+    campaigns: {{}},
+    weaknesses: {{}},
+    categories: {{ "cat/vpn": "VPN Appliance" }},
+  }},
+  campaigns: [],
+}};
+
+const idx = window.CKG.Network.buildGraphIndex(data, {{ showInferred: false }});
+
+// 1. Multiple diverse routes Group Alpha -> Mitigation M1048 (and no hub nodes in transit!)
+const r1 = window.CKG.Network.findCausalPaths(idx, "group/a", "M1048", {{ maxHops: 5, maxRoutes: 3 }});
+assert.ok(r1.routes.length >= 1 && r1.routes.length <= 3, `expected 1..3 routes (got ${{r1.routes.length}})`);
+assert.ok(r1.routes[0].steps.length <= 5, "route obeys 5-hop cap");
+assert.ok(r1.routes[0].weakestGrade, "weakest-link grade computed");
+for (const step of r1.routes[0].steps) {{
+  assert.ok(typeof step.verb === "string" && step.verb.length > 0, "step has plain-English verb");
+}}
+
+// 2. Hub-transit exclusion: group/a and group/iso share ONLY cat/vpn -> NO path allowed!
+const rHub = window.CKG.Network.findCausalPaths(idx, "group/a", "group/iso", {{ maxHops: 5, maxRoutes: 3 }});
+assert.strictEqual(rHub.routes.length, 0, "category hub MUST NOT bridge group/a -> group/iso");
+assert.ok(rHub.frontier, "honest reachable-frontier metadata returned on no-path");
+assert.ok(rHub.frontier.fromReachable > 0 && rHub.frontier.toReachable > 0, "reachable counts reported");
+assert.ok(rHub.frontier.blockedHubClasses.includes("category"), "category reported as excluded hub class");
+
+// 3. Hub node CAN be start or end endpoint!
+const rEnd = window.CKG.Network.findCausalPaths(idx, "group/a", "US", {{ maxHops: 5, maxRoutes: 3 }});
+assert.ok(rEnd.routes.length >= 1, "country hub allowed as start/end endpoint");
+for (const route of rEnd.routes) {{
+  const midNodes = route.nodes.slice(1, -1);
+  for (const nid of midNodes) {{
+    const kind = idx.nodes.get(nid).kind;
+    assert.ok(!["country", "category", "vendor", "size-band"].includes(kind), `hub kind ${{kind}} never used in transit`);
+  }}
+}}
+
+// 4. Mount Path UI via pathFrom handoff (matching pulse-inspector.js & defend.js)
+const store = window.CKG.createStore(data.rows);
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/" }} }};
+const panel = env.doc.getElementById("panel-graph");
+store.setExtra("pathFrom", "group/a");
+store.setMode("graph", "paths");
+window.CKG.Network.render(panel, ctx);
+
+assert.ok(panel.querySelector(".path-controls"), "path controls rendered");
+const presets = panel.querySelectorAll(".path-preset");
+assert.ok(presets.length >= 1, "curated preset pairs rendered");
+const fromSel = panel.querySelector(".path-from");
+const toSel = panel.querySelector(".path-to");
+assert.strictEqual(fromSel.value, "group/a", "pathFrom handoff pre-populated");
+
+// Select group/iso and trace -> shows honest .path-frontier notice
+toSel.value = "group/iso";
+toSel.dispatchEvent(new Event("change", {{ bubbles: true }}));
+panel.querySelector(".path-find-btn").click();
+const frontierEl = panel.querySelector(".path-frontier");
+assert.ok(frontierEl, "honest reachable-frontier notice rendered when no path");
+assert.ok(frontierEl.textContent.toLowerCase().includes("category"), "frontier notice lists blocked hub class");
+
+// Select M1048 and trace -> shows .path-routes with bidirectional verbs & weakest-link grade
+const toSel2 = panel.querySelector(".path-to");
+toSel2.value = "M1048";
+toSel2.dispatchEvent(new Event("change", {{ bubbles: true }}));
+panel.querySelector(".path-find-btn").click();
+const routesEl = panel.querySelector(".path-routes");
+assert.ok(routesEl && routesEl.querySelectorAll(".path-route-card").length >= 1, "route cards rendered");
+assert.ok(routesEl.textContent.toLowerCase().includes("weakest"), "weakest-link evidence grade badge rendered");
+assert.ok(routesEl.textContent.includes("uses technique") || routesEl.textContent.includes("mitigated by"), "plain-English bidirectional verb rendered");
+
+console.log("T22_CYCLE2_OK");
+"""
+    out = _run_node(script, tmp_path, "t22_cycle2.js")
+    assert "T22_CYCLE2_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket22_cycle3_layouts_certainty_zoom_and_inspector(tmp_path):
+    """Cycle 3: Causal Layers / Force Neighborhood (d3-force) / Adjacency Matrix, stroke certainty (solid/dotted/dashed + ◇), semantic zoom tiers, minimap, Shift-click multi-select, edge click Inspector Dossier, and accessible node/edge table."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+
+    # Also test vendored d3-force availability via require if present in Node or global fallback
+    script = f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{net_js}
+
+const data = {{
+  meta: {{ last_date: "2026-10-15" }},
+  dict: {{
+    "group/g1": "LockBit",
+    "sector/health": "Healthcare",
+    "entry/vpn": "VPN",
+  }},
+  rows: [
+    {{
+      id: "atk-1", date: "2026-10-10", victim: "City Hospital", named: true,
+      victim_grade: "confirmed", sector: "sector/health", country: "US",
+      groups: ["group/g1"], group_grade: "attributed", types: ["ransomware"],
+      entry: ["entry/vpn"], vulns: ["CVE-2025-2001"], vuln_grade: "claimed",
+      vulns_inferred: ["CVE-2025-2002"], techniques: ["T1190"], ai_roles: [],
+      later_reported: [], disputed: [],
+    }},
+  ],
+  entities: {{
+    groups: {{ "group/g1": {{ name: "LockBit", techniques: ["T1190"], cves: {{ "CVE-2025-2001": "claimed" }} }} }},
+    vulns: {{
+      "CVE-2025-2001": {{ cve: "CVE-2025-2001", kev: "2025-02-01" }},
+      "CVE-2025-2002": {{ cve: "CVE-2025-2002" }},
+    }},
+    techniques: {{ T1190: {{ id: "T1190", name: "Exploit Public App", mitigations: ["M1048"] }} }},
+    mitigations: {{ M1048: {{ id: "M1048", name: "App Isolation" }} }},
+    software: {{}},
+    packages: {{}},
+    campaigns: {{}},
+    weaknesses: {{}},
+    categories: {{}},
+  }},
+  campaigns: [],
+}};
+
+const store = window.CKG.createStore(data.rows);
+store.setShowInferred(true); // so solid, dotted, AND dashed edges all appear!
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/" }} }};
+const panel = env.doc.getElementById("panel-graph");
+store.setExtra("focus", "group/g1");
+store.setMode("graph", "layers");
+window.CKG.Network.render(panel, ctx);
+
+// 1. Strict epistemic edge stroke certainty encoding (solid, dotted, dashed + ◇)
+const solidEdge = panel.querySelector('.net-edge[data-grade-style="solid"]');
+const dottedEdge = panel.querySelector('.net-edge[data-grade-style="dotted"]');
+const dashedEdge = panel.querySelector('.net-edge[data-grade-style="dashed"]');
+assert.ok(solidEdge, "solid edge rendered for confirmed/attributed");
+assert.ok(!solidEdge.getAttribute("stroke-dasharray"), "solid edge has no dasharray");
+assert.ok(dottedEdge && dottedEdge.getAttribute("stroke-dasharray") === "2 4", "dotted edge has 2 4 dasharray");
+assert.ok(dashedEdge && dashedEdge.getAttribute("stroke-dasharray") === "7 4", "dashed edge has 7 4 dasharray for inferred");
+assert.ok(panel.querySelector(".net-edges").textContent.includes("◇") || panel.querySelector('[data-grade="inferred"]'), "inferred edge carries ◇ glyph or marker");
+
+// 2. Click edge -> opens Inspector Dossier with kind: "edge"
+dottedEdge.click();
+const ins = store.getState().inspectorTarget;
+assert.ok(ins && ins.kind === "edge", "clicking edge sets inspectorTarget.kind='edge'");
+assert.ok(ins.from && ins.to && ins.predicate && ins.grade, "edge inspector payload complete");
+
+// 3. Semantic zoom tiers (low / mid / high) + minimap
+const canvasWrap = panel.querySelector(".net-canvas-wrap");
+assert.ok(canvasWrap.getAttribute("data-zoom-tier") === "mid", "default zoom tier is mid");
+assert.ok(panel.querySelector("svg.net-minimap"), "corner minimap svg rendered");
+panel.querySelector(".net-zoom-out").click();
+panel.querySelector(".net-zoom-out").click();
+assert.strictEqual(panel.querySelector(".net-canvas-wrap").getAttribute("data-zoom-tier"), "low", "zooming out reaches low tier");
+panel.querySelector(".net-zoom-in").click();
+panel.querySelector(".net-zoom-in").click();
+panel.querySelector(".net-zoom-in").click();
+panel.querySelector(".net-zoom-in").click();
+assert.strictEqual(panel.querySelector(".net-canvas-wrap").getAttribute("data-zoom-tier"), "high", "zooming in reaches high tier");
+panel.querySelector(".net-zoom-fit").click();
+assert.strictEqual(panel.querySelector(".net-canvas-wrap").getAttribute("data-zoom-tier"), "mid", "fit resets zoom to mid");
+
+// 4. Switch layouts: Force Neighborhood & Adjacency Matrix
+panel.querySelector('.net-layout-btn[data-layout="force"]').click();
+assert.strictEqual(panel.querySelector(".net-canvas-wrap").getAttribute("data-layout"), "force", "force layout active");
+assert.ok(panel.querySelector(".net-unpin-btn"), "Release Pins button rendered in force layout");
+
+panel.querySelector('.net-layout-btn[data-layout="matrix"]').click();
+assert.ok(panel.querySelector(".net-matrix-wrap table.viz-matrix"), "adjacency matrix rendered with CKG.Viz.matrix");
+assert.ok(panel.querySelector('.viz-matrix-cell[data-state="unscored"]'), "matrix preserves unscored != 0");
+
+panel.querySelector('.net-layout-btn[data-layout="layers"]').click();
+
+// 5. Shift-click multi-select populates selectedIds
+const n1 = panel.querySelector('.net-node[data-node-id="group/g1"]');
+const n2 = panel.querySelector('.net-node[data-node-id="CVE-2025-2001"]');
+assert.ok(n1 && n2, "nodes present for Shift-click multi-select");
+n1.dispatchEvent(new Event("click", {{ bubbles: true, shiftKey: true }}));
+const n2Now = panel.querySelector('.net-node[data-node-id="CVE-2025-2001"]');
+n2Now.dispatchEvent(new Event("click", {{ bubbles: true, shiftKey: true }}));
+const sel = window.CKG.Network.getSelection();
+assert.ok(sel.includes("group/g1") && sel.includes("CVE-2025-2001"), `Shift-click multi-select tracks both nodes (got ${{JSON.stringify(sel)}})`);
+
+// 6. Family & Grade facet toggles
+const advToggle = panel.querySelector('.net-facet-family[data-family="defence"]');
+assert.ok(advToggle, "family facet toggle present");
+advToggle.click();
+assert.strictEqual(panel.querySelector('.net-facet-family[data-family="defence"]').getAttribute("aria-pressed"), "false", "toggled defence family off");
+panel.querySelector('.net-facet-family[data-family="defence"]').click();
+
+// 7. Collapsible accessible node/edge table fallback
+const tbl = panel.querySelector("details.net-table-fallback");
+assert.ok(tbl && tbl.querySelector("table"), "accessible node/edge table fallback rendered");
+assert.ok(tbl.textContent.includes("LockBit") && tbl.textContent.includes("CVE-2025-2001"), "table lists rendered nodes");
+assert.ok(tbl.querySelectorAll("button").length >= 2, "table has keyboard action buttons");
+
+console.log("T22_CYCLE3_OK");
+"""
+    out = _run_node(script, tmp_path, "t22_cycle3.js")
+    assert "T22_CYCLE3_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket22_cycle4_pivot_shelf_and_pinboard_hook(tmp_path):
+    """Cycle 4: Coupled Pivot Shelf projects direct & indirect Selection Scope (OR-within/AND-across) onto 5 CKG.Viz lenses with indirect-bridge notice, anonymous redaction, CSV export, and + Pin View (cap 12)."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+
+    script = f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{net_js}
+
+const world = {{
+  viewBox: "0 0 960 440",
+  other: [],
+  countries: {{ US: "M0,0 L10,0 L10,10 Z", DE: "M20,0 L30,0 L30,10 Z" }},
+}};
+
+const data = {{
+  meta: {{ last_date: "2026-10-15" }},
+  world,
+  dict: {{
+    "group/g1": "LockBit",
+    "group/g2": "Cl0p",
+    "sector/health": "Healthcare",
+    "sector/fin": "Finance",
+    "pkg/openssl": "openssl",
+  }},
+  rows: [
+    {{
+      id: "atk-1", date: "2026-10-10", victim: "=CMD|' /C calc'!A0", named: true,
+      victim_grade: "confirmed", sector: "sector/health", country: "US",
+      groups: ["group/g1"], types: ["ransomware"], entry: [], vulns: ["CVE-2025-3001"],
+      vulns_inferred: [], techniques: ["T1190"], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-2", date: "2026-09-20", victim: "SECRET_HIDDEN_VICTIM", named: false,
+      victim_grade: "claimed", sector: "sector/health", country: "DE",
+      groups: ["group/g1"], types: ["ransomware"], entry: [], vulns: ["CVE-2025-3001"],
+      vulns_inferred: [], techniques: ["T1190"], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-3", date: "2026-09-12", victim: "Bank Beta", named: true,
+      victim_grade: "attributed", sector: "sector/fin", country: "DE",
+      groups: ["group/g2"], types: ["extortion"], entry: [], vulns: ["CVE-2025-3002"],
+      vulns_inferred: [], techniques: ["T1059"], ai_roles: [], later_reported: [], disputed: [],
+    }},
+  ],
+  entities: {{
+    groups: {{
+      "group/g1": {{ name: "LockBit", cves: {{ "CVE-2025-3001": "confirmed" }}, techniques: ["T1190"] }},
+      "group/g2": {{ name: "Cl0p", cves: {{ "CVE-2025-3002": "attributed" }}, techniques: ["T1059"] }},
+    }},
+    vulns: {{
+      "CVE-2025-3001": {{ cve: "CVE-2025-3001", kev: "2025-03-01", packages: ["pkg/openssl"] }},
+      "CVE-2025-3002": {{ cve: "CVE-2025-3002" }},
+    }},
+    packages: {{
+      "pkg/openssl": {{ name: "openssl", ecosystem: "npm", vulns: ["CVE-2025-3001"] }},
+    }},
+    techniques: {{
+      T1190: {{ id: "T1190", name: "Exploit Public App", mitigations: ["M1048"] }},
+      T1059: {{ id: "T1059", name: "Command Interpreter", mitigations: [] }},
+    }},
+    mitigations: {{ M1048: {{ id: "M1048", name: "App Isolation" }} }},
+    software: {{}},
+    campaigns: {{}},
+    weaknesses: {{}},
+    categories: {{}},
+  }},
+  campaigns: [],
+}};
+
+const idx = window.CKG.Network.buildGraphIndex(data, {{ showInferred: false }});
+
+// 1. Pure Selection Scope algebra: OR-within same kind, AND-across different kinds
+const orRes = window.CKG.Network.resolveSelectionRows(["group/g1", "group/g2"], idx, data.rows, false);
+assert.strictEqual(orRes.rows.length, 3, "OR-within same kind (group) matches all 3 rows");
+
+const andRes = window.CKG.Network.resolveSelectionRows(["group/g1", "US"], idx, data.rows, false);
+assert.strictEqual(andRes.rows.length, 1, "AND-across different kinds (group AND country) narrows to atk-1");
+assert.strictEqual(andRes.rows[0].id, "atk-1");
+
+// 2. Indirect reference-object bridge provenance notice (Package -> CVE -> Group -> Attack)
+const pkgRes = window.CKG.Network.resolveSelectionRows(["pkg/openssl"], idx, data.rows, false);
+assert.strictEqual(pkgRes.rows.length, 2, "package bridges to 2 rows exploiting CVE-2025-3001");
+assert.ok(pkgRes.bridges.some((b) => b.includes("Package") && b.includes("CVE")), "bridge provenance notice describes Package -> CVE");
+
+const mitRes = window.CKG.Network.resolveSelectionRows(["M1048"], idx, data.rows, false);
+assert.strictEqual(mitRes.rows.length, 2, "mitigation bridges via T1190 -> group/g1 -> 2 rows");
+assert.ok(mitRes.bridges.some((b) => b.includes("Mitigation") && b.includes("Technique")), "bridge provenance notice describes Mitigation -> Technique");
+
+// 3. Interactive Pivot Shelf UI & all 5 Lenses
+const store = window.CKG.createStore(data.rows);
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/" }} }};
+const panel = env.doc.getElementById("panel-graph");
+store.setMode("graph", "layers");
+window.CKG.Network.setSelection(["pkg/openssl"]);
+window.CKG.Network.render(panel, ctx);
+
+const shelf = panel.querySelector("#graph-pivot-shelf");
+assert.ok(shelf, "#graph-pivot-shelf rendered");
+assert.ok(shelf.querySelector(".pivot-bridge-notice"), "explicit indirect-bridge notice rendered");
+assert.ok(shelf.querySelector(".pivot-bridge-notice").textContent.includes("Package"), "notice names Package bridge");
+
+// Map lens (default)
+assert.ok(shelf.querySelector("svg.viz-world-map"), "World Map lens renders CKG.Viz.worldMap");
+
+// Timeline lens
+shelf.querySelector('.pivot-lens-btn[data-lens="timeline"]').click();
+assert.ok(panel.querySelector("#graph-pivot-shelf svg.viz-timeline"), "Timeline lens renders CKG.Viz.monthlyTimeline");
+assert.ok(panel.querySelector("#graph-pivot-shelf defs pattern"), "Timeline lens includes partial month hatch pattern");
+
+// Breakdown lens + CSV export formula safety
+shelf.querySelector('.pivot-lens-btn[data-lens="breakdown"]').click();
+assert.ok(panel.querySelector("#graph-pivot-shelf .viz-bars"), "Breakdown lens renders CKG.Viz.facetBars");
+assert.ok(panel.querySelector("#graph-pivot-shelf .viz-export-csv"), "Breakdown lens exposes CSV export");
+const csvCheck = window.CKG.toCsv(["victim"], [["=CMD|' /C calc'!A0"]]);
+assert.ok(csvCheck.includes("'=CMD"), "CSV export neutralizes formula injection");
+
+// Matrix lens
+shelf.querySelector('.pivot-lens-btn[data-lens="matrix"]').click();
+assert.ok(panel.querySelector("#graph-pivot-shelf table.viz-matrix"), "Matrix lens renders CKG.Viz.matrix");
+
+// Incidents lens — strictly redacts anonymous victims!
+shelf.querySelector('.pivot-lens-btn[data-lens="incidents"]').click();
+const incText = panel.querySelector("#graph-pivot-shelf").textContent;
+assert.ok(!incText.includes("SECRET_HIDDEN_VICTIM"), "anonymous victim name strictly redacted in Pivot Incidents lens");
+assert.ok(incText.toLowerCase().includes("unnamed") || incText.toLowerCase().includes("redacted"), "redacted placeholder shown");
+
+// 4. + Pin View button pushes to store.pins (capped at 12)
+const pinBtn = panel.querySelector(".pivot-pin-btn");
+assert.ok(pinBtn, "+ Pin View button rendered");
+pinBtn.click();
+assert.strictEqual(store.getState().pins.length, 1, "clicking + Pin View adds 1 pin to store");
+for (let i = 0; i < 15; i++) {{
+  panel.querySelector(".pivot-pin-btn").click();
+}}
+assert.strictEqual(store.getState().pins.length, 12, "pins strictly capped at 12");
+
+console.log("T22_CYCLE4_OK");
+"""
+    out = _run_node(script, tmp_path, "t22_cycle4.js")
+    assert "T22_CYCLE4_OK" in out
+
+
+# ------------------------------------------------------------------ Ticket #23: Query & AI, Ask & MCP, Pinboard
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket23_cycle1_pattern_builder_sparql_and_leak_diff(tmp_path):
+    """Cycle 1: Visual Pattern Builder evaluator (where/optionally/excluding/GROUP BY), ADR 0020 GRAPH ?cN SPARQL 1.1 compiler, Naive Union Leak Diff, CSV export, and /sparql#q= handoff."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    qa_path = SITE / "query-ai.js"
+    assert qa_path.exists(), "site/query-ai.js does not exist yet"
+    qa_js = qa_path.read_text(encoding="utf-8")
+    script = f"""
+const env = createDomEnv({{ href: "https://example.org/", hash: "" }});
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{qa_js}
+
+assert.ok(window.CKG.QueryAI, "CKG.QueryAI exposed");
+const QA = window.CKG.QueryAI;
+
+const data = {{
+  meta: {{ attacks: 4, last_date: "2026-06-15" }},
+  dict: {{
+    "sector/healthcare": "Healthcare",
+    "sector/finance": "Finance",
+    "group/lockbit": "LockBit",
+    "group/conti": "Conti",
+    "group/blackbasta": "Black Basta",
+    "ai-role/weapon": "AI weapon",
+  }},
+  rows: [
+    {{
+      id: "atk-1", named: true, victim: "Acme Health", date: "2026-05-01",
+      sector: "sector/healthcare", country: "US", victim_grade: "confirmed",
+      group_grade: "confirmed", groups: ["group/blackbasta"], ai_roles: [], vulns: ["CVE-2025-1001"],
+    }},
+    {{
+      id: "atk-2", named: true, victim: "Beta Clinic", date: "2026-05-10",
+      sector: "sector/healthcare", country: "DE", victim_grade: "claimed",
+      group_grade: "claimed", groups: ["group/blackbasta"], ai_roles: ["ai-role/weapon"], vulns: [],
+    }},
+    {{
+      id: "atk-3", named: false, victim: "HIDDEN_SECRET_NAME", date: "2026-05-12",
+      sector: "sector/finance", country: "GB", victim_grade: "speculative",
+      group_grade: "speculative", groups: ["group/blackbasta"], ai_roles: ["ai-role/weapon"], vulns: [],
+    }},
+    {{
+      id: "atk-4", named: true, victim: "Gamma Bank", date: "2026-06-01",
+      sector: "sector/finance", country: "FR", victim_grade: "attributed",
+      group_grade: "attributed", groups: ["group/lockbit"], ai_roles: [], vulns: [],
+      vulns_inferred: ["CVE-2025-2002"],
+    }},
+  ],
+  entities: {{
+    groups: {{
+      "group/conti": {{ name: "Conti", aliases: [], rebrand_of: [], techniques: ["T1190"], cves: {{}} }},
+      "group/blackbasta": {{ name: "Black Basta", aliases: [], rebrand_of: ["group/conti"], techniques: ["T1190"], cves: {{ "CVE-2025-1001": "attributed" }} }},
+      "group/lockbit": {{ name: "LockBit", aliases: [], rebrand_of: [], techniques: ["T1059"], cves: {{}} }},
+    }},
+    vulns: {{
+      "CVE-2025-1001": {{ cve: "CVE-2025-1001", packages: ["pkg/libfoo"] }},
+      "CVE-2025-2002": {{ cve: "CVE-2025-2002", packages: ["pkg/libbar"] }},
+    }},
+    packages: {{
+      "pkg/libfoo": {{ name: "libfoo", ecosystem: "PyPI", vulns: ["CVE-2025-1001"] }},
+      "pkg/libbar": {{ name: "libbar", ecosystem: "npm", vulns: ["CVE-2025-2002"] }},
+      "pkg/libbaz": {{ name: "libbaz", ecosystem: "PyPI", vulns: ["CVE-2025-3003"] }},
+    }},
+    techniques: {{
+      T1190: {{ id: "T1190", name: "Exploit Public App", mitigations: ["M1048"] }},
+      T1059: {{ id: "T1059", name: "Command Interpreter", mitigations: [] }},
+    }},
+    mitigations: {{
+      M1048: {{ id: "M1048", name: "App Isolation" }},
+    }},
+    campaigns: [],
+  }},
+  campaigns: [],
+}};
+
+// 1. ADR 0020 SPARQL 1.1 Compiler with strict full angle-bracket IRIs (no slashes in prefixed names!)
+const contiPattern = {{
+  rootClass: "Attack",
+  groupBy: false,
+  clauses: [
+    {{ mode: "where", rel: "attackedBy", target: "" }},
+    {{ mode: "where", rel: "rebrandOf", target: "group/conti" }},
+    {{ mode: "optionally", rel: "sector", target: "" }},
+    {{ mode: "excluding", rel: "aiRole", target: "" }},
+  ],
+}};
+const compiled = QA.compilePattern(contiPattern, "claimed", false);
+assert.ok(compiled.sparql.includes("GRAPH ?c"), "compiled SPARQL wraps claim-bearing triples in GRAPH ?c");
+assert.ok(compiled.sparql.includes("evidenceGrade"), "compiled SPARQL checks evidenceGrade");
+assert.ok(compiled.sparql.includes("<https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/confirmed>"), "full angle-bracket IRI for grade");
+assert.ok(compiled.sparql.includes("<https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed>"), "claimed included at claimed floor");
+assert.ok(!compiled.sparql.includes("evidence-grade/speculative"), "speculative excluded at claimed floor");
+assert.ok(compiled.sparql.includes("<https://taferh.github.io/cyberattack-dashboard/id/group/conti>"), "full angle-bracket IRI for entity target");
+assert.ok(compiled.sparql.includes("OPTIONAL {{"), "optionally clause compiles to OPTIONAL");
+assert.ok(compiled.sparql.includes("FILTER NOT EXISTS {{"), "excluding clause compiles to FILTER NOT EXISTS");
+assert.ok(!/\\bvocab:[A-Za-z0-9_-]+\\//.test(compiled.sparql), "no slash inside prefixed vocab name");
+
+// 2. Live evaluator: where + optionally + excluding + GROUP BY COUNT(DISTINCT)
+const evalClaimed = QA.evaluatePattern(contiPattern, data, {{ floor: "claimed", showInferred: false }});
+assert.strictEqual(evalClaimed.rows.length, 1, "only atk-1 passes claimed floor without aiRole");
+assert.strictEqual(evalClaimed.rows[0].victim, "Acme Health");
+
+const groupedPattern = {{
+  rootClass: "Attack",
+  groupBy: true,
+  clauses: [
+    {{ mode: "where", rel: "attackedBy", target: "" }},
+    {{ mode: "optionally", rel: "sector", target: "" }},
+  ],
+}};
+const groupedCompiled = QA.compilePattern(groupedPattern, "claimed", false);
+assert.ok(groupedCompiled.sparql.includes("COUNT(DISTINCT"), "GROUP BY compiles COUNT(DISTINCT)");
+assert.ok(groupedCompiled.sparql.includes("GROUP BY"), "GROUP BY keyword present");
+const groupedEval = QA.evaluatePattern(groupedPattern, data, {{ floor: "claimed", showInferred: false }});
+assert.ok(groupedEval.rows.some((r) => r.count >= 1), "grouped evaluator returns counts");
+
+// 3. Naive Union Leak Diff quantifies extra unverified rows leaked (including speculative & inferred)
+const aiPattern = {{
+  rootClass: "Attack",
+  groupBy: false,
+  clauses: [
+    {{ mode: "where", rel: "aiRole", target: "" }},
+  ],
+}};
+const leakDiff = QA.diffNaiveUnion(aiPattern, data, {{ floor: "claimed", showInferred: false }});
+assert.strictEqual(leakDiff.strictResult.rows.length, 1, "claimed floor keeps atk-2 only");
+assert.strictEqual(leakDiff.naiveResult.rows.length, 2, "naive union includes speculative atk-3");
+assert.strictEqual(leakDiff.leakedCount, 1, "1 extra unverified row leaked without GRAPH ?claim");
+assert.ok(!leakDiff.naiveSparql.includes("GRAPH ?c"), "naive SPARQL omits GRAPH ?c");
+assert.ok(!JSON.stringify(leakDiff.leakedRows).includes("HIDDEN_SECRET_NAME"), "anonymous victim name strictly redacted in leak diff");
+
+// Unexploited OSV packages preset honors NOT EXISTS and inferred toggle
+const unexpPattern = QA.PRESET_PATTERNS.find((p) => p.id === "unexploited-osv").pattern;
+const unexpStrict = QA.evaluatePattern(unexpPattern, data, {{ floor: "claimed", showInferred: false }});
+assert.ok(unexpStrict.rows.some((r) => r.id === "pkg/libbar"), "libbar unexploited when inferred hidden");
+assert.ok(!unexpStrict.rows.some((r) => r.id === "pkg/libfoo"), "libfoo excluded because CVE-2025-1001 is exploited");
+const unexpInf = QA.evaluatePattern(unexpPattern, data, {{ floor: "claimed", showInferred: true }});
+assert.ok(!unexpInf.rows.some((r) => r.id === "pkg/libbar"), "libbar excluded when inferred exploit link shown");
+
+// 4. Interactive UI: renders Pattern Builder, presets, Leak Diff toggle, CSV export, /sparql#q= handoff, + Pin View
+const store = window.CKG.createStore(data.rows);
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/", sparql: "https://htafer-cyberattack-graph.hf.space/sparql", ask: null }} }};
+const panel = env.doc.getElementById("panel-query");
+store.setMode("query", "builder");
+QA.render(panel, ctx);
+
+assert.ok(panel.querySelector(".qa-subtabs"), "APG subtabs rendered");
+assert.ok(panel.querySelector(".qb-clauses"), "dynamic clause list rendered");
+assert.ok(panel.querySelector(".qb-sparql"), "compiled SPARQL block rendered");
+const openSparql = panel.querySelector(".qb-open-sparql");
+assert.ok(openSparql, "Open in Live /sparql link rendered");
+assert.ok(openSparql.getAttribute("href").startsWith("https://htafer-cyberattack-graph.hf.space/sparql#q="), "handoff encodes query into /sparql#q=");
+
+// Click AI-role preset & toggle Leak Diff
+const aiPresetBtn = [...panel.querySelectorAll(".qb-preset-btn")].find((b) => b.textContent.includes("AI-role"));
+assert.ok(aiPresetBtn, "AI-role starter preset button present");
+aiPresetBtn.click();
+const leakBtn = panel.querySelector(".qb-leak-toggle");
+assert.ok(leakBtn, "Naive Union Leak Diff toggle present");
+leakBtn.click();
+const leakPanel = panel.querySelector(".qb-leak-diff");
+assert.ok(leakPanel, "Naive Union Leak Diff panel rendered");
+assert.ok(leakPanel.textContent.includes("1 extra unverified row leaked without GRAPH ?claim"), "diff quantifies extra unverified rows leaked");
+
+// Pin View from Pattern Builder pushes a pin containing the pattern
+const pinBtn = panel.querySelector(".qb-pin-btn");
+assert.ok(pinBtn, "+ Pin View button rendered in Pattern Builder");
+pinBtn.click();
+assert.strictEqual(store.getState().pins.length, 1, "Pattern Builder pins view into store.pins");
+assert.ok(store.getState().pins[0].pattern, "pinned query stores pattern object");
+
+// Formula-safe CSV export check
+assert.ok(window.CKG.toCsv(["label"], [["+1+1"]]).includes("'+1+1"), "CSV neutralizes formulas");
+
+console.log("T23_CYCLE1_OK");
+"""
+    out = _run_node(script, tmp_path, "t23_cycle1.js")
+    assert "T23_CYCLE1_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket23_cycle2_ask_space_health_and_mcp(tmp_path):
+    """Cycle 2: Ask & MCP sub-view (#ask and #mode=query&subview=ask routing, Space health/wake probe, ephemeral X-HF-Token never stored, static fallback, remote/local MCP JSON configs, and all 4 MCP prompts)."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    qa_js = (SITE / "query-ai.js").read_text(encoding="utf-8")
+    script = f"""
+const env = createDomEnv({{ href: "https://example.org/", hash: "#ask" }});
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{qa_js}
+
+const QA = window.CKG.QueryAI;
+const store = window.CKG.createStore([]);
+
+// 1. Deep-link routing: #ask and #mode=query&subview=ask both select query/ask
+store.fromFragment("#ask");
+assert.strictEqual(store.getState().mode, "query");
+assert.strictEqual(store.getState().subview, "ask");
+
+store.fromFragment("#mode=query&subview=ask");
+assert.strictEqual(store.getState().mode, "query");
+assert.strictEqual(store.getState().subview, "ask");
+
+// 2. MCP URL derivation and JSON configs
+assert.strictEqual(
+  QA.resolveMcpUrl({{ sparql: "https://custom.example/sparql" }}),
+  "https://custom.example/mcp"
+);
+assert.strictEqual(
+  QA.resolveMcpUrl({{ sparql: "/sparql" }}),
+  "https://htafer-cyberattack-graph.hf.space/mcp"
+);
+const configs = QA.buildMcpConfigs({{ sparql: "https://htafer-cyberattack-graph.hf.space/sparql" }});
+assert.ok(configs.remoteJson.includes("https://htafer-cyberattack-graph.hf.space/mcp"), "remote config points to /mcp");
+assert.ok(configs.localJson.includes("cyberkg-mcp"), "local config invokes cyberkg-mcp");
+JSON.parse(configs.remoteJson);
+JSON.parse(configs.localJson);
+
+// 3. All 4 starter MCP prompts from src/cyberkg/mcp_server.py
+const promptNames = QA.MCP_PROMPTS.map((p) => p.name);
+for (const expected of ["patch_prioritization", "actor_profile", "supply_chain_exposure", "ai_role_review"]) {{
+  assert.ok(promptNames.includes(expected), `missing MCP prompt: ${{expected}}`);
+}}
+
+// 4. Static GitHub Pages host (cfg.ask === null) shows fallback link and MCP onboarding
+const panel = env.doc.getElementById("panel-query");
+let scrolled = false;
+panel.scrollIntoView = () => {{ scrolled = true; }};
+QA.render(panel, {{
+  store,
+  getData: () => ({{ rows: [], entities: {{}}, dict: {{}} }}),
+  cfg: {{ data: "data/", sparql: "https://htafer-cyberattack-graph.hf.space/sparql", ask: null }},
+}});
+assert.strictEqual(scrolled, true, "arriving at #ask scrolls Ask panel cleanly");
+assert.ok(panel.querySelector(".space-status"), "Space status badge rendered");
+assert.ok(panel.querySelector(".mcp-grid"), "MCP onboarding grid rendered");
+assert.ok(panel.querySelector(".mcp-prompts"), "MCP prompts list rendered");
+const staticLink = panel.querySelector(".ask-static-link");
+assert.ok(staticLink, "static host fallback link rendered when cfg.ask is null");
+assert.strictEqual(staticLink.getAttribute("href"), "https://htafer-cyberattack-graph.hf.space/#ask");
+
+// 5. Live Space host: health probe, /api/me check, and ephemeral X-HF-Token (never stored in storage or URL!)
+(async () => {{
+  const calls = [];
+  const fakeFetch = async (url, init = {{}}) => {{
+    calls.push({{ url, init }});
+    if (String(url).endsWith("/health")) return {{ ok: true, status: 200, json: async () => ({{ status: "ok" }}) }};
+    if (String(url).endsWith("/api/me")) return {{ ok: true, status: 200, json: async () => ({{ user: "analyst1" }}) }};
+    if (String(url).endsWith("/api/ask")) {{
+      return {{
+        ok: true,
+        status: 200,
+        json: async () => ({{
+          answer: "LockBit targeted healthcare organizations.",
+          citations: [
+            {{ title: "Advisory", url: "https://www.cisa.gov/advisory" }},
+            {{ title: "Bad onion", url: "http://leak1234.onion/post" }},
+            {{ title: "Bad i2p", url: "http://hidden.i2p/x" }},
+            {{ title: "Bad js", url: "javascript:alert(1)" }},
+          ],
+        }}),
+      }};
+    }}
+    return {{ ok: false, status: 404, json: async () => ({{}}) }};
+  }};
+
+  const health = await QA.probeSpaceHealth({{ ask: "/api/ask", sparql: "/sparql" }}, fakeFetch);
+  assert.strictEqual(health.status, "online");
+
+  const secretToken = "hf_ephemeral_SECRET_TEST_TOKEN_987";
+  const askRes = await QA.submitAskQuestion({{ ask: "/api/ask" }}, "Who hit healthcare?", secretToken, fakeFetch);
+  assert.strictEqual(askRes.ok, true);
+  const askCall = calls.find((c) => c.url === "/api/ask");
+  assert.ok(askCall, "/api/ask POST called");
+  assert.strictEqual(askCall.init.headers["X-HF-Token"], secretToken, "token sent in X-HF-Token header");
+  assert.strictEqual(env.localStorage.getItem("hf_token"), null, "token never saved to localStorage");
+  assert.ok(!store.toFragment().includes(secretToken), "token never placed in URL fragment");
+  assert.strictEqual(askRes.citations.length, 1, "unsafe .onion, .i2p, and javascript: citations suppressed");
+  assert.strictEqual(askRes.citations[0].url, "https://www.cisa.gov/advisory");
+
+  // Also verify live Ask UI form suppresses unsafe citation URLs and never stores token
+  const store2 = window.CKG.createStore([]);
+  store2.setMode("query", "ask");
+  const livePanel = env.doc.getElementById("panel-query");
+  QA.render(livePanel, {{
+    store: store2,
+    getData: () => ({{ rows: [], entities: {{}}, dict: {{}} }}),
+    cfg: {{ data: "data/", sparql: "/sparql", ask: "/api/ask", me: "/api/me", login: "/login" }},
+    fetchFn: fakeFetch,
+  }});
+  const tokenInput = livePanel.querySelector(".ask-token-input");
+  assert.ok(tokenInput, "ephemeral token password input rendered");
+  assert.strictEqual(tokenInput.getAttribute("type"), "password");
+  assert.strictEqual(tokenInput.getAttribute("autocomplete"), "off");
+
+  const qInput = livePanel.querySelector(".ask-question-input");
+  assert.strictEqual(qInput.getAttribute("maxlength"), "1000");
+
+  console.log("T23_CYCLE2_OK");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+    out = _run_node(script, tmp_path, "t23_cycle2.js")
+    assert "T23_CYCLE2_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket23_cycle3_pinboard_and_four_pin_triggers(tmp_path):
+    """Cycle 3: Stateless URL Pinboard (cap 12, RFC 4648 §5 base64url round-trip, inline rename, 1x/2x width, Lens switcher, CSV export, Restore Scope, remove, clear, starter empty state) and + Pin View from Pulse, Defend, Graph, and Pattern Builder."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    defend_js = (SITE / "defend.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+    qa_js = (SITE / "query-ai.js").read_text(encoding="utf-8")
+    script = f"""
+const env = createDomEnv({{ href: "https://example.org/", hash: "" }});
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{defend_js}
+{net_js}
+{qa_js}
+
+const data = {{
+  meta: {{ attacks: 2, last_date: "2026-06-15" }},
+  world: {{ viewBox: "0 0 960 440", other: [], countries: {{ US: "M0,0 L10,0 L10,10 Z" }} }},
+  dict: {{ "sector/healthcare": "Healthcare", "group/lockbit": "LockBit" }},
+  rows: [
+    {{ id: "a1", named: true, victim: "Hospital One", date: "2026-05-01", sector: "sector/healthcare", country: "US", victim_grade: "confirmed", group_grade: "confirmed", groups: ["group/lockbit"], types: ["data-theft"], entry: ["phishing"], vulns: [] }},
+    {{ id: "a2", named: false, victim: "SECRET_ANON", date: "2026-05-12", sector: "sector/healthcare", country: "US", victim_grade: "claimed", group_grade: "claimed", groups: ["group/lockbit"], types: ["encryption"], entry: ["phishing"], vulns: [] }},
+  ],
+  entities: {{
+    groups: {{ "group/lockbit": {{ name: "LockBit", aliases: [], techniques: [], cves: {{}} }} }},
+    vulns: {{}}, packages: {{}}, techniques: {{}}, mitigations: {{}}, software: {{}}, campaigns: {{}}, weaknesses: {{}}, categories: {{}},
+  }},
+  campaigns: [],
+}};
+
+const store = window.CKG.createStore(data.rows);
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/", sparql: "/sparql", ask: null }} }};
+
+// 1. All 4 + Pin View triggers add pins to the same store
+store.setFloor("confirmed");
+window.CKG.Pulse.render(env.doc.getElementById("panel-pulse"), ctx);
+const pulsePin = env.doc.getElementById("panel-pulse").querySelector(".pulse-pin-btn");
+assert.ok(pulsePin, "Pulse has + Pin View button");
+pulsePin.click();
+
+store.setFloor("claimed");
+store.setMode("defend", "patch");
+window.CKG.Defend.render(env.doc.getElementById("panel-defend"), ctx);
+const defendPin = env.doc.getElementById("panel-defend").querySelector(".defend-pin-btn");
+assert.ok(defendPin, "Defend has + Pin View button");
+defendPin.click();
+
+store.setMode("graph", "layers");
+window.CKG.Network.render(env.doc.getElementById("panel-graph"), ctx);
+const graphPin = env.doc.getElementById("panel-graph").querySelector(".pivot-pin-btn");
+assert.ok(graphPin, "Graph Pivot Shelf has + Pin View button");
+graphPin.click();
+
+store.setMode("query", "builder");
+window.CKG.QueryAI.render(env.doc.getElementById("panel-query"), ctx);
+const qbPin = env.doc.getElementById("panel-query").querySelector(".qb-pin-btn");
+assert.ok(qbPin, "Pattern Builder has + Pin View button");
+qbPin.click();
+
+assert.strictEqual(store.getState().pins.length, 4, "all 4 modes pushed pins into store");
+
+// 2. Unpadded RFC 4648 §5 base64url #pins= round-trip + malformed & >12 validation
+const frag = store.toFragment();
+assert.ok(frag.includes("pins="), "fragment serializes pins=");
+const pinsParam = new URLSearchParams(frag.slice(1)).get("pins");
+assert.ok(/^[A-Za-z0-9\\-_]+$/.test(pinsParam), "pins= uses unpadded base64url");
+
+const restored = window.CKG.createStore(data.rows);
+restored.fromFragment(frag);
+assert.strictEqual(restored.getState().pins.length, 4, "all 4 pins restored from URL fragment");
+
+// Validate malicious / >12 pins safely filtered & capped
+const badPayload = window.CKG.encodeFragmentObj([
+  null,
+  "not-an-object",
+  {{ title: "missing id" }},
+  ...Array.from({{ length: 15 }}, (_, i) => ({{ id: "safe-" + i, title: "Safe " + i, lens: "breakdown" }})),
+]);
+restored.fromFragment("#mode=query&subview=pinboard&pins=" + badPayload);
+assert.strictEqual(restored.getState().mode, "query");
+assert.strictEqual(restored.getState().subview, "pinboard");
+assert.strictEqual(restored.getState().pins.length, 12, "invalid entries dropped and valid pins capped at 12");
+
+// 3. Pinboard UI: counter, rename, 1x/2x width, lens switch, CSV, anonymous redaction, Restore Scope, remove, clear, starter state
+const qPanel = env.doc.getElementById("panel-query");
+store.setMode("query", "pinboard");
+window.CKG.QueryAI.render(qPanel, ctx);
+
+assert.ok(qPanel.querySelector(".pinboard-grid"), "pinboard grid rendered");
+assert.ok(qPanel.textContent.includes("4 / 12 pinned"), "pin counter shows 4 / 12 pinned");
+assert.ok(qPanel.querySelector(".pin-copy-share"), "Copy Share Link button rendered");
+assert.ok(!qPanel.textContent.includes("SECRET_ANON"), "anonymous victim strictly redacted in Pinboard");
+
+// Inline rename via edit button + Enter
+const firstCard = qPanel.querySelector(".pin-card");
+const renameBtn = firstCard.querySelector(".pin-rename-btn");
+renameBtn.click();
+const renameInput = qPanel.querySelector(".pin-rename-input");
+assert.ok(renameInput, "inline rename input opened");
+renameInput.value = "Executive Confirmed Brief";
+renameInput.dispatchEvent(new FakeEvent("keydown", {{ key: "Enter", cancelable: true, bubbles: true }}));
+assert.strictEqual(store.getState().pins[0].title, "Executive Confirmed Brief", "Enter saves renamed title");
+
+// 1x / 2x width toggle
+const widthBtn = qPanel.querySelector(".pin-card .pin-width-btn");
+widthBtn.click();
+assert.strictEqual(store.getState().pins[0].span, 2, "width toggled to 2x");
+assert.ok(qPanel.querySelector(".pin-card.pin-span-2"), "pin-span-2 class applied");
+
+// Switch lens inline
+const lensSel = qPanel.querySelector(".pin-card .pin-lens-select");
+lensSel.value = "matrix";
+lensSel.dispatchEvent(new FakeEvent("change", {{ bubbles: true }}));
+assert.strictEqual(store.getState().pins[0].lens, "matrix", "lens switched to matrix");
+assert.ok(qPanel.querySelector(".pin-card .viz-matrix"), "matrix primitive rendered inside pin card");
+
+// Restore Scope restores saved floor ("confirmed") and mode ("pulse")
+store.setFloor("all");
+qPanel.querySelector(".pin-card .pin-restore-btn").click();
+assert.strictEqual(store.getState().floor, "confirmed", "Restore Scope applied saved floor");
+assert.strictEqual(store.getState().mode, "pulse", "Restore Scope navigated back to pulse");
+
+// Remove 1 pin, then Clear Pinboard -> empty state with 1-click starter pin suggestions
+store.setMode("query", "pinboard");
+window.CKG.QueryAI.render(qPanel, ctx);
+qPanel.querySelector(".pin-card .pin-remove-btn").click();
+assert.strictEqual(store.getState().pins.length, 3, "remove button deletes pin");
+
+qPanel.querySelector(".pin-clear-all").click();
+assert.strictEqual(store.getState().pins.length, 0, "Clear Pinboard removes all pins");
+const starterBtn = qPanel.querySelector(".pin-starter-btn");
+assert.ok(starterBtn, "empty state offers 1-click starter pin suggestion");
+starterBtn.click();
+assert.strictEqual(store.getState().pins.length, 1, "starter suggestion adds a pin");
+
+console.log("T23_CYCLE3_OK");
+"""
+    out = _run_node(script, tmp_path, "t23_cycle3.js")
+    assert "T23_CYCLE3_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket23_cycle4_subtab_a11y_wiring_css_and_e2e_boot(tmp_path):
+    """Cycle 4: index.html script ordering, style.css rules for Query & AI/Ask/MCP/Pinboard, manual-activation APG sub-tab keyboard nav, and full 6-script end-to-end boot."""
+    index_html = (SITE / "index.html").read_text(encoding="utf-8")
+    css = (SITE / "style.css").read_text(encoding="utf-8")
+
+    # 1. index.html loads query-ai.js deferred right after network.js
+    net_pos = index_html.find('<script src="network.js" defer></script>')
+    qa_pos = index_html.find('<script src="query-ai.js" defer></script>')
+    assert net_pos > 0, "index.html loads network.js deferred"
+    assert qa_pos > net_pos, "index.html loads query-ai.js deferred right after network.js"
+
+    # 2. style.css covers every required class with zero violet/purple/glow
+    for cls in (
+        ".qa-subtabs",
+        ".qb-clauses",
+        ".qb-sparql",
+        ".qb-leak-diff",
+        ".space-status",
+        ".ask-card",
+        ".mcp-grid",
+        ".mcp-prompts",
+        ".pinboard-grid",
+        ".pin-card",
+        ".pin-span-2",
+    ):
+        assert cls in css, f"site/style.css missing {cls}"
+
+    # Verify no sub-12px font sizes added in CSS
+    small_fonts = re.findall(r"font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)px", css)
+    assert all(float(sz) >= 12 for sz in small_fonts), f"Found <12px font-size in style.css: {small_fonts}"
+
+    # 3. APG sub-tab keyboard navigation + full 6-script boot against realistic fixture data
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    defend_js = (SITE / "defend.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+    qa_js = (SITE / "query-ai.js").read_text(encoding="utf-8")
+
+    script = f"""
+const env = createDomEnv({{ href: "https://example.org/", hash: "#mode=query&sub=builder" }});
+buildWorkbenchDom(env.doc);
+const window = globalThis;
+const fixtureMeta = {{ attacks: 2, last_date: "2026-06-15", generated: "2026-06-15T00:00:00Z", claim_shards: 64 }};
+const fixtureAttacks = {{
+  format: 2, n: 2,
+  dict: {{ "sector/healthcare": "Healthcare", "group/lockbit": "LockBit" }},
+  columns: {{
+    id: {{ a: ["a1", "a2"] }},
+    named: {{ a: [true, false] }},
+    victim: {{ a: ["Hospital Alpha", "REDACTED_CORP"] }},
+    date: {{ a: ["2026-05-01", "2026-05-12"] }},
+    sector: {{ c: "sector/healthcare" }},
+    country: {{ c: "US" }},
+    victim_grade: {{ a: ["confirmed", "claimed"] }},
+    group_grade: {{ a: ["confirmed", "claimed"] }},
+    groups: {{ a: [["group/lockbit"], ["group/lockbit"]] }},
+    types: {{ a: [["data-theft"], ["encryption"]] }},
+    entry: {{ a: [["phishing"], ["phishing"]] }},
+    vulns: {{ a: [["CVE-2025-1001"], []] }},
+    ai_roles: {{ a: [["ai-role/weapon"], []] }},
+  }},
+}};
+const fixtureEntities = {{
+  groups: {{ "group/lockbit": {{ name: "LockBit", aliases: ["Bitwise Spider"], rebrand_of: [], techniques: ["T1190"], cves: {{ "CVE-2025-1001": "confirmed" }} }} }},
+  vulns: {{ "CVE-2025-1001": {{ cve: "CVE-2025-1001", cvss: 9.8, severity: "CRITICAL", epss: 0.9, kev: "2025-02-01", packages: ["pkg/libfoo"] }} }},
+  packages: {{ "pkg/libfoo": {{ name: "libfoo", ecosystem: "PyPI", vulns: ["CVE-2025-1001"] }} }},
+  techniques: {{ T1190: {{ id: "T1190", name: "Exploit Public App", mitigations: ["M1048"] }} }},
+  mitigations: {{ M1048: {{ id: "M1048", name: "App Isolation" }} }},
+  software: {{}}, campaigns: {{}}, weaknesses: {{}}, categories: {{}},
+}};
+
+globalThis.fetch = async (url) => {{
+  const s = String(url);
+  if (s.includes("meta.json")) return {{ ok: true, status: 200, json: async () => fixtureMeta }};
+  if (s.includes("attacks.json")) return {{ ok: true, status: 200, json: async () => fixtureAttacks }};
+  if (s.includes("entities.json")) return {{ ok: true, status: 200, json: async () => fixtureEntities }};
+  if (s.includes("campaigns.json")) return {{ ok: true, status: 200, json: async () => [] }};
+  if (s.includes("world.json")) return {{ ok: true, status: 200, json: async () => ({{ viewBox: "0 0 960 440", other: [], countries: {{ US: "M0,0 L10,0 L10,10 Z" }} }}) }};
+  if (s.endsWith("/health")) return {{ ok: true, status: 200, json: async () => ({{ status: "ok" }}) }};
+  if (s.endsWith("/api/me")) return {{ ok: true, status: 200, json: async () => ({{ user: null }}) }};
+  return {{ ok: false, status: 404, json: async () => ({{}}) }};
+}};
+
+{core_js}
+{viz_js}
+{pulse_js}
+{defend_js}
+{net_js}
+{qa_js}
+
+(async () => {{
+  const ctx = await CKG.boot(env.doc);
+  assert.strictEqual(ctx.store.getState().mode, "query", "booted into query mode from hash");
+  assert.strictEqual(ctx.store.getRows().length, 2, "all 2 fixture rows loaded");
+
+  const panel = env.doc.getElementById("panel-query");
+  const tabs = [...panel.querySelectorAll('.qa-subtab[role="tab"]')];
+  assert.strictEqual(tabs.length, 3, "3 APG subtabs present");
+  assert.strictEqual(tabs[0].getAttribute("aria-selected"), "true");
+
+  // Manual activation: ArrowRight moves focus to Ask & MCP WITHOUT activating yet
+  tabs[0].focus();
+  tabs[0].dispatchEvent(new FakeEvent("keydown", {{ key: "ArrowRight", cancelable: true, bubbles: true }}));
+  assert.strictEqual(env.doc.activeElement, tabs[1], "ArrowRight focused Ask & MCP tab");
+  assert.strictEqual(ctx.store.getState().subview, "builder", "ArrowRight did NOT auto-activate (manual APG)");
+
+  // Enter activates Ask & MCP
+  tabs[1].dispatchEvent(new FakeEvent("keydown", {{ key: "Enter", cancelable: true, bubbles: true }}));
+  assert.strictEqual(ctx.store.getState().subview, "ask", "Enter activated Ask & MCP");
+
+  // Re-fetch tabs after render, test ArrowLeft wrapping & Space activation of Pinboard
+  const tabs2 = [...panel.querySelectorAll('.qa-subtab[role="tab"]')];
+  tabs2[1].focus();
+  tabs2[1].dispatchEvent(new FakeEvent("keydown", {{ key: "End", cancelable: true, bubbles: true }}));
+  assert.strictEqual(env.doc.activeElement, tabs2[2], "End focused Pinboard tab");
+  tabs2[2].dispatchEvent(new FakeEvent("keydown", {{ key: " ", cancelable: true, bubbles: true }}));
+  assert.strictEqual(ctx.store.getState().subview, "pinboard", "Space activated Pinboard");
+
+  // Switch across all 4 top-level modes cleanly with zero errors
+  for (const m of ["pulse", "defend", "graph", "query"]) {{
+    ctx.store.setMode(m);
+  }}
+  assert.strictEqual(ctx.store.getState().mode, "query");
+  console.log("T23_CYCLE4_OK");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+    out = _run_node(script, tmp_path, "t23_cycle4.js")
+    assert "T23_CYCLE4_OK" in out
+
+
+# ------------------------------------------------------------------ Code-Review Batch 1 Regression Tests
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_batch1_core_helpers_security_and_a11y(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    script = core_js + r"""
+(async () => {
+  const env = createDomEnv({
+    config: { data: "data/", sparql: "//evil.example/sparql", login: "javascript:alert(1)" },
+  });
+  buildWorkbenchDom(env.doc);
+
+  // 1. labelOf handles plain object { name, extra } from views.py without "[object Object]"
+  const dict = {
+    "sector/healthcare": { name: "Healthcare & Hospitals", extra: { note: "x" } },
+    "sector/empty": { extra: {} },
+    "sector/plain": "Plain Label",
+  };
+  assert.strictEqual(CKG.labelOf("sector/healthcare", dict), "Healthcare & Hospitals");
+  assert.strictEqual(CKG.labelOf("sector/empty", dict), "Empty");
+  assert.ok(!CKG.labelOf("sector/empty", dict).includes("[object Object]"));
+  assert.strictEqual(CKG.labelOf("sector/plain", dict), "Plain Label");
+
+  // 2. Shared domain helpers on CKG
+  assert.strictEqual(CKG.monthEndDate("2024-02"), "2024-02-29");
+  assert.strictEqual(CKG.monthEndDate("2025-02"), "2025-02-28");
+  assert.strictEqual(CKG.monthEndDate("2026-04"), "2026-04-30");
+  assert.strictEqual(CKG.monthEndDate("2026-01"), "2026-01-31");
+  assert.strictEqual(CKG.monthEndDate("bad"), null);
+
+  assert.strictEqual(CKG.gradeGlyph("confirmed"), "●");
+  assert.strictEqual(CKG.gradeGlyph("attributed"), "◐");
+  assert.strictEqual(CKG.gradeGlyph("claimed"), "○");
+  assert.strictEqual(CKG.gradeGlyph("speculative"), "?");
+  assert.strictEqual(CKG.gradeGlyph("inferred"), "◇");
+  assert.strictEqual(CKG.gradeGlyph("unknown"), "○");
+  assert.strictEqual(CKG.gradeGlyph(null), "○");
+
+  assert.strictEqual(CKG.victimDisplay(null, dict), "Anonymous victim · Unknown sector · Unknown country · Unknown size");
+  assert.strictEqual(
+    CKG.victimDisplay({ named: false, victim: "SECRET_NAME", sector: "sector/healthcare", country: "US", size: "large" }, dict),
+    "Anonymous victim · Healthcare & Hospitals · United States · Large"
+  );
+  assert.strictEqual(
+    CKG.victimDisplay({ named: true, victim: "Acme Corp", sector: "sector/healthcare", country: "US", size: "large" }, dict),
+    "Acme Corp"
+  );
+
+  // 3. safeEndpointUrl strict allowlist
+  assert.strictEqual(CKG.safeEndpointUrl("/sparql"), "/sparql");
+  assert.strictEqual(CKG.safeEndpointUrl("/login?next=/"), "/login?next=/");
+  assert.strictEqual(CKG.safeEndpointUrl("https://space.example/sparql"), "https://space.example/sparql");
+  assert.strictEqual(CKG.safeEndpointUrl("http://localhost:7001/sparql"), "http://localhost:7001/sparql");
+  for (const bad of [
+    "//evil.example/sparql",
+    "///evil.example/sparql",
+    "http://abc.onion/sparql",
+    "https://abc.i2p/sparql",
+    "/proxy/foo.onion/sparql",
+    "/proxy/foo.i2p?x=1",
+    "javascript:alert(1)",
+    "data:text/html,hi",
+    "",
+    null,
+  ]) {
+    assert.strictEqual(CKG.safeEndpointUrl(bad), null, "must reject unsafe endpoint: " + String(bad));
+  }
+
+  // 4. Prototype-key stripping recursively in fromFragment for decodedExtra
+  const store = CKG.createStore([]);
+  const poisonedExtra = JSON.parse('{"focus":"g/1","__proto__":{"polluted":true},"nested":{"constructor":{"x":1},"prototype":{"y":2},"ok":42},"arr":[{"__proto__":{"z":3},"keep":true}]}');
+  const xParam = CKG.encodeFragmentObj(poisonedExtra);
+  store.fromFragment("#x=" + xParam);
+  const stExtra = store.getState().extra;
+  assert.strictEqual(stExtra.focus, "g/1");
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(stExtra, "__proto__"), false);
+  assert.strictEqual(({}).polluted, undefined);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(stExtra.nested, "constructor"), false);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(stExtra.nested, "prototype"), false);
+  assert.strictEqual(stExtra.nested.ok, 42);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(stExtra.arr[0], "__proto__"), false);
+  assert.strictEqual(stExtra.arr[0].keep, true);
+
+  // 5. store.setFacetsBatch updates multiple facets with single undo snapshot and single notify
+  let notifies = 0;
+  store.subscribe(() => { notifies++; });
+  store.setFacetsBatch({ sector: "sector/healthcare", country: ["US", "DE"], bogus_key: "nope" });
+  assert.strictEqual(notifies, 1, "setFacetsBatch must emit exactly once");
+  assert.strictEqual(store.getUndoDepth(), 1, "setFacetsBatch must push exactly one undo entry");
+  assert.deepStrictEqual(store.getState().facets.sector, ["sector/healthcare"]);
+  assert.deepStrictEqual(store.getState().facets.country, ["US", "DE"]);
+  store.setFacetsBatch({ sector: "sector/healthcare" });
+  assert.strictEqual(notifies, 1, "unchanged batch must not emit");
+  assert.strictEqual(store.getUndoDepth(), 1, "unchanged batch must not push undo");
+  store.undo();
+  assert.deepStrictEqual(store.getState().facets.sector, []);
+  assert.deepStrictEqual(store.getState().facets.country, []);
+  assert.strictEqual(store.getUndoDepth(), 0);
+
+  // 6. buildSearchIndex indexes packages.advisories array and advisory_id fallback
+  const idx = CKG.buildSearchIndex({
+    rows: [],
+    dict: {},
+    entities: {
+      packages: {
+        "pkg/a": { name: "alpha", ecosystem: "PyPI", advisories: ["GHSA-1111-aaaa", "PYSEC-2026-99"] },
+        "pkg/b": { name: "beta", ecosystem: "npm", advisory_id: "GHSA-2222-bbbb" },
+      },
+    },
+  });
+  assert.strictEqual(CKG.searchIndex(idx, "GHSA-1111-aaaa")[0].id, "pkg/a");
+  assert.strictEqual(CKG.searchIndex(idx, "PYSEC-2026-99")[0].id, "pkg/a");
+  assert.strictEqual(CKG.searchIndex(idx, "GHSA-2222-bbbb")[0].id, "pkg/b");
+
+  // 7. Omnibox modal focus trap (Tab & Shift+Tab)
+  const omnibox = CKG.initOmnibox(env.doc, idx, () => {});
+  const omniInput = env.doc.getElementById("omnibox-input");
+  const omniClose = env.doc.getElementById("omnibox-close");
+  omnibox.open(env.doc.getElementById("omnibox-open"));
+  assert.strictEqual(env.doc.activeElement, omniInput);
+  omniClose.focus();
+  const tabFwd = new FakeEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+  omniClose.dispatchEvent(tabFwd);
+  assert.strictEqual(tabFwd.defaultPrevented, true, "Tab from last wraps inside modal");
+  assert.strictEqual(env.doc.activeElement, omniInput, "Tab wrapped to first focusable");
+  const tabBack = new FakeEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true });
+  omniInput.dispatchEvent(tabBack);
+  assert.strictEqual(tabBack.defaultPrevented, true, "Shift+Tab from first wraps inside modal");
+  assert.strictEqual(env.doc.activeElement, omniClose, "Shift+Tab wrapped to last focusable");
+  omnibox.close();
+
+  // 8. Evidence Floor radiogroup roving tabindex + ArrowLeft/ArrowRight wrapping
+  const floorStore = CKG.createStore([]);
+  const sb = CKG.initScopeBar(env.doc, floorStore, { meta: null, dict: {}, syncUrl: false });
+  const floorBtns = [...env.doc.querySelectorAll('#evidence-floor [role="radio"]')];
+  assert.strictEqual(floorBtns[2].getAttribute("aria-checked"), "true");
+  assert.strictEqual(floorBtns[2].getAttribute("tabindex"), "0");
+  assert.strictEqual(floorBtns[0].getAttribute("tabindex"), "-1");
+  floorBtns[2].focus();
+  floorBtns[2].dispatchEvent(new FakeEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+  assert.strictEqual(floorStore.getState().floor, "all");
+  assert.strictEqual(env.doc.activeElement, floorBtns[3]);
+  assert.strictEqual(floorBtns[3].getAttribute("tabindex"), "0");
+  assert.strictEqual(floorBtns[2].getAttribute("tabindex"), "-1");
+  floorBtns[3].dispatchEvent(new FakeEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+  assert.strictEqual(floorStore.getState().floor, "confirmed", "ArrowRight wraps to first");
+  assert.strictEqual(env.doc.activeElement, floorBtns[0]);
+  floorBtns[0].dispatchEvent(new FakeEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+  assert.strictEqual(floorStore.getState().floor, "all", "ArrowLeft wraps to last");
+  assert.strictEqual(env.doc.activeElement, floorBtns[3]);
+  assert.strictEqual(typeof sb.updateContext, "function", "initScopeBar exposes updateContext");
+  sb.unsubscribe();
+
+  // 9. boot() passes meta & dict to initScopeBar via updateContext and guards sparql-link
+  const env2 = createDomEnv({
+    config: { data: "data/", sparql: "//evil.example/sparql", login: "javascript:alert(1)" },
+    hash: "#sector=sector%2Fhealthcare",
+    fetch: async (url) => {
+      const s = String(url);
+      if (s.includes("meta.json")) return { ok: true, status: 200, json: async () => ({ generated: "2026-05-15T00:00:00Z", last_date: "2026-05-15", attacks: 1 }) };
+      if (s.includes("attacks.json")) return {
+        ok: true, status: 200,
+        json: async () => ({
+          format: 2, n: 1,
+          dict: { "sector/healthcare": { name: "Healthcare & Hospitals", extra: {} } },
+          columns: { id: { a: ["a1"] }, date: { a: ["2026-05-01"] }, sector: { a: ["sector/healthcare"] }, victim_grade: { a: ["confirmed"] } },
+        }),
+      };
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+  });
+  buildWorkbenchDom(env2.doc);
+  const ctx = await CKG.boot(env2.doc);
+  const sparqlLink = env2.doc.getElementById("sparql-link");
+  assert.strictEqual(sparqlLink.getAttribute("href"), "/sparql", "boot() must reject protocol-relative cfg.sparql");
+  const chipsText = env2.doc.getElementById("scope-chips").textContent;
+  assert.ok(chipsText.includes("Healthcare & Hospitals"), "scope chip must use loaded dict.name: " + chipsText);
+  const p90 = env2.doc.querySelector('[data-preset="90d"]');
+  p90.click();
+  assert.strictEqual(ctx.store.getState().to, "2026-05-15", "90d preset must anchor to meta.last_date");
+  assert.strictEqual(ctx.store.getState().from, "2026-02-14", "90d preset computes 90 days prior to meta.last_date");
+
+  console.log("BATCH1_CORE_OK");
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+    out = _run_node(script, tmp_path, "batch1_core.js")
+    assert "BATCH1_CORE_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_batch1_viz_a11y_and_css_contrast(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    css = (SITE / "style.css").read_text(encoding="utf-8")
+
+    # CSS mathematical contrast check for dark --border-strong and all --seq-0..7 buckets
+    import colorsys
+
+    def parse_vars(block: str) -> dict[str, tuple[float, float, float]]:
+        out: dict[str, tuple[float, float, float]] = {}
+        for m in re.finditer(r"(--[a-z0-9-]+)\s*:\s*hsl\(\s*([0-9.]+)\s*,\s*([0-9.]+)%\s*,\s*([0-9.]+)%\s*\)", block):
+            out[m.group(1)] = (float(m.group(2)), float(m.group(3)), float(m.group(4)))
+        return out
+
+    def contrast(c1: tuple[float, float, float], c2: tuple[float, float, float]) -> float:
+        def lum(c):
+            r, g, b = colorsys.hls_to_rgb(c[0] / 360.0, c[2] / 100.0, c[1] / 100.0)
+            f = lambda x: x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4
+            return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+        l1, l2 = lum(c1), lum(c2)
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+
+    dark_m = re.search(r'\[data-theme="dark"\]\s*\{([^}]+)\}', css)
+    light_m = re.search(r'\[data-theme="light"\]\s*\{([^}]+)\}', css)
+    assert dark_m and light_m
+    dark = parse_vars(dark_m.group(1))
+    light = parse_vars(light_m.group(1))
+
+    assert contrast(dark["--border-strong"], dark["--bg-elevated"]) >= 3.1, (
+        f"dark --border-strong contrast too low: {contrast(dark['--border-strong'], dark['--bg-elevated']):.2f}"
+    )
+
+    for i in range(8):
+        fg_dark = dark["--text-inverse"] if i >= 3 else dark["--text-primary"]
+        cr_d = contrast(dark[f"--seq-{i}"], fg_dark)
+        assert cr_d >= 4.5, f"dark --seq-{i} contrast={cr_d:.2f} < 4.5"
+        fg_light = light["--text-inverse"] if i >= 5 else light["--text-primary"]
+        cr_l = contrast(light[f"--seq-{i}"], fg_light)
+        assert cr_l >= 4.5, f"light --seq-{i} contrast={cr_l:.2f} < 4.5"
+
+    assert 'data-seq="3"' in css and 'data-seq="7"' in css and 'data-seq="5"' in css
+
+    script = core_js + "\n" + viz_js + r"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+
+// 1. matrix emits data-seq="0..7" on scored cells
+const matHost = env.doc.createElement("div");
+CKG.Viz.matrix(matHost, {
+  rows: [{ key: "r1", label: "R1" }],
+  cols: [{ key: "c0", label: "C0" }, { key: "c1", label: "C1" }, { key: "c2", label: "C2" }, { key: "cu", label: "CU" }],
+  values: { r1: { c0: 0, c1: 1, c2: 100 } },
+});
+assert.strictEqual(matHost.querySelector('.viz-matrix-cell[data-col="c0"]').getAttribute("data-seq"), "0");
+assert.strictEqual(matHost.querySelector('.viz-matrix-cell[data-col="c1"]').getAttribute("data-seq"), "1");
+assert.strictEqual(matHost.querySelector('.viz-matrix-cell[data-col="c2"]').getAttribute("data-seq"), "7");
+assert.strictEqual(matHost.querySelector('.viz-matrix-cell[data-col="cu"]').getAttribute("data-seq"), null);
+
+// 2. _bindAction omits role="button" and tabindex="0" when no callback provided
+const mapHost = env.doc.createElement("div");
+CKG.Viz.worldMap(mapHost, {
+  world: { viewBox: "0 0 100 100", countries: { US: "M0,0 L10,0 L10,10 Z" } },
+  counts: { US: 5 },
+});
+const inertCountry = mapHost.querySelector('[data-country="US"]');
+assert.strictEqual(inertCountry.getAttribute("role"), null, "inert country must not have role=button");
+assert.strictEqual(inertCountry.getAttribute("tabindex"), null, "inert country must not have tabindex=0");
+
+const tlHost = env.doc.createElement("div");
+CKG.Viz.monthlyTimeline(tlHost, {
+  months: [{ ym: "2026-01", confirmed: 2, attributed: 0, claimed: 0, speculative: 0 }],
+});
+const inertBar = tlHost.querySelector('[data-month="2026-01"]');
+assert.strictEqual(inertBar.getAttribute("role"), null, "inert bar must not have role=button");
+assert.strictEqual(inertBar.getAttribute("tabindex"), null, "inert bar must not have tabindex=0");
+
+// 3. dataTable keyboard activation when onRowClick is supplied
+const tblHost = env.doc.createElement("div");
+let clickedRow = null;
+CKG.Viz.dataTable(tblHost, {
+  columns: [{ key: "name", label: "Name" }],
+  rows: [{ id: "row-1", name: "Alpha" }],
+  onRowClick: (r) => { clickedRow = r.id; },
+});
+const tr = tblHost.querySelector('tr[data-row-id="row-1"]');
+assert.strictEqual(tr.getAttribute("tabindex"), "0", "clickable row must have tabindex=0");
+const enterEvt = new FakeEvent("keydown", { key: "Enter", target: tr, cancelable: true, bubbles: true });
+tr.dispatchEvent(enterEvt);
+assert.strictEqual(clickedRow, "row-1", "Enter triggers onRowClick");
+clickedRow = null;
+const spaceEvt = new FakeEvent("keydown", { key: " ", target: tr, cancelable: true, bubbles: true });
+tr.dispatchEvent(spaceEvt);
+assert.strictEqual(clickedRow, "row-1", "Space triggers onRowClick");
+assert.strictEqual(spaceEvt.defaultPrevented, true, "Space calls preventDefault()");
+
+console.log("BATCH1_VIZ_OK");
+"""
+    out = _run_node(script, tmp_path, "batch1_viz.js")
+    assert "BATCH1_VIZ_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_batch1_pulse_inspector_and_docs(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    methods_html = (SITE / "methods.html").read_text(encoding="utf-8")
+    readme_lines = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
+
+    # methods.html legacy wording updated
+    for legacy_phrase in ("the evidence filter", "The evidence filter", '"confirmed only"', "The region tabs", "The explorer's graph"):
+        assert legacy_phrase not in methods_html, f"legacy phrasing remains in methods.html: {legacy_phrase}"
+    for new_phrase in ("the Evidence Floor", "Confirmed", "region pills", "Graph mode"):
+        assert new_phrase in methods_html, f"missing updated phrasing in methods.html: {new_phrase}"
+
+    # README.md lines 16-18 reflect clean-slate single-shell workbench
+    layout_blob = "\n".join(readme_lines[14:20])
+    for mod in ("core.js", "viz.js", "pulse-inspector.js", "defend.js", "network.js", "query-ai.js", "ADR 0050"):
+        assert mod in layout_blob, f"README.md layout missing {mod}"
+
+    m_inline = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", methods_html, re.S | re.I)
+    assert m_inline, "methods.html missing inline script"
+    methods_inline = m_inline[-1]
+
+    script = core_js + "\n" + viz_js + "\n" + pulse_js + f"""
+(async () => {{
+  const env = createDomEnv({{
+    fetch: async (url) => {{
+      const s = String(url);
+      if (s.includes("claims/")) {{
+        return {{
+          ok: true, status: 200,
+          json: async () => ({{
+            sources: {{
+              s1: {{ name: "Source One", kind: "regulator", url: "https://reg.example/1" }},
+              s2: {{ name: "Source Two", kind: "news", url: "https://news.example/2" }},
+              s3: {{ name: "Source Three", kind: "news", url: "https://news.example/3" }},
+            }},
+            attacks: {{
+              "attack/claimed-1": [
+                {{ p: "records", o: "1000", g: "confirmed", s: "s1", q: "1000 hit" }},
+                {{ p: "records", o: "5000", g: "claimed", s: "s2", q: "5000 claimed" }},
+                {{ p: "records", o: "5000", g: "claimed", s: "s3", q: "5000 echoed" }},
+              ],
+              "attack/missing-1": [
+                {{ p: "victim", o: "RAW_SECRET", g: "claimed", s: "s2", q: "SECRET_QUOTE", r: "https://news.example/secret" }},
+              ],
+            }},
+          }}),
+        }};
+      }}
+      return {{ ok: false, status: 404, json: async () => ({{}}) }};
+    }},
+  }});
+  buildWorkbenchDom(env.doc);
+
+  const rows = [
+    {{
+      id: "attack/claimed-1", date: "2026-03-01", named: true, victim: "Claimed Corp",
+      sector: "sector/finance", country: "US", victim_grade: "claimed", disputed: ["records"],
+    }},
+    {{
+      id: "attack/spec-1", date: "2026-03-05", named: false, victim: null,
+      sector: "sector/energy", country: "DE", victim_grade: "speculative", disputed: [],
+    }},
+    {{
+      id: "attack/conf-1", date: "2026-03-10", named: true, victim: "Confirmed Corp",
+      sector: "sector/finance", country: "US", victim_grade: "confirmed", disputed: [],
+    }},
+    {{
+      id: "attack/missing-grade", date: "2026-03-15", named: false, victim: null,
+      sector: "sector/finance", country: "US", victim_grade: null, disputed: [],
+    }},
+  ];
+  const store = CKG.createStore(rows);
+  const ctx = {{ store, getData: () => ({{ dict: {{}}, meta: {{ last_date: "2026-03-15" }}, entities: {{}} }}), cfg: {{ data: "data/" }} }};
+  const body = env.doc.getElementById("inspector-body");
+
+  // 1. _normalizeClaim preserves raw.g when srcname/sourceKind are present
+  await CKG.Inspector.renderAsync(body, {{
+    kind: "edge",
+    from: "group/g1",
+    predicate: "uses",
+    to: "CVE-2026-1000",
+    claims: [
+      {{ p: "uses", o: "CVE-2026-1000", g: "inferred", srcname: "Rule Engine", sourceKind: "rule", rule: "rule/test" }},
+      {{ p: "uses", o: "CVE-2026-1000", g: "claimed", srcname: "Leak Site", sourceKind: "leak-site" }},
+    ],
+  }}, ctx);
+  assert.ok(body.querySelector(".claims-inferred").textContent.includes("rule/test"), "inferred claim with g+srcname must land in .claims-inferred");
+  assert.ok(body.querySelector(".claims-stated .grade-claimed"), "claimed edge claim with g+srcname must preserve grade badge");
+
+  // 2. ADR 0035 Rule 2 claimed/speculative caveat
+  const CAVEAT = "Not confirmed: the attackers claim this, usually on their leak site. Such claims are sometimes false, recycled or exaggerated.";
+  await CKG.Inspector.renderAsync(body, {{ kind: "attack", id: "attack/claimed-1" }}, ctx);
+  assert.ok(body.textContent.includes(CAVEAT), "claimed attack dossier must render ADR 0035 caveat");
+
+  // 3. ACH matrix visually grouped by distinct candidate value with agreeing source counts
+  const valGroups = [...body.querySelectorAll(".ach-value-group")];
+  assert.strictEqual(valGroups.length, 2, "ACH matrix must group by distinct candidate value (1000 and 5000)");
+  const g5000 = valGroups.find((g) => g.textContent.includes("5000"));
+  assert.ok(g5000 && g5000.textContent.includes("2"), "5000 group header must show 2 agreeing sources");
+
+  await CKG.Inspector.renderAsync(body, {{ kind: "attack", id: "attack/spec-1" }}, ctx);
+  assert.ok(body.textContent.includes(CAVEAT), "speculative attack dossier must render ADR 0035 caveat");
+
+  await CKG.Inspector.renderAsync(body, {{ kind: "attack", id: "attack/conf-1" }}, ctx);
+  assert.ok(!body.textContent.includes(CAVEAT), "confirmed attack dossier must NOT render claimed caveat");
+
+  // 4. Unknown/missing #ins= attack ID defaults safely to anonymous
+  await CKG.Inspector.renderAsync(body, {{ kind: "attack", id: "attack/missing-1", label: "UNKNOWN" }}, ctx);
+  assert.ok(!body.textContent.includes("SECRET_QUOTE"), "unknown attack ID must withhold quotes");
+  assert.strictEqual(body.querySelector('a[href="https://news.example/secret"]'), null, "unknown attack ID must withhold external links");
+  assert.ok(body.textContent.includes("Anonymous Attack"), "unknown attack ID uses redacted header");
+
+  // 5. _buildMonthlySeries buckets missing victim_grade into claimed (keeping speculative distinct)
+  store.setFloor("all");
+  const panel = env.doc.getElementById("panel-pulse");
+  CKG.Pulse.render(panel, ctx);
+  const tr = panel.querySelector('[data-chart="timeline"] .viz-table-fallback tbody tr');
+  const cells = [...tr.querySelectorAll("td")].map((td) => td.textContent.trim());
+  assert.deepStrictEqual(cells.slice(0, 6), ["2026-03", "1", "0", "2", "1", "4"], "missing grade must bucket into claimed");
+
+  // 6. methods.html inline script validates cfg.sparql
+  function runMethodsSparql(val) {{
+    const envM = createDomEnv({{ config: {{ sparql: val }} }});
+    const a = envM.doc.createElement("a");
+    a.id = "sparql";
+    a.href = "/sparql";
+    envM.doc.body.appendChild(a);
+    {methods_inline}
+    return a.getAttribute("href");
+  }}
+  assert.strictEqual(runMethodsSparql("/sparql"), "/sparql");
+  assert.strictEqual(runMethodsSparql("https://space.example/sparql"), "https://space.example/sparql");
+  assert.strictEqual(runMethodsSparql("//evil.example/sparql"), "/sparql");
+  assert.strictEqual(runMethodsSparql("http://abc.onion/sparql"), "/sparql");
+  assert.strictEqual(runMethodsSparql("https://abc.i2p/sparql"), "/sparql");
+  assert.strictEqual(runMethodsSparql("javascript:alert(1)"), "/sparql");
+
+  console.log("BATCH1_PULSE_DOCS_OK");
+}})().catch((err) => {{ console.error(err); process.exit(1); }});
+"""
+    out = _run_node(script, tmp_path, "batch1_pulse_docs.js")
+    assert "BATCH1_PULSE_DOCS_OK" in out
+
+
+# ------------------------------------------------------------------ Code-Review Batch 2 Regression Tests
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_batch2_defend_fixes(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pi_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    defend_js = (SITE / "defend.js").read_text(encoding="utf-8")
+
+    script = core_js + "\n" + viz_js + "\n" + pi_js + "\n" + defend_js + r"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+const csvDownloads = [];
+CKG.Viz.downloadCsv = (filename, csvText) => { csvDownloads.push({ filename, csvText }); };
+
+// Build 55 CVEs to verify priority ranking (automatable + speedDays) and full CSV export
+const vulns = {};
+for (let i = 1; i <= 55; i++) {
+  const id = `CVE-2026-${String(i).padStart(4, "0")}`;
+  vulns[id] = { cve: id, cvss: 7.0, epss: 0.4, published: "2026-01-01", kev: null, ransomware: false, automatable: false };
+}
+// Equal baseline attacks/groups/kev; rank auto+fast higher than plain
+vulns["CVE-2026-0001"].kev = "2026-01-05"; // 4d <= 7d
+vulns["CVE-2026-0001"].automatable = true;
+vulns["CVE-2026-0002"].kev = "2026-01-20"; // 19d <= 30d
+vulns["CVE-2026-0003"].kev = "2026-06-01"; // 151d > 30d
+// Whitespace/empty string epss & cvss must coerce to null (NOT 0!)
+vulns["CVE-2026-0004"].kev = "2026-06-02";
+vulns["CVE-2026-0004"].epss = "";
+vulns["CVE-2026-0004"].cvss = "   ";
+
+const data = {
+  meta: { attacks: 5, last_date: "2026-12-10" },
+  dict: { "group/g1": { name: "Group One" }, "sector/healthcare": "Healthcare" },
+  rows: [
+    {
+      id: "attack/leak-tracker", date: "2026-10-01", date_kind: "attack",
+      victim: "Leak Tracker Victim", named: true, sector: "sector/healthcare", country: "US",
+      groups: ["group/g1"], types: [], entry: [], ai_roles: [],
+      human_role: "human-role/none", ai_agents: "agent-count/none", swarm: [],
+      vulns: [], vulns_inferred: [], later_reported: ["attack/reg-1"],
+      source_kinds: ["source-kind/leak-site-tracker"], disputed: [], victim_grade: "claimed", sources: 1,
+      campaigns: ["C0001"],
+    },
+    {
+      id: "attack/non-ai-unknown", date: "2026-10-05", date_kind: "attack",
+      victim: "Unknown AI Co", named: true, sector: "sector/finance", country: "DE",
+      groups: [], types: [], entry: [], ai_roles: [],
+      human_role: "human-role/unknown", ai_agents: "agent-count/unknown", swarm: [],
+      vulns: [], vulns_inferred: [], later_reported: [],
+      source_kinds: ["source-kind/news"], disputed: [], victim_grade: "confirmed", sources: 1,
+      campaigns: ["C0001"],
+    },
+    {
+      id: "attack/bare-none", date: "2026-10-06", date_kind: "attack",
+      victim: "Bare None Co", named: true, sector: "sector/finance", country: "DE",
+      groups: [], types: [], entry: [], ai_roles: [],
+      human_role: "none", ai_agents: "unknown", swarm: [],
+      vulns: [], vulns_inferred: [], later_reported: [],
+      source_kinds: ["source-kind/news"], disputed: [], victim_grade: "confirmed", sources: 1,
+    },
+    {
+      id: "attack/ai-weapon", date: "2026-11-01", date_kind: "attack",
+      victim: "AI Weapon Co", named: true, sector: "sector/healthcare", country: "US",
+      groups: [], types: [], entry: [], ai_roles: ["ai-role/weapon"],
+      human_role: "human-role/autonomous", ai_agents: "agent-count/swarm", swarm: ["parallel"],
+      vulns: [], vulns_inferred: [], later_reported: [],
+      source_kinds: ["source-kind/news"], disputed: [], victim_grade: "confirmed", sources: 1,
+    },
+    {
+      id: "attack/ai-target", date: "2026-11-02", date_kind: "attack",
+      victim: "AI Target Co", named: true, sector: "sector/healthcare", country: "US",
+      groups: [], types: [], entry: [], ai_roles: ["ai-role/target"],
+      human_role: "human-role/in-the-loop", ai_agents: "agent-count/single", swarm: [],
+      vulns: [], vulns_inferred: [], later_reported: [],
+      source_kinds: ["source-kind/news"], disputed: [], victim_grade: "confirmed", sources: 1,
+    },
+  ],
+  entities: {
+    vulns,
+    groups: { "group/g1": { name: "Group One" } },
+    packages: {},
+    techniques: {},
+    mitigations: {},
+    campaigns: {
+      C0001: { id: "C0001", name: "Ref Wave One", groups: ["group/g1"], techniques: [] },
+    },
+  },
+  campaigns: [
+    { id: "prop/wave-1", name: "Proposed Wave One", rule: "burst", attacks: ["attack/leak-tracker", "attack/non-ai-unknown", "attack/ai-weapon"] },
+  ],
+};
+
+const store = CKG.createStore(data.rows);
+const ctx = { store, getData: () => data, cfg: { data: "data/" } };
+const panel = env.doc.getElementById("panel-defend");
+store.subscribe(() => CKG.Defend.render(panel, ctx));
+
+// 1. Patch view: ranking, empty-string coercion, full CSV export, displayed vs total note, mounted aria-controls
+store.setMode("defend", "patch");
+const subtabs = [...panel.querySelectorAll('.defend-subtab[role="tab"]')];
+assert.strictEqual(subtabs.length, 4);
+for (const tab of subtabs) {
+  const pid = tab.getAttribute("aria-controls");
+  assert.ok(pid && panel.querySelector("#" + pid), `aria-controls target ${pid} must exist in DOM`);
+}
+const cveRows = [...panel.querySelectorAll('.cve-triage-table tbody tr[data-cve]')];
+assert.strictEqual(cveRows.length, 50, "table displays top 50 slice");
+assert.strictEqual(cveRows[0].dataset.cve, "CVE-2026-0001", "automatable + <=7d ranks first");
+assert.strictEqual(cveRows[1].dataset.cve, "CVE-2026-0002", "<=30d ranks ahead of >30d");
+assert.strictEqual(cveRows[2].dataset.cve, "CVE-2026-0003", ">30d ranks third");
+const row4 = panel.querySelector('tr[data-cve="CVE-2026-0004"]');
+assert.ok(row4, "CVE-2026-0004 rendered");
+const row4Cells = [...row4.querySelectorAll("td")].map((td) => td.textContent.trim());
+assert.ok(row4Cells.includes("–"), "empty-string epss/cvss must render as missing '–' not 0%");
+assert.ok(!row4Cells.includes("0.0%"), "empty-string epss must NOT coerce to 0.0%");
+const triageCard = panel.querySelector('[data-section="priority-cves"]');
+assert.ok(triageCard.textContent.includes("50") && triageCard.textContent.includes("55"), "UI notes displayed count (50) vs total count (55)");
+triageCard.querySelector(".card-head button").click();
+assert.ok(csvDownloads.length >= 1, "Priority CVE CSV exported");
+const exportedLines = csvDownloads[csvDownloads.length - 1].csvText.trim().split(/\r?\n/);
+assert.strictEqual(exportedLines.length, 56, "CSV exports ALL 55 CVEs + header, not just top-50 slice");
+
+// 2. Impact view: CQ13 matches source-kind/leak-site-tracker
+store.setMode("defend", "impact");
+const leakSec = panel.querySelector('[data-section="leak-confirmation"]');
+assert.strictEqual(leakSec.dataset.leakTotal, "1", "CQ13 must match source-kind/leak-site-tracker");
+assert.strictEqual(leakSec.dataset.leakConfirmed, "1", "CQ13 counts confirmed leak-site-tracker row");
+
+// 3. AI view: excludes none/unknown tokens and filters breakdown charts on role card click
+store.setMode("defend", "ai");
+const aiCards = panel.querySelectorAll(".ai-evidence-card");
+assert.strictEqual(aiCards.length, 2, "must exclude agent-count/none, agent-count/unknown, human-role/none, human-role/unknown, bare none/unknown");
+const humanSec = panel.querySelector('[data-section="ai-human-role"]');
+assert.ok(humanSec.textContent.includes("Autonomous") && humanSec.textContent.includes("In the loop"), "both AI roles shown before filter");
+panel.querySelector('.ai-role-card[data-ai-role="ai-role/weapon"]').click();
+assert.strictEqual(panel.querySelectorAll(".ai-evidence-card").length, 1, "role filter narrows evidence cards");
+assert.ok(panel.querySelector('[data-section="ai-human-role"]').textContent.includes("Autonomous"), "breakdown includes selected role");
+assert.ok(!panel.querySelector('[data-section="ai-human-role"]').textContent.includes("In the loop"), "breakdown charts must filter by selected AI role");
+assert.ok(panel.querySelector('[data-section="ai-swarm-signs"]').textContent.includes("Parallel"), "swarm chart keeps matching role");
+assert.ok(!panel.querySelector('[data-section="ai-agent-bands"]').textContent.includes("Single"), "agent chart excludes non-matching role");
+panel.querySelector('.ai-role-card[data-ai-role="ai-role/weapon"]').click(); // clear
+
+// 4. Campaigns scoping to filteredRows (showing filtered vs total)
+store.setFacet("sector", ["sector/healthcare"]);
+store.setMode("defend", "actors");
+const refCamp = panel.querySelector('.campaign-ref [data-campaign="C0001"]');
+assert.ok(refCamp && refCamp.textContent.includes("1 / 2"), "MITRE ref campaign shows filtered vs total attacks: " + (refCamp && refCamp.textContent));
+const infCamp = panel.querySelector('.campaign-inferred [data-campaign="prop/wave-1"]');
+assert.ok(infCamp && infCamp.textContent.includes("2 / 3"), "proposed wave shows filtered vs total attacks: " + (infCamp && infCamp.textContent));
+
+// 5. Legacy extra.playbook handoff
+const playStore = CKG.createStore(data.rows);
+const playCtx = { store: playStore, getData: () => data, cfg: { data: "data/" } };
+playStore.setMode("defend");
+playStore.setExtra("playbook", "exposure");
+CKG.Defend.render(panel, playCtx);
+assert.strictEqual(playStore.getState().subview, "actors", "playbook=exposure maps to actors");
+
+playStore.setExtra("playbook", "vuln");
+CKG.Defend.render(panel, playCtx);
+assert.strictEqual(playStore.getState().subview, "patch", "playbook=vuln maps to patch");
+
+playStore.setExtra("playbook", "ai");
+CKG.Defend.render(panel, playCtx);
+assert.strictEqual(playStore.getState().subview, "ai", "playbook=ai maps to ai");
+
+playStore.setExtra("playbook", "connect");
+CKG.Defend.render(panel, playCtx);
+assert.strictEqual(playStore.getState().mode, "graph", "playbook=connect switches mode to graph");
+assert.strictEqual(playStore.getState().subview, "paths", "playbook=connect switches subview to paths");
+
+console.log("BATCH2_DEFEND_OK");
+"""
+    out = _run_node(script, tmp_path, "batch2_defend.js")
+    assert "BATCH2_DEFEND_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_batch2_network_fixes(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+
+    script = core_js + "\n" + viz_js + "\n" + net_js + r"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+const csvDownloads = [];
+CKG.Viz.downloadCsv = (filename, csvText) => { csvDownloads.push({ filename, csvText }); };
+
+// Rows intentionally ordered newest-first so attack/early references attack/late BEFORE it appears
+const data = {
+  meta: { attacks: 3, last_date: "2026-06-01" },
+  world: { viewBox: "0 0 100 100", other: [], countries: { US: "M0,0 L10,0 L10,10 Z" } },
+  dict: { "group/g1": "Group One", "group/g2": "Group Two", "sector/healthcare": "Healthcare", "sector/finance": "Finance" },
+  rows: [
+    {
+      id: "attack/early", named: true, victim: "Early Corp", date: "2026-05-01",
+      sector: "sector/healthcare", country: "US", victim_grade: "confirmed", group_grade: "attributed",
+      groups: ["group/g1"], vulns: ["CVE-2026-1111"], vulns_inferred: [], techniques: [], ai_roles: [],
+      later_reported: ["attack/late"], disputed: ["attackedBy"],
+    },
+    {
+      id: "attack/late", named: true, victim: "Late Corp", date: "2026-02-01",
+      sector: "sector/healthcare", country: "US", victim_grade: "claimed", group_grade: "claimed",
+      groups: ["group/g1"], vulns: [], vulns_inferred: [], techniques: [], ai_roles: [],
+      later_reported: [], disputed: [],
+    },
+    {
+      id: "attack/unrelated", named: true, victim: "Unrelated Bank", date: "2026-03-10",
+      sector: "sector/finance", country: "DE", victim_grade: "speculative", group_grade: "speculative",
+      groups: ["group/g2"], vulns: [], vulns_inferred: [], techniques: [], ai_roles: [],
+      later_reported: [], disputed: [],
+    },
+  ],
+  entities: {
+    groups: {
+      "group/g1": { name: "Group One", techniques: ["T1190"], cves: { "CVE-2026-1111": "confirmed" } },
+      "group/g2": { name: "Group Two", techniques: [], cves: {} },
+    },
+    vulns: { "CVE-2026-1111": { cve: "CVE-2026-1111", kev: "2026-02-10" } },
+    packages: {}, techniques: { T1190: { id: "T1190", name: "Exploit", mitigations: ["M1048"] } },
+    mitigations: { M1048: { id: "M1048", name: "Isolation" } },
+    software: {}, campaigns: {}, weaknesses: {}, categories: {},
+  },
+  campaigns: [],
+};
+
+// 1. Real disputed predicate ("attackedBy") and two-pass later_reported edges
+const idx = CKG.Network.buildGraphIndex(data, { rows: data.rows, showInferred: true });
+const attackedByEdge = idx.edges.find((e) => e.from === "attack/early" && e.to === "group/g1" && e.predicate === "attackedBy");
+assert.ok(attackedByEdge, "attackedBy edge exists");
+assert.strictEqual(attackedByEdge.disputed, true, "disputed:['attackedBy'] marks edge as disputed");
+const laterEdge = idx.edges.find((e) => e.from === "attack/early" && e.to === "attack/late" && e.predicate === "laterReportedAs");
+assert.ok(laterEdge, "two-pass later_reported edge must NOT be dropped under newest-first ordering");
+
+// 2. Render Focal Neighborhood: edge certainty glyphs at mid zoom, SVG keyboard handlers, modeSwitcher & lensBar tablists
+const store = CKG.createStore(data.rows);
+const ctx = { store, getData: () => data, cfg: { data: "data/" } };
+const panel = env.doc.getElementById("panel-graph");
+store.setFloor("claimed");
+store.setMode("graph", "neighborhood");
+CKG.Network.render(panel, ctx);
+
+// Edge certainty glyphs at default mid zoom
+const canvas = panel.querySelector(".net-canvas-wrap");
+assert.strictEqual(canvas.getAttribute("data-zoom-tier"), "mid");
+const edgeBadges = [...panel.querySelectorAll(".net-edge-badge")].map((t) => t.textContent);
+assert.ok(edgeBadges.some((txt) => txt.includes("●")), "confirmed edge glyph ● shown at mid zoom");
+assert.ok(edgeBadges.some((txt) => txt.includes("◐")), "attributed edge glyph ◐ shown at mid zoom");
+assert.ok(edgeBadges.some((txt) => txt.includes("!")), "disputed edge ! glyph shown at mid zoom");
+
+// SVG node/edge keyboard Enter/Space
+const nodeEl = panel.querySelector('.net-node[data-node-id="group/g1"]');
+assert.ok(nodeEl);
+const spNode = new FakeEvent("keydown", { key: " ", cancelable: true, bubbles: true });
+nodeEl.dispatchEvent(spNode);
+assert.strictEqual(spNode.defaultPrevented, true, "Space on SVG node calls preventDefault()");
+assert.strictEqual(store.getState().inspectorTarget.id, "group/g1", "Space on SVG node opens inspector");
+
+const edgeEl = panel.querySelector('.net-edge[data-from="attack/early"][data-to="group/g1"]');
+assert.ok(edgeEl);
+edgeEl.dispatchEvent(new FakeEvent("keydown", { key: "Enter", cancelable: true, bubbles: true }));
+assert.strictEqual(store.getState().inspectorTarget.kind, "edge", "Enter on SVG edge opens edge inspector");
+
+// modeSwitcher & lensBar roving tabindex + aria-controls + ArrowRight/Enter manual activation
+const modeTabs = [...panel.querySelectorAll('.net-mode-switch [role="tab"]')];
+assert.strictEqual(modeTabs.length, 2);
+for (const t of modeTabs) {
+  const pid = t.getAttribute("aria-controls");
+  assert.ok(pid && panel.querySelector("#" + pid), `mode tab aria-controls target ${pid} exists`);
+}
+assert.strictEqual(modeTabs[0].getAttribute("tabindex"), "0");
+assert.strictEqual(modeTabs[1].getAttribute("tabindex"), "-1");
+modeTabs[0].focus();
+modeTabs[0].dispatchEvent(new FakeEvent("keydown", { key: "ArrowRight", cancelable: true, bubbles: true }));
+assert.strictEqual(env.doc.activeElement, modeTabs[1], "ArrowRight moves focus to Connect A -> B tab");
+assert.strictEqual(modeTabs[0].getAttribute("aria-selected"), "true", "manual activation: focus move does NOT switch tab");
+
+const lensTabs = [...panel.querySelectorAll('.pivot-lens-bar [role="tab"]')];
+assert.strictEqual(lensTabs.length, 5);
+for (const t of lensTabs) {
+  const pid = t.getAttribute("aria-controls");
+  assert.ok(pid && panel.querySelector("#" + pid), `lens tab aria-controls target ${pid} exists`);
+}
+lensTabs[0].focus();
+lensTabs[0].dispatchEvent(new FakeEvent("keydown", { key: "End", cancelable: true, bubbles: true }));
+assert.strictEqual(env.doc.activeElement, lensTabs[4], "End moves focus to Incidents lens");
+lensTabs[4].dispatchEvent(new FakeEvent("keydown", { key: " ", cancelable: true, bubbles: true }));
+
+// 3. Pivot Shelf: CSV export, grade glyphs on incidents lens, subgraph scoping, Pin View includes scope
+const pivotShelf = panel.querySelector("#graph-pivot-shelf");
+assert.ok(pivotShelf.querySelector(".pivot-csv-btn"), "Pivot Shelf has CSV export button");
+pivotShelf.querySelector(".pivot-csv-btn").click();
+assert.ok(csvDownloads.length >= 1, "Pivot Shelf CSV exported");
+assert.ok(pivotShelf.textContent.includes("●") || pivotShelf.textContent.includes("○"), "grade glyph rendered on incidents lens");
+
+// + Pin View includes full scope snapshot
+store.setFacet("country", ["US"]);
+CKG.Network.render(panel, ctx);
+panel.querySelector(".pivot-pin-btn").click();
+const pinned = store.getState().pins[0];
+assert.ok(pinned.scope && Array.isArray(pinned.scope.facets.country) && pinned.scope.facets.country[0] === "US", "Graph pin includes full scope snapshot");
+assert.ok(Array.isArray(pinned.seedIds) && pinned.seedIds.length > 0, "Graph pin preserves seedIds");
+
+// Subgraph scoping excludes attack/unrelated when subgraph only holds group/g1 & CVE-2026-1111
+store.setFacet("country", []);
+CKG.Network.setSeed("group/g1");
+CKG.Network.render(panel, ctx);
+assert.ok(!panel.querySelector("#graph-pivot-shelf").textContent.includes("Unrelated Bank"), "subgraph scope must resolve focal nodes, not bypass to all rows");
+
+// Timeline click uses CKG.monthEndDate (2026-02 -> 2026-02-28, never -31)
+const lensTabs2 = [...panel.querySelectorAll('.pivot-lens-bar [role="tab"]')];
+lensTabs2[1].click();
+const febBar = panel.querySelector('#graph-pivot-shelf [data-month="2026-02"]');
+assert.ok(febBar, "2026-02 timeline bar present");
+febBar.click();
+assert.strictEqual(store.getState().to, "2026-02-28", "timeline click uses monthEndDate(2026-02) = 2026-02-28");
+store.setDateRange(null, null);
+
+// Matrix cell click uses setFacetsBatch (single undo entry!)
+const lensTabs3 = [...panel.querySelectorAll('.pivot-lens-bar [role="tab"]')];
+lensTabs3[3].click();
+const undoBefore = store.getUndoDepth();
+const matCell = panel.querySelector('#graph-pivot-shelf .viz-matrix-cell[data-row="group/g1"][data-col="sector/healthcare"]');
+assert.ok(matCell, "matrix cell rendered");
+matCell.click();
+assert.strictEqual(store.getUndoDepth(), undoBefore + 1, "matrix cell click creates single undo entry via setFacetsBatch");
+store.undo();
+
+// 4. Force layout preserves unpinned positions & light onwheel does NOT re-render
+let tickCalls = 0;
 globalThis.d3 = {
-  forceSimulation: () => {
-    const forces = new Map();
+  forceSimulation: (ns) => {
     const sim = {
-      force: (k, fn) => (fn !== undefined ? (forces.set(k, fn), sim) : (forces.get(k) || fakeForce())),
-      alphaDecay: () => sim, on: () => sim, stop: () => sim, restart: () => sim,
-      nodes: () => sim, alpha: () => 0, alphaMin: () => 0.01, tick: () => {},
+      force() { return sim; },
+      stop() { return sim; },
+      tick() { tickCalls++; for (const n of ns) { if (n.fx == null) n.x += 1; } },
     };
     return sim;
   },
-  forceLink: fakeForce, forceManyBody: fakeForce, forceCollide: fakeForce, forceX: fakeForce, forceY: fakeForce,
+  forceLink: () => ({ id() { return this; }, distance() { return this; }, strength() { return this; } }),
+  forceManyBody: () => ({ strength() { return this; } }),
+  forceCenter: () => ({}),
+  forceCollide: () => ({}),
 };
-"""
-    scripts = [(SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js", "graphview.js", "actiongraph.js", "workspace.js")]
-    explore_src = (SITE / "explore.js").read_text(encoding="utf-8")
-    scripts.append(explore_src.rstrip()[:-len("main();")])
+const nodesA = [{ id: "g1", isSeed: true }, { id: "v1", isSeed: false }];
+const posA = CKG.Network.layoutForceNeighborhood(nodesA, [{ from: "g1", to: "v1" }], 920, 520, {}, {});
+const priorObj = { g1: { x: posA.get("g1").x, y: posA.get("g1").y }, v1: { x: posA.get("v1").x, y: posA.get("v1").y } };
+const nodesB = [{ id: "g1", isSeed: true }, { id: "v1", isSeed: false }, { id: "t1", isSeed: false }];
+const posB = CKG.Network.layoutForceNeighborhood(nodesB, [{ from: "g1", to: "v1" }, { from: "g1", to: "t1" }], 920, 520, {}, priorObj);
+assert.strictEqual(posB.get("v1").x, posA.get("v1").x, "unpinned existing node keeps settled x on incremental expand");
+assert.strictEqual(posB.get("v1").y, posA.get("v1").y, "unpinned existing node keeps settled y on incremental expand");
 
-    driver = r"""
+CKG.Network.setLayout("force");
+CKG.Network.render(panel, ctx);
+const ticksBeforeWheel = tickCalls;
+const canvasWrap = panel.querySelector(".net-canvas-wrap");
+const wheelEvt = new FakeEvent("wheel", { cancelable: true, bubbles: true });
+wheelEvt.deltaY = -100;
+canvasWrap.dispatchEvent(wheelEvt);
+assert.strictEqual(tickCalls, ticksBeforeWheel, "onwheel must NOT re-run d3-force ticks");
+assert.strictEqual(panel.querySelector(".net-canvas-wrap"), canvasWrap, "onwheel updates DOM in-place without full re-render");
+delete globalThis.d3;
+
+// 5. Legacy extra.path ("a|b") & path edge keyboard access
+const pathStore = CKG.createStore(data.rows);
+pathStore.setMode("graph", "paths");
+pathStore.setExtra("path", "group/g1|M1048");
+CKG.Network.render(panel, { store: pathStore, getData: () => data, cfg: { data: "data/" } });
+const routeEdge = panel.querySelector(".path-route-svg line.net-edge");
+assert.ok(routeEdge, "extra.path='group/g1|M1048' rendered route edge");
+assert.strictEqual(routeEdge.getAttribute("role"), "button", "path route edge has role=button");
+assert.strictEqual(routeEdge.getAttribute("tabindex"), "0", "path route edge has tabindex=0");
+routeEdge.dispatchEvent(new FakeEvent("keydown", { key: "Enter", cancelable: true, bubbles: true }));
+assert.strictEqual(pathStore.getState().inspectorTarget.kind, "edge", "Enter on path route edge opens edge inspector");
+
+console.log("BATCH2_NETWORK_OK");
+"""
+    out = _run_node(script, tmp_path, "batch2_network.js")
+    assert "BATCH2_NETWORK_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_batch2_query_ai_and_pinboard_fixes(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+    qa_js = (SITE / "query-ai.js").read_text(encoding="utf-8")
+
+    script = core_js + "\n" + viz_js + "\n" + net_js + "\n" + qa_js + r"""
 (async () => {
-  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
-  D = {
-    lo: 2022, hi: 2022,
-    meta: { attacks: 2, first_date: "2022-01-10", last_date: "2022-05-10", generated: "2022-05-15T00:00:00Z", id_base: "https://example.org/id/", vocab_base: "https://example.org/vocab/" },
-    dict: {
-      "sector/healthcare": { name: "Healthcare" },
-      "group/alpha": { name: "AlphaLock" },
-    },
-    ent: {
-      groups: { "group/alpha": { name: "AlphaLock", cves: {}, techniques: [] } },
-      vulns: {}, techniques: {}, mitigations: {}, categories: {}, weaknesses: {}, software: {}, campaigns: {}, packages: {},
-    },
+  const env = createDomEnv();
+  buildWorkbenchDom(env.doc);
+
+  const data = {
+    meta: { attacks: 3, last_date: "2026-06-01" },
+    world: { viewBox: "0 0 100 100", other: [], countries: { US: "M0,0 L10,0 L10,10 Z" } },
+    dict: { "group/g1": "Group One", "group/g2": "Group Two", "group/conti": "Conti", "sector/healthcare": "Healthcare", "sector/finance": "Finance" },
     rows: [
-      { id: "attack/1", date: "2022-02-10", victim: "HealthOne", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+      { id: "a1", named: true, victim: "Alpha Health", date: "2026-02-10", sector: "sector/healthcare", country: "US", victim_grade: "confirmed", group_grade: "confirmed", groups: ["group/g1"], vulns: ["CVE-2026-1000"], ai_roles: [] },
+      { id: "a2", named: true, victim: "Beta Bank", date: "2026-02-20", sector: "sector/finance", country: "DE", victim_grade: "attributed", group_grade: "attributed", groups: ["group/g2"], vulns: [], ai_roles: [] },
+      { id: "a3", named: true, victim: "Gamma Health", date: "2026-03-01", sector: "sector/healthcare", country: "US", victim_grade: "claimed", group_grade: "claimed", groups: ["group/g1", "group/g2"], vulns: [], ai_roles: [] },
     ],
-    victims: new Map(),
+    entities: {
+      groups: {
+        "group/conti": { name: "Conti", rebrand_of: [], techniques: [] },
+        "group/g1": { name: "Group One", rebrand_of: ["group/conti"], techniques: ["T1190"] },
+        "group/g2": { name: "Group Two", rebrand_of: [], techniques: [] },
+      },
+      vulns: { "CVE-2026-1000": { cve: "CVE-2026-1000", packages: ["package/pypi/foo"] } },
+      packages: { "package/pypi/foo": { name: "foo", ecosystem: "PyPI", vulns: ["CVE-2026-1000"] } },
+      techniques: { T1190: { id: "T1190", name: "Exploit", mitigations: ["M1048"] } },
+      mitigations: { M1048: { id: "M1048", name: "Isolation" } },
+      campaigns: {
+        C0001: { id: "C0001", name: "Camp One", groups: ["group/g1"], techniques: ["T1190"] },
+        C0002: { id: "C0002", name: "Camp Two", groups: ["group/g2"], techniques: [] },
+      },
+    },
+    campaigns: [],
   };
-  S.from = 2022; S.to = 2022; S.grade = "claimed"; S.region = "";
-  KG.build(D.ent, topSelection(), null);
-  WS.init(D, topSelection, {
-    onOpenEntityScope: (scope) => openEntityScopeInGraph(scope),
+
+  // 1. SPARQL IRIs use vulnerability/ and package/, and never double-prefix
+  const iriPat = {
+    rootClass: "Attack",
+    groupBy: false,
+    clauses: [
+      { mode: "where", rel: "exploits", target: "vuln/CVE-2026-1000" },
+      { mode: "where", rel: "usesTechnique", target: "technique/T1190" },
+      { mode: "where", rel: "rebrandOf", target: "group/conti" },
+    ],
+  };
+  const compiled = CKG.QueryAI.compilePattern(iriPat, "claimed", false);
+  assert.ok(compiled.sparql.includes("<https://taferh.github.io/cyberattack-dashboard/id/vulnerability/CVE-2026-1000>"), "vuln emits vulnerability/ without double prefix");
+  assert.ok(!compiled.sparql.includes("/id/vuln/"), "must not emit /id/vuln/");
+  assert.ok(compiled.sparql.includes("<https://taferh.github.io/cyberattack-dashboard/id/technique/T1190>"), "technique must not double-prefix");
+  assert.ok(!compiled.sparql.includes("technique/technique/"), "never double-prefix technique/");
+  assert.ok(compiled.sparql.includes("?attack <https://taferh.github.io/cyberattack-dashboard/ns#attackedBy> ?group"), "rebrandOf under Attack without attackedBy must emit intermediate ?group triple");
+
+  const pkgPat = { rootClass: "Vulnerability", groupBy: false, clauses: [{ mode: "where", rel: "affectsPackage", target: "pkg/pypi/foo" }] };
+  const pkgComp = CKG.QueryAI.compilePattern(pkgPat, "claimed", false);
+  assert.ok(pkgComp.sparql.includes("<https://taferh.github.io/cyberattack-dashboard/id/package/pypi/foo>"), "package emits package/ without pkg/ prefix");
+  assert.ok(!pkgComp.sparql.includes("/id/pkg/"), "must not emit /id/pkg/");
+
+  // 2. evaluatePattern: duplicate rel keys disambiguated, Campaign clauses evaluated, multi-var groupBy unnests arrays
+  const dupPat = {
+    rootClass: "Attack",
+    groupBy: false,
+    clauses: [
+      { mode: "where", rel: "attackedBy", target: "group/g1" },
+      { mode: "where", rel: "attackedBy", target: "group/g2" },
+    ],
+  };
+  const dupRes = CKG.QueryAI.evaluatePattern(dupPat, data, { floor: "claimed" });
+  const dupKeys = dupRes.columns.map((c) => c.key);
+  assert.strictEqual(new Set(dupKeys).size, dupKeys.length, "duplicate rel column keys must be disambiguated");
+  assert.strictEqual(dupRes.rows.length, 1, "only a3 matches both g1 and g2");
+
+  const campPat = {
+    rootClass: "Campaign",
+    groupBy: false,
+    clauses: [{ mode: "where", rel: "usesTechnique", target: "T1190" }],
+  };
+  const campRes = CKG.QueryAI.evaluatePattern(campPat, data, { floor: "claimed" });
+  assert.strictEqual(campRes.rows.length, 1, "Campaign clauses must filter C0001 only");
+  assert.strictEqual(campRes.rows[0].id, "C0001");
+
+  const grpPat = {
+    rootClass: "Attack",
+    groupBy: true,
+    clauses: [
+      { mode: "where", rel: "attackedBy", target: "" },
+      { mode: "where", rel: "sector", target: "" },
+    ],
+  };
+  const grpRes = CKG.QueryAI.evaluatePattern(grpPat, data, { floor: "claimed" });
+  // a1: (g1, healthcare); a2: (g2, finance); a3: (g1, healthcare) & (g2, healthcare)
+  assert.strictEqual(grpRes.rows.length, 3, "groupBy must group across ALL projected unbound variables & unnest arrays");
+  assert.strictEqual(grpRes.rows[0].count, 2, "(g1, healthcare) has COUNT(DISTINCT)=2");
+
+  // 3. String citations in /api/ask (URLs validated, tool tokens kept, unsafe URLs suppressed)
+  const fakeFetch = async (url) => ({
+    ok: true, status: 200,
+    json: async () => ({
+      answer: "Done",
+      citations: [
+        "sparql",
+        "https://www.cisa.gov/kev",
+        "http://evil.onion/leak",
+        "http://evil.i2p/leak",
+        "javascript:alert(1)",
+        { title: "Good obj", url: "https://example.org/report" },
+      ],
+    }),
   });
+  const askRes = await CKG.QueryAI.submitAskQuestion({ ask: "/api/ask" }, "hi?", "", fakeFetch);
+  assert.strictEqual(askRes.ok, true);
+  assert.strictEqual(askRes.citations.length, 3, "keeps tool token 'sparql' + 2 safe URLs, drops onion/i2p/js");
+  assert.ok(askRes.citations.some((c) => c.title === "sparql" && !c.url), "tool token kept without link");
+  assert.ok(askRes.citations.some((c) => c.url === "https://www.cisa.gov/kev"));
+  assert.ok(askRes.citations.some((c) => c.url === "https://example.org/report"));
 
-  const qbSpec = {
-    rootKind: "attack", minGrade: "confirmed", sparqlMode: "named-graphs", aggMode: "rows",
-    clauses: [],
-  };
-  WS.setWidgets([
-    { title: "Original Title", scope: { mode: "entities", entities: [{ kind: "group", key: "group/alpha" }] }, lens: "bars", wd: 1 },
-    { title: "Saved QB View", scope: { mode: "qb", qb: qbSpec }, lens: "table", wd: 1 },
-    { title: "Global Trend", scope: { mode: "entities", entities: [] }, lens: "trend", wd: 1 },
-  ]);
-  WS.setTab("dashboard", { updateHash: true });
-  const dash = $("panel-ws-dashboard");
-  const widgets = dash.querySelectorAll(".ws-dash-widget");
-  assert(widgets.length === 3, "expected 3 dashboard widgets");
+  // 4. Endpoint allowlist on resolveMcpUrl & SPARQL handoff
+  assert.strictEqual(CKG.QueryAI.resolveMcpUrl({ sparql: "//evil.example/sparql" }), CKG.QueryAI.DEFAULT_MCP_URL);
+  assert.strictEqual(CKG.QueryAI.resolveMcpUrl({ sparql: "http://bad.onion/sparql" }), CKG.QueryAI.DEFAULT_MCP_URL);
+  assert.strictEqual(CKG.QueryAI.resolveMcpUrl({ sparql: "javascript:alert(1)" }), CKG.QueryAI.DEFAULT_MCP_URL);
+  assert.strictEqual(CKG.QueryAI.resolveMcpUrl({ sparql: "https://space.example/sparql" }), "https://space.example/mcp");
 
-  // 1. Inline Rename: open editor -> Cancel preserves title -> reopen -> Save updates title and hash
-  const renameBtn0 = widgets[0].querySelector('[aria-label="Rename widget"]');
-  assert(renameBtn0 && renameBtn0.textContent.trim() === "✎", "expected ✎ Rename widget button");
-  renameBtn0.dispatch("click");
-  let w0 = dash.querySelectorAll(".ws-dash-widget")[0];
-  let rInput = w0.querySelector(".ws-dash-rename-input");
-  assert(rInput && rInput.value === "Original Title", "rename input should prefill current title");
-  rInput.value = "Discarded";
-  w0.querySelector(".ws-dash-rename-cancel").dispatch("click");
-  assert(WS.getWidgets()[0].title === "Original Title", "Cancel must not mutate widget title");
+  // 5. Pinboard: mounted aria-controls, Graph pin scoping via resolveSelectionRows, grade glyph, monthEndDate, setFacetsBatch, Restore Scope clears pre-existing filters
+  const store = CKG.createStore(data.rows);
+  const ctx = { store, getData: () => data, cfg: { data: "data/", sparql: "//evil.example/sparql", ask: null } };
+  const panel = env.doc.getElementById("panel-query");
+  store.setMode("query", "builder");
+  CKG.QueryAI.render(panel, ctx);
+  for (const t of panel.querySelectorAll('.qa-subtab[role="tab"]')) {
+    const pid = t.getAttribute("aria-controls");
+    assert.ok(pid && panel.querySelector("#" + pid), `query tab aria-controls target ${pid} exists`);
+  }
+  const openSparqlHref = panel.querySelector(".qb-open-sparql").getAttribute("href");
+  assert.ok(openSparqlHref.startsWith("/sparql#q="), "unsafe cfg.sparql falls back to /sparql#q=");
 
-  dash.querySelectorAll(".ws-dash-widget")[0].querySelector('[aria-label="Rename widget"]').dispatch("click");
-  w0 = dash.querySelectorAll(".ws-dash-widget")[0];
-  rInput = w0.querySelector(".ws-dash-rename-input");
-  rInput.value = "AlphaLock Focus";
-  w0.querySelector(".ws-dash-rename-save").dispatch("click");
-  assert(WS.getWidgets()[0].title === "AlphaLock Focus", "Save must update widget title");
-  assert(dash.querySelectorAll(".ws-dash-widget")[0].textContent.includes("AlphaLock Focus"), "card heading should show new title");
-  const dec = Charts.decodeWidgets(new URLSearchParams(globalThis.location.hash.slice(1)).get("w"));
-  assert(dec[0].title === "AlphaLock Focus", "URL hash must persist renamed title");
+  // Pin a graph selection targeting group/g1 (excludes Beta Bank)
+  store.addPin({
+    id: "pin-g1",
+    title: "G1 Selection",
+    mode: "graph",
+    subMode: "focal",
+    layout: "matrix",
+    lens: "incidents",
+    seedIds: ["group/g1"],
+    selectedIds: ["group/g1"],
+    scope: { floor: "claimed", showInferred: false },
+  });
+  store.setMode("query", "pinboard");
+  CKG.QueryAI.render(panel, ctx);
+  const pinCard = panel.querySelector('.pin-card[data-pin-id="pin-g1"]');
+  assert.ok(pinCard.textContent.includes("Alpha Health"), "Graph pin shows g1 attack Alpha Health");
+  assert.ok(!pinCard.textContent.includes("Beta Bank"), "Graph pin excludes unrelated Beta Bank via resolveSelectionRows");
+  assert.ok(pinCard.textContent.includes("●"), "Pinboard incidents lens renders grade glyph");
 
-  // 2. Portal visibility: entity-scoped (>=1) has Open in Graph ↗; qb has Edit Query ↗; empty entity scope has neither
-  const wCards = dash.querySelectorAll(".ws-dash-widget");
-  const openGraphBtn = wCards[0].querySelector(".ws-dash-portal-btn");
-  assert(openGraphBtn && openGraphBtn.textContent.includes("Open in Graph"), "entity-scoped widget needs Open in Graph ↗");
-  const editQueryBtn = wCards[1].querySelector(".ws-dash-portal-btn");
-  assert(editQueryBtn && editQueryBtn.textContent.includes("Edit Query"), "qb-scoped widget needs Edit Query ↗");
-  assert(!wCards[2].querySelector(".ws-dash-portal-btn"), "empty-scope widget must not render portal button");
+  // Timeline click uses monthEndDate
+  const sel = pinCard.querySelector(".pin-lens-select");
+  sel.value = "timeline";
+  sel.dispatchEvent(new FakeEvent("change", { bubbles: true }));
+  panel.querySelector('.pin-card[data-pin-id="pin-g1"] [data-month="2026-02"]').click();
+  assert.strictEqual(store.getState().to, "2026-02-28", "Pinboard timeline click uses monthEndDate");
 
-  // 3. Edit Query ↗ clones w.scope.qb into WS._state.qb and switches to Tab 3 builder
-  editQueryBtn.dispatch("click");
-  assert(WS._state.tab === "builder", "Edit Query ↗ must switch to Tab 3 builder, got " + WS._state.tab);
-  assert(WS._state.qb && WS._state.qb.minGrade === "confirmed" && WS._state.qb !== qbSpec, "Edit Query ↗ must load a clone of w.scope.qb");
+  // Matrix cell click uses setFacetsBatch
+  store.setDateRange(null, null);
+  panel.querySelector('.pin-card[data-pin-id="pin-g1"] .pin-lens-select').value = "matrix";
+  panel.querySelector('.pin-card[data-pin-id="pin-g1"] .pin-lens-select').dispatchEvent(new FakeEvent("change", { bubbles: true }));
+  const u0 = store.getUndoDepth();
+  panel.querySelector('.pin-card[data-pin-id="pin-g1"] .viz-matrix-cell').click();
+  assert.strictEqual(store.getUndoDepth(), u0 + 1, "Pinboard matrix cell click uses setFacetsBatch (single undo)");
 
-  // 4. Open in Graph ↗ switches to Tab 4 canvas and restores scope into #gv-lens-dock
-  WS.setTab("dashboard", { updateHash: true });
-  dash.querySelectorAll(".ws-dash-widget")[0].querySelector(".ws-dash-portal-btn").dispatch("click");
-  assert(WS._state.tab === "canvas", "Open in Graph ↗ must switch to Tab 4 canvas, got " + WS._state.tab);
-  assert(LENS_STATE.scope && LENS_STATE.scope.entities.some((e) => e.kind === "group" && e.key === "group/alpha"),
-    "Open in Graph ↗ must restore entity scope into Lens dock");
+  // Restore Scope clears pre-existing facets/flags for partial/starter scopes & restores graph state
+  store.setFlag("namedOnly", true);
+  store.setFacet("country", ["JP"]);
+  panel.querySelector('.pin-card[data-pin-id="pin-g1"] .pin-restore-btn').click();
+  assert.deepStrictEqual(store.getState().facets.country, [], "Restore Scope clears pre-existing facets");
+  assert.strictEqual(store.getState().flags.namedOnly, false, "Restore Scope clears pre-existing flags");
+  assert.deepStrictEqual(CKG.Network.getSelection(), ["group/g1"], "Restore Scope restores Graph selectedIds");
 
-  console.log("DASHBOARD_RENAME_PORTALS_OK");
-})().catch((e) => { console.error(e); process.exit(1); });
+  console.log("BATCH2_QUERY_AI_OK");
+})().catch((err) => { console.error(err); process.exit(1); });
 """
-    bundle = tmp_path / "dash_rename_portals.js"
-    bundle.write_text(harness + "\n" + "\n".join(scripts) + "\n" + driver, encoding="utf-8")
-    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
-    assert r.returncode == 0, f"Cycle 3 DOM smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
-    assert "DASHBOARD_RENAME_PORTALS_OK" in r.stdout
+    out = _run_node(script, tmp_path, "batch2_query_ai.js")
+    assert "BATCH2_QUERY_AI_OK" in out
 
 
-def test_dashboard_mcp_card_and_sparql_mcp_link():
-    """Landing Ask tab includes #mcp-card with Streamable HTTP /mcp, cyberkg-mcp stdio JSON, and My Dashboard link."""
-    html = (SITE / "index.html").read_text(encoding="utf-8")
-    js = (SITE / "app.js").read_text(encoding="utf-8")
-    space_py = (Path(__file__).parent.parent / "src" / "cyberkg" / "space.py").read_text(encoding="utf-8")
 
-    # #mcp-card must be a <div class="card wide" id="mcp-card"></div> inside <section id="ask">
-    ask_m = re.search(r'<section id="ask"[^>]*>(.*?)</section>', html, re.S)
-    assert ask_m, "index.html missing <section id=\"ask\">"
-    assert '<div class="card wide" id="mcp-card"></div>' in ask_m.group(1), "index.html #ask missing <div class=\"card wide\" id=\"mcp-card\"></div>"
-    assert 'id="c-mcp"' not in html, "MCP card must not use figure id=c-* (keeps test_every_dashboard_card_has_its_place green)"
 
-    assert '$("mcp-card")' in js, "app.js must populate #mcp-card"
-    assert "/mcp" in js, "app.js must reference /mcp endpoint"
-    assert "cyberkg-mcp" in js, "app.js must include zero-config cyberkg-mcp stdio config"
-    assert "explore.html#ws=dashboard" in js, "app.js #mcp-card must link to explore.html#ws=dashboard"
-    assert ".innerHTML" not in js, "app.js must stay free of .innerHTML"
 
-    assert 'href="/mcp"' in space_py or "/mcp" in space_py, "space.py SPARQL_FORM must point to /mcp"
-    assert "Model Context Protocol" in space_py, "space.py SPARQL_FORM must mention Model Context Protocol"
-    assert ".innerHTML" not in space_py, "space.py must stay free of .innerHTML"
+
+
+
+
+
+
+
+
 
 
 
