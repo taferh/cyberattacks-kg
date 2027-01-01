@@ -151,7 +151,7 @@ const Charts = (() => {
       case "attack": return r.id === key;
       case "group": return (r.groups || []).includes(key);
       case "victim": return Boolean(r.named && r.victim === key);
-      case "vuln": return allVulns(r).includes(key);
+      case "vuln": return (r.vulns || []).includes(key);
       case "ai_role": return (r.ai_roles || []).includes(key);
       case "sector": return r.sector === key;
       case "country": return r.country === key;
@@ -285,7 +285,7 @@ const Charts = (() => {
     country:   { label: "Country",           of: (r) => (r.country ? [r.country] : []), name: (k) => country(k) },
     type:      { label: "Attack type",       of: (r) => r.types || [],      name: (k) => _entityLabel("type", k) },
     entry:     { label: "Entry point",       of: (r) => r.entry || [],      name: (k) => _entityLabel("entry", k) },
-    vuln:      { label: "Vulnerability",     of: (r) => [...(r.vulns || []), ...(r.vulns_inferred || [])], name: (k) => _entityLabel("vuln", k) },
+    vuln:      { label: "Vulnerability",     of: (r) => r.vulns || [],       name: (k) => _entityLabel("vuln", k) },
     ai_role:   { label: "AI role",           of: (r) => r.ai_roles || [],   name: (k) => _entityLabel("ai_role", k) },
     technique: { label: "Technique",         of: (r) => r.techniques || [], name: (k) => _entityLabel("technique", k) },
   };
@@ -372,7 +372,7 @@ const Charts = (() => {
     const curMonth = currentMonthKey(meta);
     const curYear = /^\d{4}/.test(curMonth) ? +curMonth.slice(0, 4) : Math.max(...years);
     const lo = fromYear || Math.min(...years);
-    const hi = Math.max(toYear || Math.max(...years), curYear);
+    const hi = toYear || Math.max(...years);
     const span = hi - lo + 1;
     const series = [];
     outer: for (let y = lo; y <= hi; y++) {
@@ -407,6 +407,9 @@ const Charts = (() => {
       onOpenAttack = null,
       onPin = null,
       onLensChange = null,
+      onDimChange = null,
+      onMatrixChange = null,
+      onCountryClick = null,
       headerActions = null,
       title = null,
     } = opts;
@@ -435,7 +438,7 @@ const Charts = (() => {
         btn.setAttribute("aria-selected", String(on));
       }
 
-      const spec = { scope, lens: activeLens, dim: activeDim, matrixDims: activeMatrix, title: title || proj.label };
+      const spec = { scope, lens: activeLens, dim: activeDim, matrixDims: activeMatrix.slice(), title: title || proj.label };
 
       if (activeLens === "bars") {
         const dimSel = el("select", { class: "ws-select lens-dim-sel", "aria-label": "Breakdown dimension" },
@@ -448,6 +451,7 @@ const Charts = (() => {
         dimSel.addEventListener("change", () => {
           activeDim = dimSel.value;
           showTable = false;
+          if (onDimChange) onDimChange(activeDim);
           renderBody();
         });
         controlsEl.append(el("label", { class: "lens-ctrl-lbl" }, "By ", dimSel));
@@ -463,6 +467,7 @@ const Charts = (() => {
           s.addEventListener("change", () => {
             activeMatrix[idx] = s.value;
             showTable = false;
+            if (onMatrixChange) onMatrixChange(activeMatrix.slice());
             renderBody();
           });
           return s;
@@ -514,7 +519,7 @@ const Charts = (() => {
             numeric: [1],
           }));
         } else {
-          worldMap(bodyEl, byCountry, null, region, world);
+          worldMap(bodyEl, byCountry, onCountryClick || null, region, world);
         }
       } else if (activeLens === "trend") {
         const series = _buildMonthSeries(proj.rows, meta, fromYear, toYear);
@@ -631,7 +636,7 @@ const Charts = (() => {
 
     host.replaceChildren(el("div", { class: "lens-card" }, head, lensBar, bodyEl));
     renderBody();
-    return { proj, available: avail, getLens: () => activeLens };
+    return { proj, available: avail, getLens: () => activeLens, getDim: () => activeDim, getMatrixDims: () => activeMatrix.slice() };
   }
 
   const MAX_WIDGETS = 12;
@@ -724,11 +729,19 @@ const Charts = (() => {
     const title = _cleanStr(titleVal, MAX_TITLE_LEN);
     const dimVal = Object.prototype.hasOwnProperty.call(raw, "d") ? raw.d : raw.dim;
     const dim = (typeof dimVal === "string" && Object.prototype.hasOwnProperty.call(DIM_DEFS, dimVal)) ? dimVal : undefined;
+    const mdVal = Object.prototype.hasOwnProperty.call(raw, "md") ? raw.md : raw.matrixDims;
+    const matrixDims = (Array.isArray(mdVal) && mdVal.length === 2
+      && typeof mdVal[0] === "string" && typeof mdVal[1] === "string"
+      && Object.prototype.hasOwnProperty.call(DIM_DEFS, mdVal[0])
+      && Object.prototype.hasOwnProperty.call(DIM_DEFS, mdVal[1]))
+      ? [mdVal[0], mdVal[1]]
+      : undefined;
     const wdVal = Object.prototype.hasOwnProperty.call(raw, "wd") ? raw.wd : (raw.wide ? 2 : 1);
     const wd = wdVal === 2 ? 2 : 1;
     const out = { scope, lens: lensVal, wd };
     if (title) out.title = title;
     if (dim) out.dim = dim;
+    if (matrixDims) out.matrixDims = matrixDims;
     return out;
   }
 
@@ -760,6 +773,7 @@ const Charts = (() => {
       const item = { s: n.scope, l: n.lens, wd: n.wd };
       if (n.title) item.t = n.title;
       if (n.dim) item.d = n.dim;
+      if (n.matrixDims) item.md = n.matrixDims.slice();
       w.push(item);
     }
     return _utf8ToBase64url(JSON.stringify({ v: 1, w }));

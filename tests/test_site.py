@@ -2749,8 +2749,307 @@ globalThis.d3 = {
     assert "DASHBOARD_SHARE_AND_SYNC_OK" in r.stdout
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_review_fixes_charts_explore_and_workspace(tmp_path):
+    """Regression coverage for ADR 0017 stated-only vuln scoping/dims, trend toYear cap,
+    onCountryClick/onDimChange/onMatrixChange callbacks, matrixDims (md) widget codec,
+    explore.js LENS_STATE dim persistence + single action-mode render + renderLensDock proj return,
+    and workspace.js Tab 3 filter forwarding/pill sync/matrixDims capture + Dashboard inline sync."""
+    harness = r"""
+"use strict";
+class ClassList {
+  constructor(el) { this._el = el; this._set = new Set(); }
+  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
+  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
+  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
+  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
+  toggle(c, force) {
+    const on = force === undefined ? !this._set.has(c) : Boolean(force);
+    if (on) this._set.add(c); else this._set.delete(c);
+    this._syncToAttr();
+    return on;
+  }
+  contains(c) { return this._set.has(c); }
+}
+class FakeNode {
+  constructor(tag, ns = null) {
+    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
+    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
+    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
+    this.value = ""; this.disabled = false; this.clientWidth = 800; this.selected = false;
+  }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
+  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
+  get className() { return this._attrs.class || ""; }
+  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
+  setAttribute(k, v) {
+    this._attrs[k] = String(v);
+    if (k === "class") this.classList._syncFromAttr(String(v));
+    if (k === "hidden") this.hidden = true;
+    if (k === "disabled") this.disabled = true;
+    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
+  }
+  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
+  removeAttribute(k) { delete this._attrs[k]; if (k === "disabled") this.disabled = false; }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (n == null || n === false) continue;
+      if (Array.isArray(n)) { this.append(...n); continue; }
+      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
+      child.parentNode = this;
+      this.children.push(child);
+    }
+  }
+  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
+  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+  dispatch(ev, evtObj = {}) {
+    if (ev === "click" && this.disabled) return;
+    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
+    for (const fn of this.listeners[ev] || []) fn(e);
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    const out = [];
+    const match = (n) => {
+      if (sel.startsWith("[role=") && sel.endsWith("]")) {
+        const want = sel.slice(6, -1).replace(/^"|"$/g, "");
+        return n.getAttribute("role") === want;
+      }
+      if (sel.startsWith(".")) return sel.slice(1).split(".").filter(Boolean).every((c) => n.classList.contains(c));
+      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
+      const attrM = sel.match(/^(\w+)\[data-([a-z]+)\]$/);
+      if (attrM) return n.tagName.toLowerCase() === attrM[1] && (`data-${attrM[2]}` in n._attrs);
+      return n.tagName.toLowerCase() === sel.toLowerCase();
+    };
+    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
+    walk(this);
+    return out;
+  }
+  closest(sel) {
+    let cur = this;
+    while (cur) {
+      if (sel.startsWith(".") && cur.classList.contains(sel.slice(1))) return cur;
+      cur = cur.parentNode;
+    }
+    return null;
+  }
+  focus() {}
+  scrollIntoView() {}
+  getBBox() { return { x: 10, y: 10, width: 40, height: 30 }; }
+}
+globalThis.Node = FakeNode;
+const ELEMENTS = new Map();
+function makeEl(id, tag = "div") {
+  const n = new FakeNode(tag);
+  n.setAttribute("id", id);
+  ELEMENTS.set(id, n);
+  return n;
+}
+const wsTabs = makeEl("ws-tabs");
+for (const [key, lbl] of [["dossiers", "1"], ["paths", "2"], ["builder", "3"], ["canvas", "4"], ["dashboard", "5 · My Dashboard"]]) {
+  const b = new FakeNode("button");
+  b.setAttribute("id", "tab-ws-" + key);
+  b.setAttribute("role", "tab");
+  b.dataset.ws = key;
+  b.textContent = lbl;
+  wsTabs.append(b);
+  ELEMENTS.set("tab-ws-" + key, b);
+  makeEl("panel-ws-" + key, "div");
+}
+for (const id of [
+  "gv-tools", "gv-action-strip", "gv", "gv-panel", "gv-legend", "gv-lens-dock", "gv-list",
+  "tip", "detail", "detail-body", "detail-close", "pop", "meta", "builder", "view", "query", "model", "claims",
+  "f-from", "f-to", "f-region", "f-grade",
+]) {
+  const n = makeEl(id);
+  if (id === "gv-list" || id === "query") n.append(new FakeNode("div"));
+}
+globalThis.document = {
+  createElement: (t) => new FakeNode(t),
+  createElementNS: (ns, t) => new FakeNode(t, ns),
+  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
+  getElementById: (id) => ELEMENTS.get(id) || null,
+  querySelector: (sel) => sel === ".kg-section" ? new FakeNode("section") : ELEMENTS.get(sel.replace(/^#/, "")) || null,
+  addEventListener: () => {},
+  body: new FakeNode("body"),
+};
+globalThis.window = globalThis;
+globalThis.location = { search: "", hash: "", pathname: "/explore.html", href: "https://example.test/explore.html", origin: "https://example.test" };
+globalThis.history = { replaceState: (_s, _t, u) => { if (u) globalThis.location.hash = u.includes("#") ? u.slice(u.indexOf("#")) : ""; } };
+globalThis.matchMedia = () => ({ matches: true });
+globalThis.innerWidth = 1280;
+globalThis.CYBERKG_NOW = "2026-04-15T12:00:00Z";
+globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
+const fakeForce = () => {
+  const f = () => {};
+  for (const m of ["id", "distance", "strength", "distanceMax", "iterations", "links", "x", "y"]) f[m] = () => f;
+  return f;
+};
+globalThis.d3 = {
+  forceSimulation: () => {
+    const forces = new Map();
+    const sim = {
+      force: (k, fn) => (fn !== undefined ? (forces.set(k, fn), sim) : (forces.get(k) || fakeForce())),
+      alphaDecay: () => sim, on: () => sim, stop: () => sim, restart: () => sim,
+      nodes: () => sim, alpha: () => 0, alphaMin: () => 0.01, tick: () => {},
+    };
+    return sim;
+  },
+  forceLink: fakeForce, forceManyBody: fakeForce, forceCollide: fakeForce, forceX: fakeForce, forceY: fakeForce,
+};
+"""
+    scripts = [(SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js", "graphview.js", "actiongraph.js", "workspace.js")]
+    explore_src = (SITE / "explore.js").read_text(encoding="utf-8")
+    scripts.append(explore_src.rstrip()[:-len("main();")])
 
+    driver = r"""
+(async () => {
+  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
+  Charts.setWorld({
+    viewBox: "0 0 1000 500",
+    countries: { US: "M10,10L20,10L20,20Z", DE: "M30,10L40,10L40,20Z" },
+    other: [],
+  });
+  D = {
+    lo: 2021, hi: 2026,
+    meta: { attacks: 3, first_date: "2022-01-10", last_date: "2026-04-05", generated: "2026-04-15T00:00:00Z", id_base: "https://example.org/id/", vocab_base: "https://example.org/vocab/" },
+    dict: {
+      "sector/healthcare": { name: "Healthcare" },
+      "sector/finance": { name: "Finance" },
+      "group/alpha": { name: "AlphaLock" },
+      "group/beta": { name: "BetaSpider" },
+    },
+    ent: {
+      groups: {
+        "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-1": "attributed" }, techniques: ["technique/t1190"] },
+        "group/beta": { name: "BetaSpider", cves: {}, techniques: [] },
+      },
+      vulns: { "vuln/cve-1": { cve: "CVE-2025-1111", category: "product-category/vpn", cvss: 9.8 }, "vuln/cve-2": { cve: "CVE-2025-2222", cvss: 7.0 } },
+      techniques: { "technique/t1190": { id: "T1190", name: "Exploit App", mitigations: [] } },
+      mitigations: {}, categories: { "product-category/vpn": "VPN" },
+      weaknesses: {}, software: {}, campaigns: {}, packages: {},
+    },
+    rows: [
+      { id: "attack/1", date: "2022-02-10", victim: "HealthOne", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: ["vuln/cve-1"], vulns_inferred: [], techniques: ["technique/t1190"], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+      { id: "attack/2", date: "2022-05-10", victim: "ClinicDE", named: true, victim_grade: "claimed", sector: "sector/finance", country: "DE", groups: ["group/beta"], vulns: [], vulns_inferred: ["vuln/cve-1"], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+    ],
+    victims: new Map(),
+  };
+  S.from = 2021; S.to = 2022; S.grade = "claimed"; S.region = "";
+  $("f-from").value = "2021"; $("f-to").value = "2022"; $("f-region").value = "";
+  KG.build(D.ent, topSelection(), null);
+  WS.init(D, topSelection);
 
+  // 1. ADR 0017: direct vuln projection uses stated vulns only (excludes attack/2 inferred-only).
+  const vp = Charts.projectScope({ mode: "entities", entities: [{ kind: "vuln", key: "vuln/cve-1" }] }, D.rows, D.meta);
+  assert(vp.rows.map((r) => r.id).join(",") === "attack/1", "direct vuln must exclude vulns_inferred, got " + vp.rows.map((r) => r.id));
 
+  // DIM_DEFS.vuln counts stated vulns only.
+  const host = new FakeNode("div");
+  Charts.renderLensCard(host, { scope: { mode: "entities", entities: [] }, lens: "bars", dim: "vuln", rows: D.rows, meta: D.meta });
+  host.querySelector(".lens-tbl-toggle").dispatch("click");
+  const vulnBody = host.querySelector("tbody").textContent;
+  assert(vulnBody === "CVE-2025-11111", "vuln breakdown table should show 1 stated attack, got: " + vulnBody);
 
+  // 2. _buildMonthSeries respects toYear (stops at 2022-12, not 2026).
+  Charts.renderLensCard(host, { scope: { mode: "entities", entities: [] }, lens: "trend", rows: D.rows, meta: D.meta, fromYear: 2022, toYear: 2022 });
+  host.querySelector(".lens-tbl-toggle").dispatch("click");
+  assert(host.textContent.includes("2022-12"), "trend stops at 2022-12");
+  assert(!host.textContent.includes("2023-01"), "trend must NOT extend past toYear=2022");
+
+  // 3. renderLensCard forwards onCountryClick, onDimChange, onMatrixChange.
+  let clickedCountry = null, changedDim = null, changedMatrix = null;
+  Charts.renderLensCard(host, {
+    scope: { mode: "entities", entities: [] }, lens: "map", rows: D.rows, meta: D.meta,
+    onCountryClick: (code) => { clickedCountry = code; },
+  });
+  const usPath = host.querySelectorAll("path").find((p) => p.dataset.code === "US");
+  assert(usPath, "US path rendered");
+  usPath.parentNode.dispatch("click");
+  assert(clickedCountry === "US", "onCountryClick invoked with US");
+
+  Charts.renderLensCard(host, {
+    scope: { mode: "entities", entities: [] }, lens: "bars", dim: "sector", rows: D.rows, meta: D.meta,
+    onDimChange: (d) => { changedDim = d; },
+  });
+  const dimSel = host.querySelector(".lens-dim-sel");
+  dimSel.value = "country"; dimSel.dispatch("change");
+  assert(changedDim === "country", "onDimChange invoked with country");
+
+  Charts.renderLensCard(host, {
+    scope: { mode: "entities", entities: [] }, lens: "matrix", matrixDims: ["group", "sector"], rows: D.rows, meta: D.meta,
+    onMatrixChange: (md) => { changedMatrix = md; },
+  });
+  const mSels = host.querySelectorAll(".lens-dim-sel");
+  mSels[1].value = "country"; mSels[1].dispatch("change");
+  assert(Array.isArray(changedMatrix) && changedMatrix[0] === "group" && changedMatrix[1] === "country", "onMatrixChange invoked with [group, country]");
+
+  // 4. Widget codec preserves optional md (matrixDims) and stays v:1 backwards-compatible.
+  const encMd = Charts.encodeWidgets([{ scope: { mode: "entities", entities: [] }, lens: "matrix", matrixDims: ["group", "country"], wd: 2 }]);
+  const decMd = Charts.decodeWidgets(encMd);
+  assert(decMd.length === 1 && decMd[0].matrixDims[0] === "group" && decMd[0].matrixDims[1] === "country", "matrixDims round-tripped");
+  const encPlain = Charts.encodeWidgets([{ scope: { mode: "entities", entities: [] }, lens: "trend", wd: 1 }]);
+  const decPlain = Charts.decodeWidgets(encPlain);
+  assert(!("matrixDims" in decPlain[0]), "omitted matrixDims stays absent");
+
+  // 5. explore.js: LENS_STATE persists dim + matrixDims across Pin, returns proj, captures matrixDims, single action render.
+  drawGraph();
+  const retProj = renderLensDock({ mode: "entities", entities: [] });
+  assert(retProj && Array.isArray(retProj.rows) && retProj.rows.length === 2, "renderLensDock returns proj");
+  const dock = $("gv-lens-dock");
+  dock.querySelectorAll(".lens-pill").find((b) => b.dataset.lens === "matrix").dispatch("click");
+  const dockSels = dock.querySelectorAll(".lens-dim-sel");
+  dockSels[0].value = "sector"; dockSels[0].dispatch("change");
+  dockSels[1].value = "country"; dockSels[1].dispatch("change");
+  assert(LENS_STATE.matrixDims[0] === "sector" && LENS_STATE.matrixDims[1] === "country", "LENS_STATE tracks matrixDims");
+  dock.querySelector(".lens-pin-btn").dispatch("click");
+  const pinnedDock = WS.getWidgets()[0];
+  assert(pinnedDock.matrixDims && pinnedDock.matrixDims[0] === "sector" && pinnedDock.matrixDims[1] === "country", "dock pin captured matrixDims");
+  assert(dock.querySelectorAll(".lens-dim-sel")[0].value === "sector", "pinning preserved selected dim");
+
+  // Click country on dock map narrows scope to that country.
+  dock.querySelectorAll(".lens-pill").find((b) => b.dataset.lens === "map").dispatch("click");
+  const dockUs = dock.querySelectorAll("path").find((p) => p.dataset.code === "US");
+  dockUs.parentNode.dispatch("click");
+  assert(LENS_STATE.scope.entities.some((e) => e.kind === "country" && e.key === "US"), "map click narrowed scope to US");
+
+  // syncGraph in action mode does NOT double-render renderLensDock.
+  let dockCalls = 0;
+  const origRenderCard = Charts.renderLensCard;
+  Charts.renderLensCard = (...args) => { dockCalls++; return origRenderCard(...args); };
+  KG_UI.mode = "action";
+  syncGraph();
+  Charts.renderLensCard = origRenderCard;
+  assert(dockCalls === 1, "action-mode syncGraph must call renderLensCard once, got " + dockCalls);
+
+  // 6. workspace.js: Tab 3 forwards toYear=2022, syncs qbLensBar on inner table click, captures matrixDims.
+  WS._state.qb = { rootKind: "attack", clauses: [], aggMode: "rows", minGrade: "claimed", sparqlMode: "named-graphs" };
+  WS._state.qbLens = "trend";
+  WS.setTab("builder");
+  const qbHost = $("panel-ws-builder");
+  qbHost.querySelector(".lens-tbl-toggle").dispatch("click");
+  assert(qbHost.textContent.includes("2022-12") && !qbHost.textContent.includes("2023-01"), "Tab 3 trend respected f-to=2022");
+  qbHost.querySelector(".ws-qb-lens-host").querySelectorAll(".lens-pill").find((b) => b.dataset.lens === "table").dispatch("click");
+  const queryPill = qbHost.querySelector(".ws-qb-lens-bar").querySelectorAll(".lens-pill").find((b) => b.dataset.lens === "query");
+  assert(queryPill.classList.contains("on"), "inner Attack Table click updated outer qbLensBar pill");
+
+  // 7. workspace.js: Dashboard inline dim/matrix axis changes sync S.widgets and location.hash.
+  WS.setWidgets([{ scope: { mode: "entities", entities: [] }, lens: "matrix", matrixDims: ["group", "sector"], wd: 2 }]);
+  WS.setTab("dashboard", { updateHash: true });
+  const dash = $("panel-ws-dashboard");
+  const dashSels = dash.querySelectorAll(".lens-dim-sel");
+  dashSels[1].value = "country"; dashSels[1].dispatch("change");
+  assert(WS.getWidgets()[0].matrixDims[1] === "country", "dashboard widget matrixDims updated");
+  const decHash = Charts.decodeWidgets(new URLSearchParams(globalThis.location.hash.slice(1)).get("w"));
+  assert(decHash[0].matrixDims && decHash[0].matrixDims[1] === "country", "dashboard hash synced matrixDims");
+
+  console.log("REVIEW_FIXES_FRONTEND_OK");
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+    bundle = tmp_path / "review_fixes_frontend.js"
+    bundle.write_text(harness + "\n" + "\n".join(scripts) + "\n" + driver, encoding="utf-8")
+    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
+    assert r.returncode == 0, f"Frontend review-fixes smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
+    assert "REVIEW_FIXES_FRONTEND_OK" in r.stdout
 

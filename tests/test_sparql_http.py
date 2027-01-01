@@ -287,3 +287,14 @@ def test_mcp_rate_limit_returns_429(sparql_server, monkeypatch):
     assert exc.value.headers["Access-Control-Allow-Origin"] == "*"
     assert "error" in json.load(exc.value)
 
+
+def test_mcp_oversized_body_returns_413(sparql_server):
+    base, _ = sparql_server
+    huge = b"{" + b" " * 200_050 + b"}"
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        _post_mcp(base, huge)
+    assert exc.value.code == 413
+    assert exc.value.headers["Access-Control-Allow-Origin"] == "*"
+    body = json.load(exc.value)
+    assert body["jsonrpc"] == "2.0"
+    assert body["error"]["code"] == -32000

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import urllib.error
 from collections import Counter, defaultdict, deque
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,42 @@ SERVER_VERSION = "0.1.0"
 DEFAULT_MIN_GRADE = "claimed"
 GRADE_ORDER: tuple[str, ...] = ("confirmed", "attributed", "claimed", "speculative", "inferred")
 _HIDDEN_NET_RE = re.compile(r"\.(?:onion|i2p)\b", re.I)
+
+_ENTITY_BUCKETS: tuple[tuple[str, str], ...] = (
+    ("groups", "AttackerGroup"),
+    ("vulns", "Vulnerability"),
+    ("techniques", "Technique"),
+    ("mitigations", "Mitigation"),
+    ("software", "Software"),
+    ("campaigns", "Campaign"),
+    ("packages", "Package"),
+    ("weaknesses", "Weakness"),
+    ("categories", "ProductCategory"),
+)
+_BUCKET_FILTER_KEY: dict[str, str] = {
+    "groups": "group",
+    "vulns": "vuln",
+    "techniques": "technique",
+    "mitigations": "mitigation",
+    "software": "software",
+    "campaigns": "mcampaign",
+    "packages": "package",
+    "weaknesses": "weakness",
+    "categories": "category",
+}
+_ALLOWED_FILTER_KEYS: frozenset[str] = frozenset({
+    "sector", "country", "group", "vuln", "technique",
+    "package", "weakness", "category", "software", "mitigation",
+    "mcampaign", "ai_role", "from_year", "to_year", "include_inferred",
+})
+_QLEVER_FILTER_KEYS: frozenset[str] = frozenset({
+    "from_year", "to_year", "sector", "country", "group",
+})
+_VOCAB_PREFIXES: tuple[str, ...] = (
+    "sector/", "size-band/", "attack-type/", "entry-point/", "ai-role/",
+    "agent-count/", "human-role/", "directing-party/", "swarm-sign/",
+    "source-kind/", "evidence-grade/", "product-category/",
+)
 
 _READ_ONLY_ANNOTATIONS: dict[str, bool] = {
     "readOnlyHint": True,
@@ -105,6 +142,7 @@ TOOL_DEFS: list[dict[str, Any]] = [
             "properties": {
                 "node": {"type": "string", "description": "Optional attack/entity identifier."},
                 "predicate": {"type": "string", "description": "Optional predicate name (e.g. attackDate)."},
+                "min_grade": {"type": "string", "enum": list(GRADE_ORDER), "default": DEFAULT_MIN_GRADE},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
             },
         },
@@ -283,7 +321,13 @@ class DatasetAdapter:
         self._shard_cache: dict[str, dict[str, Any] | None] = {}
         self._entity_claims: dict[str, Any] | None | bool = False
 
-    def _load_attack_claims(self, attack_id: str, *, hide_victim: bool = False) -> list[dict[str, Any]]:
+    def _load_attack_claims(
+        self,
+        attack_id: str,
+        *,
+        hide_victim: bool = False,
+        min_grade: str | None = None,
+    ) -> list[dict[str, Any]]:
         shards = int(self.meta.get("claim_shards") or 64)
         sh = _claim_shard(attack_id, shards)
         if sh not in self._shard_cache:
@@ -294,9 +338,11 @@ class DatasetAdapter:
             return []
         sources = shard.get("sources") or {}
         items = (shard.get("attacks") or {}).get(attack_id) or []
+        if min_grade is not None:
+            items = [c for c in items if _grade_allowed(c.get("g"), min_grade)]
         return [_sanitize_claim(c, sources, hide_victim=hide_victim) for c in items]
 
-    def _load_entity_claims(self, entity_id: str) -> list[dict[str, Any]]:
+    def _load_entity_claims(self, entity_id: str, *, min_grade: str | None = None) -> list[dict[str, Any]]:
         if self._entity_claims is False:
             path = self.data_dir / "claims" / "entities.json"
             self._entity_claims = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
@@ -304,20 +350,20 @@ class DatasetAdapter:
             return []
         sources = self._entity_claims.get("sources") or {}
         items = (self._entity_claims.get("entities") or {}).get(entity_id) or []
+        if min_grade is not None:
+            items = [c for c in items if _grade_allowed(c.get("g"), min_grade)]
         return [_sanitize_claim(c, sources) for c in items]
 
     def _row_visible(self, row: dict[str, Any], min_grade: str) -> bool:
         return _grade_allowed(row.get("victim_grade"), min_grade)
 
     def _label(self, key: str) -> str:
-        for bucket in ("groups", "techniques", "mitigations", "software", "campaigns", "vulns", "packages"):
+        for bucket, _kind in _ENTITY_BUCKETS:
             item = (self.entities.get(bucket) or {}).get(key)
             if isinstance(item, dict) and (item.get("name") or item.get("cve")):
                 return str(item.get("name") or item.get("cve"))
-        if key in (self.entities.get("weaknesses") or {}):
-            return str(self.entities["weaknesses"][key])
-        if key in (self.entities.get("categories") or {}):
-            return str(self.entities["categories"][key])
+            if isinstance(item, str) and item:
+                return item
         if key in self.dict_labels and self.dict_labels[key].get("name"):
             return str(self.dict_labels[key]["name"])
         return key
@@ -339,23 +385,14 @@ class DatasetAdapter:
             docs[eid] = f"{name} {eid} {extra}"
             meta_map[eid] = {"id": eid, "type": kind, "name": name}
 
-        for bucket, kind in (
-            ("groups", "AttackerGroup"),
-            ("techniques", "Technique"),
-            ("mitigations", "Mitigation"),
-            ("software", "Software"),
-            ("campaigns", "Campaign"),
-            ("vulns", "Vulnerability"),
-            ("packages", "Package"),
-        ):
+        for bucket, kind in _ENTITY_BUCKETS:
             for k, v in (self.entities.get(bucket) or {}).items():
-                name = v.get("name") or v.get("cve") or k
-                extra = " ".join(str(x) for x in (v.get("aliases") or []) + [v.get("id") or "", v.get("cve") or "", v.get("purl") or "", v.get("product") or ""])
-                _add(k, kind, str(name), extra)
-        for k, v in (self.entities.get("weaknesses") or {}).items():
-            _add(k, "Weakness", str(v))
-        for k, v in (self.entities.get("categories") or {}).items():
-            _add(k, "ProductCategory", str(v))
+                if isinstance(v, dict):
+                    name = v.get("name") or v.get("cve") or k
+                    extra = " ".join(str(x) for x in (v.get("aliases") or []) + [v.get("id") or "", v.get("cve") or "", v.get("purl") or "", v.get("product") or ""])
+                    _add(k, kind, str(name), extra)
+                else:
+                    _add(k, kind, str(v))
         for row in self.rows:
             if not self._row_visible(row, mg):
                 continue
@@ -369,7 +406,7 @@ class DatasetAdapter:
 
         ranked = tools.bm25(ws, docs)
         results = [{**meta_map[eid], "score": round(score, 3)} for eid, score in ranked[:lim]]
-        return {"query": query, "min_grade": mg, "results": results}
+        return _redact_obj({"query": query, "min_grade": mg, "results": results})
 
     def get_entity_dossier(self, node: str, min_grade: str = DEFAULT_MIN_GRADE) -> dict[str, Any]:
         if not isinstance(node, str) or not node.strip():
@@ -382,8 +419,8 @@ class DatasetAdapter:
             if not self._row_visible(row, mg):
                 raise ValueError(f"attack {key!r} is below min_grade {mg!r}")
             named = bool(row.get("named"))
-            claims = self._load_attack_claims(key, hide_victim=not named)
-            return {
+            claims = self._load_attack_claims(key, hide_victim=not named, min_grade=mg)
+            return _redact_obj({
                 "id": key,
                 "type": "Attack",
                 "victim": row.get("victim") if named else _anon_label(row),
@@ -400,51 +437,82 @@ class DatasetAdapter:
                 "disputed": row.get("disputed") or [],
                 "min_grade": mg,
                 "claims": claims,
-            }
+            })
 
-        for bucket, kind in (
-            ("groups", "AttackerGroup"),
-            ("techniques", "Technique"),
-            ("mitigations", "Mitigation"),
-            ("software", "Software"),
-            ("campaigns", "Campaign"),
-            ("vulns", "Vulnerability"),
-            ("packages", "Package"),
-        ):
+        for bucket, kind in _ENTITY_BUCKETS:
             ent = (self.entities.get(bucket) or {}).get(key)
+            if ent is None:
+                continue
+            visible_attacks = [r for r in self.rows if self._row_visible(r, mg)]
+            fk = _BUCKET_FILTER_KEY[bucket]
+            flt_parsed = self._parse_filters({fk: key})
+            matched = [r for r in visible_attacks if self._matches_filters(r, {fk: key}, _parsed=flt_parsed)]
+            claims = self._load_entity_claims(key, min_grade=mg)
             if isinstance(ent, dict):
-                visible_attacks = [r for r in self.rows if self._row_visible(r, mg)]
-                if bucket == "groups":
-                    matched = [r for r in visible_attacks if key in (r.get("groups") or [])]
-                elif bucket == "vulns":
-                    matched = [r for r in visible_attacks if key in (r.get("vulns") or [])]
-                elif bucket == "techniques":
-                    matched = [r for r in visible_attacks if key in (r.get("techniques") or [])]
-                else:
-                    matched = []
-                claims = self._load_entity_claims(key)
-                return {
-                    "id": key,
-                    "type": kind,
-                    "name": ent.get("name") or ent.get("cve") or key,
-                    "attributes": ent,
-                    "attack_count": len(matched),
-                    "min_grade": mg,
-                    "claims": claims,
-                }
+                name = ent.get("name") or ent.get("cve") or key
+                attrs: dict[str, Any] = ent
+            else:
+                name = str(ent)
+                attrs = {"label": str(ent)}
+            return _redact_obj({
+                "id": key,
+                "type": kind,
+                "name": name,
+                "attributes": attrs,
+                "attack_count": len(matched),
+                "min_grade": mg,
+                "claims": claims,
+            })
         raise ValueError(f"unknown entity {node!r}")
 
-    def _matches_filters(self, row: dict[str, Any], filters: dict[str, Any]) -> bool:
+    @staticmethod
+    def _parse_filters(filters: dict[str, Any]) -> tuple[dict[str, Any], bool, int | None, int | None]:
+        unknown = sorted(set(filters.keys()) - _ALLOWED_FILTER_KEYS)
+        if unknown:
+            raise ValueError(f"unknown filter key(s): {unknown}; allowed: {sorted(_ALLOWED_FILTER_KEYS)}")
+        raw_inf = filters.get("include_inferred", False)
+        if raw_inf is not None and not isinstance(raw_inf, bool):
+            raise ValueError("include_inferred must be a boolean")
+        include_inferred = bool(raw_inf)
+        from_year: int | None = None
+        if filters.get("from_year") not in (None, "", []):
+            from_year = int(filters["from_year"])
+        to_year: int | None = None
+        if filters.get("to_year") not in (None, "", []):
+            to_year = int(filters["to_year"])
+        cleaned = {k: v for k, v in filters.items() if k not in ("include_inferred", "from_year", "to_year")}
+        return cleaned, include_inferred, from_year, to_year
+
+    def _matches_filters(
+        self,
+        row: dict[str, Any],
+        filters: dict[str, Any],
+        *,
+        _parsed: tuple[dict[str, Any], bool, int | None, int | None] | None = None,
+    ) -> bool:
+        cleaned, include_inferred, from_year, to_year = _parsed if _parsed is not None else self._parse_filters(filters)
+
+        if from_year is not None:
+            d = (row.get("date") or "")[:4]
+            if not d.isdigit() or int(d) < from_year:
+                return False
+        if to_year is not None:
+            d = (row.get("date") or "")[:4]
+            if not d.isdigit() or int(d) > to_year:
+                return False
+
         vulns_meta = self.entities.get("vulns") or {}
+        pkgs_meta = self.entities.get("packages") or {}
         groups_meta = self.entities.get("groups") or {}
         tech_meta = self.entities.get("techniques") or {}
         camp_meta = self.entities.get("campaigns") or {}
 
         row_groups = set(row.get("groups") or [])
         row_techs = set(row.get("techniques") or [])
-        row_vulns = set(row.get("vulns") or []) | set(row.get("vulns_inferred") or [])
+        stated_vulns = set(row.get("vulns") or [])
+        bridge_vulns = stated_vulns | set(row.get("vulns_inferred") or []) if include_inferred else stated_vulns
 
-        for fk, raw_val in filters.items():
+        for fk, raw_val in cleaned.items():
             if raw_val in (None, "", []):
                 continue
             vals = raw_val if isinstance(raw_val, list) else [raw_val]
@@ -459,18 +527,23 @@ class DatasetAdapter:
                 if not (row_groups & vals_s):
                     return False
             elif fk == "vuln":
-                if not (row_vulns & vals_s):
+                if not (stated_vulns & vals_s):
                     return False
             elif fk == "technique":
                 if not (row_techs & vals_s):
                     return False
             elif fk == "package":
-                pkgs = {p for v in row_vulns for p in (vulns_meta.get(v) or {}).get("packages") or []}
-                if not (pkgs & vals_s):
+                pkgs = {p for v in bridge_vulns for p in (vulns_meta.get(v) or {}).get("packages") or []}
+                rev_hit = any(bridge_vulns & set((pkgs_meta.get(pk) or {}).get("vulns") or []) for pk in vals_s)
+                if not ((pkgs & vals_s) or rev_hit):
                     return False
             elif fk == "weakness":
-                cwes = {c for v in row_vulns for c in (vulns_meta.get(v) or {}).get("cwe") or []}
+                cwes = {c for v in bridge_vulns for c in (vulns_meta.get(v) or {}).get("cwe") or []}
                 if not (cwes & vals_s):
+                    return False
+            elif fk == "category":
+                cats = {(vulns_meta.get(v) or {}).get("category") for v in bridge_vulns}
+                if not (cats & vals_s):
                     return False
             elif fk == "software":
                 softs = {s for g in row_groups for s in (groups_meta.get(g) or {}).get("software") or []}
@@ -478,27 +551,25 @@ class DatasetAdapter:
                     return False
             elif fk == "mitigation":
                 mits = {m for t in row_techs for m in (tech_meta.get(t) or {}).get("mitigations") or []}
+                mits.update(
+                    m
+                    for g in row_groups
+                    for t in (groups_meta.get(g) or {}).get("techniques") or []
+                    for m in (tech_meta.get(t) or {}).get("mitigations") or []
+                )
                 if not (mits & vals_s):
                     return False
             elif fk == "mcampaign":
                 hit = False
                 for cid in vals_s:
                     camp = camp_meta.get(cid) or {}
-                    if (row_groups & set(camp.get("groups") or [])) or (row_vulns & set((camp.get("cves") or {}).keys())):
+                    if (row_groups & set(camp.get("groups") or [])) or (bridge_vulns & set((camp.get("cves") or {}).keys())):
                         hit = True
                         break
                 if not hit:
                     return False
             elif fk == "ai_role":
                 if not (set(row.get("ai_roles") or []) & vals_s):
-                    return False
-            elif fk == "from_year":
-                d = (row.get("date") or "")[:4]
-                if not d.isdigit() or int(d) < int(raw_val):
-                    return False
-            elif fk == "to_year":
-                d = (row.get("date") or "")[:4]
-                if not d.isdigit() or int(d) > int(raw_val):
                     return False
         return True
 
@@ -517,8 +588,10 @@ class DatasetAdapter:
         flt = filters or {}
         if not isinstance(flt, dict):
             raise ValueError("filters must be a JSON object")
+        parsed_flt = self._parse_filters(flt)
+        include_inferred = parsed_flt[1]
 
-        matched = [r for r in self.rows if self._row_visible(r, mg) and self._matches_filters(r, flt)]
+        matched = [r for r in self.rows if self._row_visible(r, mg) and self._matches_filters(r, flt, _parsed=parsed_flt)]
         tech_meta = self.entities.get("techniques") or {}
 
         suggested_map = {
@@ -532,7 +605,7 @@ class DatasetAdapter:
             pairs: Counter[tuple[str, str]] = Counter()
             for r in matched:
                 sec = r.get("sector") or "unknown"
-                for g in (r.get("groups") or []):
+                for g in set(r.get("groups") or []):
                     pairs[(g, sec)] += 1
             buckets = [
                 {"group": g, "group_label": self._label(g), "sector": s, "sector_label": self._label(s), "count": c}
@@ -565,13 +638,16 @@ class DatasetAdapter:
             )
             buckets = [{"key": k, "label": self._label(k), "count": c} for k, c in order[:lim]]
 
-        return {
+        out: dict[str, Any] = {
             "group_by": group_by,
             "min_grade": mg,
             "total_attacks": len(matched),
             "suggested_views": suggested_views,
             "buckets": buckets,
         }
+        if include_inferred:
+            out["includes_inferred"] = True
+        return _redact_obj(out)
 
     @staticmethod
     def _is_hub(node_id: str) -> bool:
@@ -631,10 +707,11 @@ class DatasetAdapter:
             g_grade = row.get("group_grade") or DEFAULT_MIN_GRADE
             for g_id in row.get("groups") or []:
                 add_edge(aid, "attackedBy", g_id, g_grade)
+            # Summary rows do not store edge-specific grades for techniques or stated CVEs; use neutral defaults.
             for t_id in row.get("techniques") or []:
-                add_edge(aid, "usedTechnique", t_id, g_grade)
+                add_edge(aid, "usedTechnique", t_id, DEFAULT_MIN_GRADE)
             for v_id in row.get("vulns") or []:
-                add_edge(aid, "exploits", v_id, row.get("victim_grade") or "attributed")
+                add_edge(aid, "exploits", v_id, DEFAULT_MIN_GRADE)
             for v_id in row.get("vulns_inferred") or []:
                 add_edge(aid, "exploits", v_id, "inferred")
         return adj
@@ -657,7 +734,7 @@ class DatasetAdapter:
         adj = self._build_adjacency(mg)
 
         if src == dst:
-            return {"source": src, "target": dst, "min_grade": mg, "hops": 0, "paths": []}
+            return _redact_obj({"source": src, "target": dst, "min_grade": mg, "hops": 0, "paths": []})
 
         paths: list[dict[str, Any]] = []
         queue: deque[tuple[str, list[dict[str, Any]], set[str]]] = deque([(src, [], {src})])
@@ -694,7 +771,7 @@ class DatasetAdapter:
                         break
                 elif len(new_steps) < mh and (best_len is None or len(new_steps) < best_len):
                     queue.append((nxt, new_steps, seen | {nxt}))
-        return {
+        return _redact_obj({
             "source": src,
             "source_name": self._label(src),
             "target": dst,
@@ -702,21 +779,23 @@ class DatasetAdapter:
             "min_grade": mg,
             "hops": best_len or 0,
             "paths": paths,
-        }
+        })
 
     def inspect_conflicts(
         self,
         node: str | None = None,
         predicate: str | None = None,
         limit: int = 20,
+        min_grade: str = DEFAULT_MIN_GRADE,
     ) -> dict[str, Any]:
+        mg = _norm_grade(min_grade)
         lim = max(1, min(100, int(limit)))
         pred_flt = predicate.removeprefix("cy:").removeprefix(ns.CY) if predicate else None
 
         def _extract_conflicts(attack_id: str) -> list[dict[str, Any]]:
             row = self.rows_by_id.get(attack_id)
-            hide = bool(row and not row.get("named"))
-            claims = self._load_attack_claims(attack_id, hide_victim=hide)
+            hide = (row is None) or (not row.get("named"))
+            claims = self._load_attack_claims(attack_id, hide_victim=hide, min_grade=mg)
             by_pred: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
             for c in claims:
                 p = c.get("p") or ""
@@ -744,12 +823,12 @@ class DatasetAdapter:
 
         if node:
             key = _short_id(node.strip())
-            return {"node": key, "conflicts": _extract_conflicts(key)}
+            return _redact_obj({"node": key, "min_grade": mg, "conflicts": _extract_conflicts(key)})
 
         counts: Counter[str] = Counter()
         examples: list[dict[str, Any]] = []
         for row in self.rows:
-            if not self._row_visible(row, DEFAULT_MIN_GRADE):
+            if not self._row_visible(row, mg):
                 continue
             disputed = [p for p in (row.get("disputed") or []) if not pred_flt or p == pred_flt]
             for p in disputed:
@@ -762,13 +841,14 @@ class DatasetAdapter:
                         "victim": row.get("victim") if row.get("named") else _anon_label(row),
                         "conflicts": confs,
                     })
-        return {
+        return _redact_obj({
+            "min_grade": mg,
             "summary": [{"predicate": p, "entities_with_disagreement": c} for p, c in counts.most_common()],
             "examples": examples,
-        }
+        })
 
     def get_schema(self, topic: str | None = None) -> dict[str, Any]:
-        return tools.schema_summary(topic)
+        return _redact_obj(tools.schema_summary(topic))
 
     def query_sparql(self, query: str, max_rows: int = 100) -> dict[str, Any]:
         if self.sparql_execute is None:
@@ -790,7 +870,43 @@ def _to_iri(node: str) -> str:
     s = node.strip()
     if s.startswith(("http://", "https://")):
         return s
+    if s.startswith(_VOCAB_PREFIXES):
+        return ns.VOCAB + s
     return ns.ID + s
+
+
+def _allowed_grade_iris(min_grade: str) -> str:
+    return ", ".join(f"grade:{g}" for g in GRADE_ORDER[: GRADE_ORDER.index(min_grade) + 1])
+
+
+def _qlever_filter_clauses(filters: dict[str, Any]) -> tuple[list[str], int | None, int | None]:
+    unknown = sorted(set(filters.keys()) - _QLEVER_FILTER_KEYS)
+    if unknown:
+        raise ValueError(f"unsupported filter key(s) for live graph backend: {unknown}; allowed: {sorted(_QLEVER_FILTER_KEYS)}")
+    from_year = int(filters["from_year"]) if filters.get("from_year") not in (None, "", []) else None
+    to_year = int(filters["to_year"]) if filters.get("to_year") not in (None, "", []) else None
+    clauses: list[str] = []
+    if filters.get("sector") not in (None, "", []):
+        sec = filters["sector"]
+        vals = sec if isinstance(sec, list) else [sec]
+        slugs = [f"<{ns.vocab('sector', tools._vocab_slug(str(v), 'sector'))}>" for v in vals]
+        clauses.append(f"?a cy:victim ?_fs_v . ?_fs_v cy:sector ?_fs . FILTER (?_fs IN ({', '.join(slugs)}))")
+    if filters.get("country") not in (None, "", []):
+        cc = filters["country"]
+        vals = cc if isinstance(cc, list) else [cc]
+        codes = []
+        for v in vals:
+            code = str(v).strip().upper()
+            if not re.fullmatch(r"[A-Z]{2,3}", code):
+                raise ValueError(f"invalid country code {v!r}")
+            codes.append(f'"{tools._esc(code)}"')
+        clauses.append(f"?a cy:victim ?_fc_v . ?_fc_v cy:country ?_fc . FILTER (?_fc IN ({', '.join(codes)}))")
+    if filters.get("group") not in (None, "", []):
+        grp = filters["group"]
+        vals = grp if isinstance(grp, list) else [grp]
+        g_iris = [f"<{tools._check_iri(_to_iri(str(v)), 'group')}>" for v in vals]
+        clauses.append(f"?a cy:attackedBy ?_fg . FILTER (?_fg IN ({', '.join(g_iris)}))")
+    return clauses, from_year, to_year
 
 
 class QleverAdapter:
@@ -808,7 +924,25 @@ class QleverAdapter:
 
     def get_entity_dossier(self, node: str, min_grade: str = DEFAULT_MIN_GRADE) -> dict[str, Any]:
         mg = _norm_grade(min_grade)
-        res = tools.neighbours(self.execute, _to_iri(node), top=25)
+        res = dict(tools.neighbours(self.execute, _to_iri(node), top=25))
+        kept_facts: list[dict[str, Any]] = []
+        for fact in res.get("facts") or []:
+            claims = [c for c in (fact.get("claims") or []) if _grade_allowed(c.get("grade"), mg)]
+            if not claims:
+                continue
+            best = min(
+                (c["grade"] for c in claims if c.get("grade") in GRADE_ORDER),
+                key=GRADE_ORDER.index,
+                default=None,
+            )
+            if not _grade_allowed(best, mg):
+                continue
+            f2 = dict(fact)
+            f2["claims"] = claims
+            f2["best_grade"] = best
+            kept_facts.append(f2)
+        res["facts"] = kept_facts
+        res["shown"] = len(kept_facts)
         res["min_grade"] = mg
         return _redact_obj(res)
 
@@ -821,7 +955,18 @@ class QleverAdapter:
         min_grade: str = DEFAULT_MIN_GRADE,
     ) -> dict[str, Any]:
         mg = _norm_grade(min_grade)
-        res = tools.connect(self.execute, _to_iri(source), _to_iri(target), max_hops=max_hops, max_paths=max_paths)
+        res = dict(tools.connect(self.execute, _to_iri(source), _to_iri(target), max_hops=max_hops, max_paths=max_paths))
+        kept_paths: list[dict[str, Any]] = []
+        for p in res.get("paths") or []:
+            if not _grade_allowed(p.get("weakest_grade"), mg):
+                continue
+            steps = p.get("steps") or []
+            intermediates = [st["to"] for st in steps[:-1]] if len(steps) > 1 else []
+            if any(DatasetAdapter._is_hub(_short_id(mid)) for mid in intermediates):
+                continue
+            kept_paths.append(p)
+        res["paths"] = kept_paths
+        res["hops"] = min((len(p.get("steps") or []) for p in kept_paths), default=0)
         res["min_grade"] = mg
         return _redact_obj(res)
 
@@ -832,20 +977,94 @@ class QleverAdapter:
         filters: dict[str, Any] | None = None,
         limit: int = 20,
     ) -> dict[str, Any]:
+        valid_dims = ("country", "month", "sector", "group", "vuln", "mitigation", "group_x_sector")
+        if group_by not in valid_dims:
+            raise ValueError(f"unsupported group_by {group_by!r} for live graph backend")
         mg = _norm_grade(min_grade)
         lim = max(1, min(100, int(limit)))
-        count_map = {
-            "country": ("attacks_per_country", {"limit": lim}, ["map", "bars", "table"]),
-            "month": ("attacks_per_year", {"min_grade": mg}, ["trend", "table"]),
-            "sector": ("attacks_per_sector", {"min_grade": mg}, ["bars", "table"]),
-            "group": ("top_groups", {"limit": lim}, ["bars", "table"]),
-            "vuln": ("vulnerability_attacks", {"limit": lim}, ["bars", "table"]),
-            "group_x_sector": ("group_sector_country", {"limit": lim}, ["matrix", "table"]),
+        flt = filters or {}
+        if not isinstance(flt, dict):
+            raise ValueError("filters must be a JSON object")
+        flt_clauses, from_year, to_year = _qlever_filter_clauses(flt)
+        flt_sql = "\n  ".join(flt_clauses)
+        yrs_sql = tools._years(from_year, to_year, "?date")
+        grade_sql = tools._grade_filter(mg)
+        date_sql = tools._attack_date("?a", "?date")
+
+        suggested_map = {
+            "country": ["map", "bars", "table"],
+            "month": ["trend", "table"],
+            "group_x_sector": ["matrix", "table"],
         }
-        if group_by not in count_map:
-            raise ValueError(f"unsupported group_by {group_by!r} for live graph backend")
-        name, params, views = count_map[group_by]
-        rows = tools.count(self.execute, name, **params)
+        views = suggested_map.get(group_by, ["bars", "table"])
+
+        if group_by == "month":
+            query = tools.PREFIXES + f"""SELECT ?key (COUNT(DISTINCT ?a) AS ?count) WHERE {{
+  {date_sql}
+  {yrs_sql}
+  {flt_sql}
+  {grade_sql}
+  BIND (SUBSTR(STR(?date), 1, 7) AS ?key)
+}} GROUP BY ?key ORDER BY ?key LIMIT {lim}"""
+        elif group_by == "country":
+            query = tools.PREFIXES + f"""SELECT ?key (COUNT(DISTINCT ?a) AS ?count) WHERE {{
+  {date_sql}
+  ?a cy:victim ?v . ?v cy:country ?key .
+  {yrs_sql}
+  {flt_sql}
+  {grade_sql}
+}} GROUP BY ?key ORDER BY DESC(?count) LIMIT {lim}"""
+        elif group_by == "sector":
+            query = tools.PREFIXES + f"""SELECT ?key (SAMPLE(?lbl) AS ?label) (COUNT(DISTINCT ?a) AS ?count) WHERE {{
+  {date_sql}
+  ?a cy:victim ?v . ?v cy:sector ?key .
+  OPTIONAL {{ ?key skos:prefLabel ?lbl }}
+  {yrs_sql}
+  {flt_sql}
+  {grade_sql}
+}} GROUP BY ?key ORDER BY DESC(?count) LIMIT {lim}"""
+        elif group_by == "group":
+            query = tools.PREFIXES + f"""SELECT ?key (SAMPLE(?lbl) AS ?label) (COUNT(DISTINCT ?a) AS ?count) WHERE {{
+  {date_sql}
+  ?a cy:attackedBy ?key .
+  OPTIONAL {{ ?key rdfs:label ?lbl }}
+  {yrs_sql}
+  {flt_sql}
+  {grade_sql}
+}} GROUP BY ?key ORDER BY DESC(?count) LIMIT {lim}"""
+        elif group_by == "vuln":
+            ok_grades = _allowed_grade_iris(mg)
+            query = tools.PREFIXES + f"""SELECT ?key (SAMPLE(?cve) AS ?label) (COUNT(DISTINCT ?a) AS ?count) WHERE {{
+  {date_sql}
+  GRAPH ?ec {{ ?a cy:exploits ?key }}
+  ?ec cy:evidenceGrade ?eg . FILTER (?eg IN ({ok_grades}))
+  OPTIONAL {{ ?key cy:cveId ?cve }}
+  {yrs_sql}
+  {flt_sql}
+  {grade_sql}
+}} GROUP BY ?key ORDER BY DESC(?count) LIMIT {lim}"""
+        elif group_by == "mitigation":
+            query = tools.PREFIXES + f"""SELECT ?key (SAMPLE(?lbl) AS ?label) (COUNT(DISTINCT ?a) AS ?count) WHERE {{
+  {date_sql}
+  {{ ?a cy:usedTechnique ?tech }} UNION {{ ?a cy:attackedBy ?_mg . ?_mg cy:usesTechnique ?tech }}
+  ?key a cy:Mitigation ; cy:mitigates ?tech .
+  OPTIONAL {{ ?key rdfs:label ?lbl }}
+  {yrs_sql}
+  {flt_sql}
+  {grade_sql}
+}} GROUP BY ?key ORDER BY DESC(?count) LIMIT {lim}"""
+        else:  # group_x_sector
+            query = tools.PREFIXES + f"""SELECT ?group (SAMPLE(?gn) AS ?group_label) ?sector (SAMPLE(?sn) AS ?sector_label) (COUNT(DISTINCT ?a) AS ?count) WHERE {{
+  {date_sql}
+  ?a cy:attackedBy ?group ; cy:victim ?v . ?v cy:sector ?sector .
+  OPTIONAL {{ ?group rdfs:label ?gn }}
+  OPTIONAL {{ ?sector skos:prefLabel ?sn }}
+  {yrs_sql}
+  {flt_sql}
+  {grade_sql}
+}} GROUP BY ?group ?sector ORDER BY DESC(?count) LIMIT {lim}"""
+
+        rows = self.execute(query)
         return {
             "group_by": group_by,
             "min_grade": mg,
@@ -858,12 +1077,55 @@ class QleverAdapter:
         node: str | None = None,
         predicate: str | None = None,
         limit: int = 20,
+        min_grade: str = DEFAULT_MIN_GRADE,
     ) -> dict[str, Any]:
+        mg = _norm_grade(min_grade)
         n_iri = _to_iri(node) if node else None
-        return _redact_obj(tools.conflicts(self.execute, node=n_iri, predicate=predicate, limit=limit))
+        res = dict(tools.conflicts(self.execute, node=n_iri, predicate=predicate, limit=limit))
+        res["min_grade"] = mg
+        if n_iri:
+            kept_confs = []
+            for conf in res.get("conflicts") or []:
+                vals = []
+                for v in conf.get("values") or []:
+                    cl = [c for c in (v.get("claims") or []) if _grade_allowed(c.get("grade"), mg)]
+                    if cl:
+                        v2 = dict(v)
+                        v2["claims"] = cl
+                        v2["best_grade"] = cl[0].get("grade")
+                        vals.append(v2)
+                if len(vals) >= 2:
+                    c2 = dict(conf)
+                    c2["values"] = vals
+                    c2["distinct_values"] = len(vals)
+                    kept_confs.append(c2)
+            res["conflicts"] = kept_confs
+        else:
+            kept_ex = []
+            for ex in res.get("examples") or []:
+                ex2 = dict(ex)
+                v = ex2.get("victim")
+                if not isinstance(v, str) or not v.strip() or _is_hidden_net(v):
+                    ex2["victim"] = None
+                vals = []
+                for ve in ex2.get("values") or []:
+                    cl = [c for c in (ve.get("claims") or []) if _grade_allowed(c.get("grade"), mg)]
+                    if cl:
+                        ve2 = dict(ve)
+                        ve2["claims"] = cl
+                        ve2["best_grade"] = cl[0].get("grade")
+                        vals.append(ve2)
+                if vals and len(vals) < 2 and "values" in ex2:
+                    continue
+                if "values" in ex2:
+                    ex2["values"] = vals
+                    ex2["distinct_values"] = len(vals)
+                kept_ex.append(ex2)
+            res["examples"] = kept_ex
+        return _redact_obj(res)
 
     def get_schema(self, topic: str | None = None) -> dict[str, Any]:
-        return tools.schema_summary(topic)
+        return _redact_obj(tools.schema_summary(topic))
 
     def query_sparql(self, query: str, max_rows: int = 100) -> dict[str, Any]:
         return _redact_obj(tools.run_sparql(self.execute, query, max_rows=max(1, min(500, int(max_rows)))))
@@ -908,6 +1170,7 @@ class MCPServer:
                 node=arguments.get("node"),
                 predicate=arguments.get("predicate"),
                 limit=arguments.get("limit", 20),
+                min_grade=arguments.get("min_grade", DEFAULT_MIN_GRADE),
             )
         if name == "get_schema":
             return self.backend.get_schema(topic=arguments.get("topic"))
@@ -956,7 +1219,10 @@ class MCPServer:
             return None
 
         req_id = message["id"]
-        params = message.get("params") or {}
+        raw_params = message.get("params")
+        if raw_params is not None and not isinstance(raw_params, dict):
+            return _error(req_id, -32602, "params must be a JSON object")
+        params = raw_params or {}
         if method == "initialize":
             requested = params.get("protocolVersion")
             version = requested if requested in SUPPORTED_VERSIONS else SUPPORTED_VERSIONS[0]
@@ -975,14 +1241,15 @@ class MCPServer:
             return _result(req_id, {"tools": TOOL_DEFS})
         if method == "tools/call":
             name = params.get("name")
-            if name not in _TOOL_NAMES:
+            if not isinstance(name, str) or name not in _TOOL_NAMES:
                 return _error(req_id, -32602, f"Unknown tool: {name!r}")
-            arguments = params.get("arguments") or {}
-            if not isinstance(arguments, dict):
-                return _result(req_id, _tool_err("arguments must be a JSON object"))
+            raw_args = params.get("arguments")
+            if raw_args is not None and not isinstance(raw_args, dict):
+                return _error(req_id, -32602, "arguments must be a JSON object")
+            arguments = raw_args or {}
             try:
                 data = self._call_tool(name, arguments)
-            except (ValueError, KeyError, TypeError) as exc:
+            except (ValueError, KeyError, TypeError, urllib.error.HTTPError, urllib.error.URLError, OSError) as exc:
                 return _result(req_id, _tool_err(str(exc)))
             return _result(req_id, _tool_ok(data))
         if method == "resources/list":

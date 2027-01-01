@@ -466,7 +466,7 @@ def test_aggregate_attacks_dimensions_indirect_filters_and_lens_hints(tmp_path: 
     assert agg(group_by="country", filters={"weakness": "weakness/CWE-78"})["total_attacks"] == 1
     assert agg(group_by="country", filters={"software": "software/cobalt-strike"})["total_attacks"] == 2
     assert agg(group_by="country", filters={"technique": "technique/T1190"})["total_attacks"] == 1
-    assert agg(group_by="country", filters={"mitigation": "mitigation/M1032"})["total_attacks"] == 1
+    assert agg(group_by="country", filters={"mitigation": "mitigation/M1032"})["total_attacks"] == 2
     assert agg(group_by="country", filters={"mcampaign": "campaign/mitre/C0099"})["total_attacks"] == 2
 
     # Lowering min_grade to speculative includes the GB attack.
@@ -692,3 +692,248 @@ def test_serve_stdio_framing_and_cli_script(tmp_path: Path):
     pyproject = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
     assert pyproject["project"]["scripts"]["cyberkg-mcp"] == "cyberkg.mcp_server:main"
     assert callable(mcp.main)
+
+
+def test_dataset_adapter_buckets_redaction_attack_counts_and_claim_grades(tmp_path: Path):
+    data_dir = _build_fixture_dataset(tmp_path)
+    # Inject .onion into entity attributes, weakness/category lookup, and speculative/inferred claims.
+    ent_path = data_dir / "entities.json"
+    ent = json.loads(ent_path.read_text(encoding="utf-8"))
+    ent["groups"]["group/lockbit"]["notes"] = "mirror http://leakdrop.onion/info"
+    ent["weaknesses"]["weakness/CWE-78"] = "OS Command Injection"
+    ent_path.write_text(json.dumps(ent), encoding="utf-8")
+
+    # Add speculative + inferred claims to attack/atk-confirmed and group/lockbit.
+    sh = _fnv1a_shard("attack/atk-confirmed", 64)
+    shard_path = data_dir / "claims" / f"{sh}.json"
+    shard = json.loads(shard_path.read_text(encoding="utf-8"))
+    shard["attacks"]["attack/atk-confirmed"].extend([
+        {"p": "exploits", "o": "vulnerability/CVE-2024-0002", "g": "speculative", "s": "source/news", "q": "Speculative lead."},
+        {"p": "exploits", "o": "vulnerability/CVE-2024-0002", "g": "inferred", "s": "source/news", "q": "Inferred lead."},
+    ])
+    shard_path.write_text(json.dumps(shard), encoding="utf-8")
+
+    ent_claims_path = data_dir / "claims" / "entities.json"
+    ent_claims = json.loads(ent_claims_path.read_text(encoding="utf-8"))
+    ent_claims["entities"]["group/lockbit"].append(
+        {"p": "exploits", "o": "vulnerability/CVE-2024-0002", "g": "speculative", "s": "source/mitre", "q": "Speculative entity claim."}
+    )
+    ent_claims_path.write_text(json.dumps(ent_claims), encoding="utf-8")
+
+    adapter = mcp.DatasetAdapter(data_dir)
+    # Weakness and ProductCategory dossiers resolve cleanly with accurate attack_count.
+    cwe = adapter.get_entity_dossier("weakness/CWE-78")
+    assert cwe["type"] == "Weakness"
+    assert cwe["attack_count"] == 1
+    cat = adapter.get_entity_dossier("product-category/vpn-remote-access")
+    assert cat["type"] == "ProductCategory"
+    assert cat["attack_count"] == 1
+
+    # Indirect buckets compute attack_count via _matches_filters instead of 0.
+    assert adapter.get_entity_dossier("mitigation/M1048")["attack_count"] == 2
+    assert adapter.get_entity_dossier("mitigation/M1032")["attack_count"] == 2
+    assert adapter.get_entity_dossier("software/cobalt-strike")["attack_count"] == 2
+    assert adapter.get_entity_dossier("campaign/mitre/C0099")["attack_count"] == 2
+    assert adapter.get_entity_dossier("package/pypi/edgegw-sdk")["attack_count"] == 1
+
+    # .onion stripped from attributes on entity dossier.
+    lb = adapter.get_entity_dossier("group/lockbit")
+    assert ".onion" not in json.dumps(lb).lower()
+    assert lb["attributes"]["notes"] is None
+    # Speculative entity claim filtered under default min_grade="claimed", visible at "speculative".
+    assert all(c["grade"] not in ("speculative", "inferred") for c in lb["claims"])
+    lb_spec = adapter.get_entity_dossier("group/lockbit", min_grade="speculative")
+    assert any(c["grade"] == "speculative" for c in lb_spec["claims"])
+
+    # Speculative/inferred attack claims filtered under default min_grade="claimed".
+    atk = adapter.get_entity_dossier("attack/atk-confirmed")
+    assert all(c["grade"] not in ("speculative", "inferred") for c in atk["claims"])
+    atk_inf = adapter.get_entity_dossier("attack/atk-confirmed", min_grade="inferred")
+    assert any(c["grade"] == "speculative" for c in atk_inf["claims"])
+    assert any(c["grade"] == "inferred" for c in atk_inf["claims"])
+
+
+def test_dataset_adapter_filters_adr0017_package_dual_and_year_validation(tmp_path: Path):
+    import pytest
+
+    data_dir = _build_fixture_dataset(tmp_path)
+    # Add a package linked ONLY via entities["packages"][pkg]["vulns"] (not vulns[v]["packages"]).
+    ent_path = data_dir / "entities.json"
+    ent = json.loads(ent_path.read_text(encoding="utf-8"))
+    ent["packages"]["package/npm/authsrv-helper"] = {
+        "name": "authsrv-helper",
+        "purl": "pkg:npm/authsrv-helper",
+        "ecosystem": "npm",
+        "vulns": ["vulnerability/CVE-2024-0001"],
+    }
+    ent["packages"]["package/npm/only-inferred-pkg"] = {
+        "name": "only-inferred-pkg",
+        "purl": "pkg:npm/only-inferred-pkg",
+        "ecosystem": "npm",
+        "vulns": ["vulnerability/CVE-2024-0002"],
+    }
+    ent_path.write_text(json.dumps(ent), encoding="utf-8")
+
+    adapter = mcp.DatasetAdapter(data_dir)
+    # Unknown filter key rejected.
+    with pytest.raises(ValueError, match="unknown filter"):
+        adapter.aggregate_attacks(group_by="country", filters={"bogus_key": "x"})
+
+    # Invalid from_year/to_year fails even if no rows pass visibility.
+    with pytest.raises(ValueError):
+        adapter.aggregate_attacks(group_by="country", filters={"from_year": "not-a-year"})
+
+    # ADR 0017: vuln filter uses stated vulns only (CVE-2024-0002 is inferred-only on atk-claimed-anon).
+    assert adapter.aggregate_attacks(group_by="country", filters={"vuln": "vulnerability/CVE-2024-0002"})["total_attacks"] == 0
+
+    # Package dual lookup checks entities["packages"][pkg]["vulns"].
+    assert adapter.aggregate_attacks(group_by="country", filters={"package": "package/npm/authsrv-helper"})["total_attacks"] == 1
+
+    # Indirect bridge excludes inferred CVEs by default, includes them with include_inferred=True.
+    default_inf = adapter.aggregate_attacks(group_by="country", filters={"package": "package/npm/only-inferred-pkg"})
+    assert default_inf["total_attacks"] == 0
+    assert "includes_inferred" not in default_inf
+    with_inf = adapter.aggregate_attacks(group_by="country", filters={"package": "package/npm/only-inferred-pkg", "include_inferred": True})
+    assert with_inf["total_attacks"] == 1
+    assert with_inf["includes_inferred"] is True
+
+
+def test_dataset_adapter_edge_grades_group_x_sector_dedup_and_conflicts_fail_closed(tmp_path: Path):
+    data_dir = _build_fixture_dataset(tmp_path)
+    adapter = mcp.DatasetAdapter(data_dir)
+
+    # Duplicate groups on a single row must only count once in group_x_sector.
+    adapter.rows[0]["groups"] = ["group/lockbit", "group/lockbit"]
+    matrix = adapter.aggregate_attacks(group_by="group_x_sector")
+    assert matrix["buckets"][0]["count"] == 2
+
+    # Neutral edge grades: atk-confirmed has victim_grade="confirmed", group_grade="attributed".
+    # Its direct attack->technique and attack->vuln edges should NOT inherit "confirmed"/"attributed".
+    adj_attr = adapter._build_adjacency("attributed")
+    atk_out_attr = {(p, v) for d, p, v, _ in adj_attr.get("attack/atk-confirmed", ()) if d == "out"}
+    assert ("usedTechnique", "technique/T1190") not in atk_out_attr
+    assert ("exploits", "vulnerability/CVE-2024-0001") not in atk_out_attr
+    adj_claimed = adapter._build_adjacency("claimed")
+    atk_out_claimed = {(p, v) for d, p, v, _ in adj_claimed.get("attack/atk-confirmed", ()) if d == "out"}
+    assert ("usedTechnique", "technique/T1190") in atk_out_claimed
+    assert ("exploits", "vulnerability/CVE-2024-0001") in atk_out_claimed
+
+    # inspect_conflicts enforces min_grade (at confirmed, claimed attackDate disappears -> no conflict).
+    cf_confirmed = adapter.inspect_conflicts(node="attack/atk-confirmed", min_grade="confirmed")
+    assert [c for c in cf_confirmed["conflicts"] if c["predicate"] == "attackDate"] == []
+
+    # inspect_conflicts fails closed for unknown attack id (hides victim claims).
+    sh = _fnv1a_shard("attack/ghost", 64)
+    shard_path = data_dir / "claims" / f"{sh}.json"
+    doc = json.loads(shard_path.read_text(encoding="utf-8")) if shard_path.exists() else {"sources": {"source/leak": {"name": "Leak", "url": "https://x.example"}}, "attacks": {}}
+    doc["attacks"]["attack/ghost"] = [
+        {"p": "victim", "o": "org/a", "oname": "Secret Victim A", "g": "claimed", "s": "source/leak"},
+        {"p": "victim", "o": "org/b", "oname": "Secret Victim B", "g": "claimed", "s": "source/leak"},
+    ]
+    shard_path.write_text(json.dumps(doc), encoding="utf-8")
+    adapter2 = mcp.DatasetAdapter(data_dir)
+    ghost = adapter2.inspect_conflicts(node="attack/ghost")
+    assert "Secret Victim" not in json.dumps(ghost)
+
+
+def test_qlever_adapter_parity_and_mcp_server_error_handling():
+    import urllib.error
+
+    from cyberkg import ns
+
+    # _to_iri maps vocab prefixes to ns.VOCAB, else ns.ID.
+    assert mcp._to_iri("sector/healthcare") == f"{ns.VOCAB}sector/healthcare"
+    assert mcp._to_iri("ai-role/weapon") == f"{ns.VOCAB}ai-role/weapon"
+    assert mcp._to_iri("evidence-grade/claimed") == f"{ns.VOCAB}evidence-grade/claimed"
+    assert mcp._to_iri("group/lockbit") == f"{ns.ID}group/lockbit"
+
+    seen_queries: list[str] = []
+
+    def fake_exec(q: str) -> list[dict[str, str]]:
+        seen_queries.append(q)
+        if "SELECT ?dir ?p ?t" in q:
+            return []
+        if "SELECT ?dir ?p ?n" in q:
+            return [
+                {"dir": "out", "p": ns.cy("exploits"), "n": f"{ns.ID}vulnerability/CVE-1", "claim": f"{ns.ID}c/1", "grade": f"{ns.VOCAB}evidence-grade/confirmed", "source": f"{ns.ID}s/1"},
+                {"dir": "out", "p": ns.cy("exploits"), "n": f"{ns.ID}vulnerability/CVE-2", "claim": f"{ns.ID}c/2", "grade": f"{ns.VOCAB}evidence-grade/speculative", "source": f"{ns.ID}s/2"},
+            ]
+        if "SELECT ?n ?name" in q:
+            return []
+        if "GROUP BY ?key ORDER BY ?key" in q:
+            return [{"key": "2025-03", "count": "2"}]
+        if "cy:mitigates" in q:
+            return [{"key": f"{ns.ID}mitigation/M1048", "label": "App Isolation", "count": "3"}]
+        if "SELECT ?p (COUNT(DISTINCT ?a)" in q:
+            return [{"p": ns.cy("attackDate"), "attacks": "1"}]
+        if "SELECT DISTINCT ?a ?p ?vname" in q:
+            return [{"a": f"{ns.ID}attack/1", "p": ns.cy("attackDate"), "vname": "http://hidden.onion/victim"}]
+        if "SELECT ?a ?p ?v ?vlabel" in q:
+            return [
+                {"a": f"{ns.ID}attack/1", "p": ns.cy("attackDate"), "v": "2025-03-01", "claim": f"{ns.ID}c1", "grade": f"{ns.VOCAB}evidence-grade/claimed", "src": f"{ns.ID}s1"},
+                {"a": f"{ns.ID}attack/1", "p": ns.cy("attackDate"), "v": "2025-03-02", "claim": f"{ns.ID}c2", "grade": f"{ns.VOCAB}evidence-grade/confirmed", "src": f"{ns.ID}s2"},
+            ]
+        return []
+
+    qa = mcp.QleverAdapter(fake_exec)
+
+    # get_entity_dossier filters facts & claims by min_grade.
+    dossier = qa.get_entity_dossier("group/lockbit", min_grade="claimed")
+    assert len(dossier["facts"]) == 1
+    assert dossier["facts"][0]["best_grade"] == "confirmed"
+
+    # find_paths filters weakest_grade < min_grade and intermediate taxonomy hubs.
+    def path_exec(q: str) -> list[dict[str, str]]:
+        if "SELECT ?d1 ?p1 ?m1" in q:
+            return [
+                {"d1": "out", "p1": ns.cy("productCategory"), "m1": f"{ns.ID}product-category/vpn", "c1": "c1", "g1": f"{ns.VOCAB}evidence-grade/confirmed",
+                 "d2": "in", "p2": ns.cy("productCategory"), "c2": "c2", "g2": f"{ns.VOCAB}evidence-grade/confirmed"},
+                {"d1": "out", "p1": ns.cy("attackedBy"), "m1": f"{ns.ID}group/g1", "c1": "c3", "g1": f"{ns.VOCAB}evidence-grade/speculative",
+                 "d2": "in", "p2": ns.cy("attackedBy"), "c2": "c4", "g2": f"{ns.VOCAB}evidence-grade/confirmed"},
+                {"d1": "out", "p1": ns.cy("attackedBy"), "m1": f"{ns.ID}group/g2", "c1": "c5", "g1": f"{ns.VOCAB}evidence-grade/attributed",
+                 "d2": "in", "p2": ns.cy("attackedBy"), "c2": "c6", "g2": f"{ns.VOCAB}evidence-grade/confirmed"},
+            ]
+        return []
+
+    fp = mcp.QleverAdapter(path_exec).find_paths("attack/1", "attack/2", max_hops=2, min_grade="claimed")
+    assert len(fp["paths"]) == 1
+    assert fp["paths"][0]["steps"][0]["to"].endswith("group/g2")
+
+    # aggregate_attacks: genuine month (SUBSTR 1..7) & mitigation (cy:mitigates) + filters + min_grade.
+    seen_queries.clear()
+    mo = qa.aggregate_attacks(group_by="month", min_grade="attributed", filters={"from_year": 2024, "to_year": 2025, "sector": "healthcare", "country": "US", "group": "group/lockbit"}, limit=12)
+    assert mo["group_by"] == "month"
+    assert mo["buckets"] == [{"key": "2025-03", "count": "2"}]
+    assert "SUBSTR(STR(?date), 1, 7)" in seen_queries[-1]
+    assert "grade:attributed" in seen_queries[-1]
+    assert "attackDate" in seen_queries[-1] and "discoveryDate" in seen_queries[-1]
+    assert "LIMIT 12" in seen_queries[-1]
+
+    mit = qa.aggregate_attacks(group_by="mitigation", min_grade="claimed", limit=10)
+    assert mit["group_by"] == "mitigation"
+    assert "cy:mitigates" in seen_queries[-1]
+    assert "grade:claimed" in seen_queries[-1]
+
+    try:
+        qa.aggregate_attacks(group_by="sector", filters={"bad_filter": 1})
+        raise AssertionError("expected ValueError for unknown filter")
+    except ValueError:
+        pass
+
+    # inspect_conflicts masks hidden-net victim in global summary examples.
+    cf = qa.inspect_conflicts()
+    assert cf["examples"][0]["victim"] is None
+
+    # MCPServer malformed params / tools/call validation and transport errors.
+    class FailingBackend:
+        def search_entities(self, **_kw):
+            raise urllib.error.URLError("connection refused")
+
+    srv = mcp.MCPServer(FailingBackend())
+    assert srv.handle({"jsonrpc": "2.0", "id": 1, "method": "ping", "params": ["not-a-dict"]})["error"]["code"] == -32602
+    assert srv.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": 123, "arguments": {}}})["error"]["code"] == -32602
+    assert srv.handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "search_entities", "arguments": ["bad"]}})["error"]["code"] == -32602
+    err_res = srv.handle({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "search_entities", "arguments": {"query": "x"}}})["result"]
+    assert err_res["isError"] is True
+    assert "connection refused" in err_res["content"][0]["text"]
+

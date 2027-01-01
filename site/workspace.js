@@ -159,6 +159,8 @@ const WS = (() => {
     qb: null,
     qbCopied: false,
     qbLens: "query",
+    qbDim: null,
+    qbMatrixDims: null,
     canvasReady: false,
     widgets: [],
     dashFeedback: "",
@@ -1444,6 +1446,7 @@ const WS = (() => {
     const hasCharts = typeof Charts !== "undefined";
     const activeQbLens = hasCharts ? (S.qbLens || "query") : "query";
     let qbLensHost = null;
+    let qbLensHandle = null;
 
     const qbPinBtn = hasCharts ? el("button", {
       type: "button",
@@ -1451,12 +1454,17 @@ const WS = (() => {
       text: "Pin to My Dashboard",
       onclick: () => {
         const pinLens = activeQbLens === "query" ? "table" : activeQbLens;
-        const dimSel = qbLensHost ? qbLensHost.querySelector(".lens-dim-sel") : null;
-        const activeDim = (pinLens === "bars" && dimSel && dimSel.value) ? dimSel.value : undefined;
+        const activeDim = pinLens === "bars"
+          ? (qbLensHandle ? qbLensHandle.getDim() : (S.qbDim || undefined))
+          : undefined;
+        const activeMatrix = pinLens === "matrix"
+          ? (qbLensHandle ? qbLensHandle.getMatrixDims() : (S.qbMatrixDims || undefined))
+          : undefined;
         const ok = pinWidget({
           scope: { mode: "qb", qb: cloneQb(qb) },
           lens: pinLens,
           dim: activeDim,
+          matrixDims: activeMatrix,
           title: `Visual query (${(QB_CLASSES[qb.rootKind] || {}).label || qb.rootKind})`,
           wd: pinLens === "map" || pinLens === "matrix" ? 2 : 1,
         });
@@ -1489,13 +1497,21 @@ const WS = (() => {
 
     let resContent = body;
     if (hasCharts && activeQbLens !== "query") {
+      const fm = _readGlobalFilterMeta();
       qbLensHost = el("div", { class: "ws-qb-lens-host", style: "padding:12px 16px;" });
-      Charts.renderLensCard(qbLensHost, {
+      qbLensHandle = Charts.renderLensCard(qbLensHost, {
         scope: { mode: "qb", qb },
         lens: activeQbLens,
+        dim: S.qbDim || undefined,
+        matrixDims: S.qbMatrixDims || undefined,
         rows: selRows,
         meta: dataRef && dataRef.meta,
-        onLensChange: (l) => { S.qbLens = l === "table" ? "query" : l; S.qbPinFeedback = ""; },
+        region: fm.region,
+        fromYear: fm.fromYear,
+        toYear: fm.toYear,
+        onLensChange: (l) => { S.qbLens = l === "table" ? "query" : l; S.qbPinFeedback = ""; renderBuilder(); },
+        onDimChange: (d) => { S.qbDim = d; S.qbPinFeedback = ""; },
+        onMatrixChange: (md) => { S.qbMatrixDims = md; S.qbPinFeedback = ""; },
         onOpenAttack: (r) => { if (typeof openAttackDetail === "function") openAttackDetail(r); },
       });
       resContent = qbLensHost;
@@ -1531,16 +1547,9 @@ const WS = (() => {
   ];
 
   function _normalizeDashWidget(raw) {
-    if (typeof Charts !== "undefined" && typeof Charts.normalizeWidget === "function") {
-      return Charts.normalizeWidget(raw);
-    }
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-    if (!["map", "trend", "bars", "matrix", "table"].includes(raw.lens)) return null;
-    if (!raw.scope || typeof raw.scope !== "object") return null;
-    const out = { scope: JSON.parse(JSON.stringify(raw.scope)), lens: raw.lens, wd: raw.wd === 2 ? 2 : 1 };
-    if (typeof raw.title === "string" && raw.title.trim()) out.title = raw.title.trim().slice(0, 120);
-    if (typeof raw.dim === "string" && raw.dim.trim()) out.dim = raw.dim.trim();
-    return out;
+    return (typeof Charts !== "undefined" && typeof Charts.normalizeWidget === "function")
+      ? Charts.normalizeWidget(raw)
+      : null;
   }
 
   function _updateDashboardTabLabel() {
@@ -1757,6 +1766,7 @@ const WS = (() => {
           scope: w.scope,
           lens: w.lens,
           dim: w.dim,
+          matrixDims: w.matrixDims,
           title: w.title || null,
           rows: selRows,
           meta: dataRef && dataRef.meta,
@@ -1766,6 +1776,14 @@ const WS = (() => {
           headerActions: controls,
           onLensChange: (l) => {
             w.lens = l;
+            _syncDashboardHash();
+          },
+          onDimChange: (d) => {
+            w.dim = d;
+            _syncDashboardHash();
+          },
+          onMatrixChange: (md) => {
+            w.matrixDims = md;
             _syncDashboardHash();
           },
           onOpenAttack: (r) => {

@@ -365,6 +365,14 @@ class Handler(BaseHTTPRequestHandler):
                                    "error": {"code": -32022, "message": f"Unsupported MCP-Protocol-Version: {proto}"}},
                              "application/json", CORS_MCP)
         try:
+            content_len = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            content_len = 0
+        if content_len > 200_000:
+            return self.send(413, {"jsonrpc": "2.0", "id": None,
+                                   "error": {"code": -32000, "message": "Request body too large"}},
+                             "application/json", CORS_MCP)
+        try:
             msg = json.loads(self.body(200_000).decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
             return self.send(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}},

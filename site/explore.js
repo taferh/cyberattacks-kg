@@ -1947,7 +1947,7 @@ function inspectInFreeGraph(kind, key) {
   setGraphMode("free", { focus: { kind, key } });
 }
 
-const LENS_STATE = { scope: { mode: "entities", entities: [] }, lens: null, pinFeedback: "" };
+const LENS_STATE = { scope: { mode: "entities", entities: [] }, lens: null, dim: null, matrixDims: null, pinFeedback: "" };
 const LENS_SKIP_KINDS = new Set(["more", "context"]);
 
 function _nodesToScope(nodes) {
@@ -1964,9 +1964,9 @@ function _nodesToScope(nodes) {
 }
 
 function renderLensDock(scopeOverride) {
-  if (typeof Charts === "undefined") return;
+  if (typeof Charts === "undefined") return null;
   const dock = $("gv-lens-dock");
-  if (!dock || !D) return;
+  if (!dock || !D) return null;
   if (scopeOverride !== undefined) {
     LENS_STATE.scope = scopeOverride;
     LENS_STATE.pinFeedback = "";
@@ -1983,9 +1983,11 @@ function renderLensDock(scopeOverride) {
           onclick: () => { if (typeof WS !== "undefined") WS.setTab("dashboard", { updateHash: true }); },
         })
       : null);
-  Charts.renderLensCard(dock, {
+  const res = Charts.renderLensCard(dock, {
     scope,
     lens: LENS_STATE.lens || undefined,
+    dim: LENS_STATE.dim || undefined,
+    matrixDims: LENS_STATE.matrixDims || undefined,
     rows: topSelection(),
     meta: D.meta,
     region: S.region,
@@ -1993,11 +1995,20 @@ function renderLensDock(scopeOverride) {
     toYear: S.to,
     headerActions: pinNotice ? [pinNotice] : null,
     onLensChange: (l) => { LENS_STATE.lens = l; LENS_STATE.pinFeedback = ""; },
+    onDimChange: (d) => { LENS_STATE.dim = d; LENS_STATE.pinFeedback = ""; },
+    onMatrixChange: (md) => { LENS_STATE.matrixDims = md; LENS_STATE.pinFeedback = ""; },
+    onCountryClick: (code) => {
+      const cur = (LENS_STATE.scope && LENS_STATE.scope.mode === "entities" && Array.isArray(LENS_STATE.scope.entities))
+        ? LENS_STATE.scope.entities.filter((e) => e.kind !== "country")
+        : [];
+      renderLensDock({ mode: "entities", entities: [...cur, { kind: "country", key: code }] });
+    },
     onPin: canPin ? (spec) => {
       const ok = WS.pinWidget({
         scope: JSON.parse(JSON.stringify(spec.scope || scope)),
         lens: spec.lens,
         dim: spec.dim,
+        matrixDims: spec.matrixDims,
         title: spec.title,
         wd: spec.lens === "map" || spec.lens === "matrix" ? 2 : 1,
       });
@@ -2006,6 +2017,7 @@ function renderLensDock(scopeOverride) {
     } : null,
     onOpenAttack: (r) => openAttackDetail(r),
   });
+  return res ? res.proj : null;
 }
 
 async function actionNodePanel(node, ctx) {
@@ -2145,7 +2157,7 @@ async function actionNodePanel(node, ctx) {
   panel.replaceChildren(...parts.filter(Boolean));
 }
 
-function renderActionFlow({ selectNodeId = null } = {}) {
+function renderActionFlow({ selectNodeId = null, skipLensDock = false } = {}) {
   const rows = topSelection();
   let pb;
   if (KG_UI.playbook === "vuln") pb = buildVulnBlastRadius(rows);
@@ -2163,7 +2175,7 @@ function renderActionFlow({ selectNodeId = null } = {}) {
   } else {
     renderPlaybookBrief(pb);
     drawList();
-    renderLensDock({ mode: "entities", entities: [] });
+    if (!skipLensDock) renderLensDock({ mode: "entities", entities: [] });
   }
   renderGraphLegend();
 }
@@ -2316,8 +2328,9 @@ function syncGraph() {
   KG.build(D.ent, sel, D.entClaims);
   if (typeof WS !== "undefined") WS.sync(sel);
   if (KG_UI.mode === "action") {
-    if (AGVIEW) renderActionFlow();
-    if (prevScope && prevScope.entities && prevScope.entities.length) renderLensDock(prevScope);
+    const keepScope = Boolean(prevScope && prevScope.entities && prevScope.entities.length);
+    if (AGVIEW) renderActionFlow({ skipLensDock: keepScope });
+    if (keepScope) renderLensDock(prevScope);
     return;
   }
   if (!GVIEW) { renderLensDock(prevScope); return; }
@@ -2467,8 +2480,7 @@ function graphPanel(kind, key, n) {
   if (GVIEW && GVIEW.selectedSet && GVIEW.selectedSet.size > 1) {
     const selNodes = [...GVIEW.selectedSet].map((sid) => GVIEW.nodes.get(sid)).filter(Boolean);
     const scope = _nodesToScope(selNodes);
-    renderLensDock(scope);
-    const proj = typeof Charts !== "undefined" ? Charts.projectScope(scope, topSelection(), D && D.meta) : null;
+    const proj = renderLensDock(scope);
     const dockEl = $("gv-lens-dock");
     return panel.replaceChildren(...[
       el("p", { class: "sub", text: `Multi-selection (${selNodes.length} nodes)` }),
