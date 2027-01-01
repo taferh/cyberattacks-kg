@@ -1721,11 +1721,40 @@
     const rows = ctx.store.filterRows();
     const st = ctx.store.getState();
 
+    const activeMeta = SUBVIEWS.find((s) => s.id === activeId) || SUBVIEWS[0];
+    const defendPinBtn = el("button", {
+      type: "button",
+      class: "btn btn-sm defend-pin-btn",
+      text: "+ Pin View",
+      onclick: () => {
+        const cur = ctx.store.getState();
+        const scope = {
+          floor: cur.floor,
+          showInferred: Boolean(cur.showInferred),
+          from: cur.from || null,
+          to: cur.to || null,
+          facets: Object.fromEntries(CKG.FACET_KEYS.map((k) => [k, [...(cur.facets[k] || [])]])),
+          flags: Object.assign({}, cur.flags),
+        };
+        const added = ctx.store.addPin({
+          id: `pin-defend-${Date.now()}-${cur.pins.length}`,
+          title: `Defend · ${activeMeta.label} (${rows.length})`,
+          mode: "defend",
+          subview: activeId,
+          lens: activeId === "impact" ? "timeline" : "breakdown",
+          scope,
+          scopeCount: rows.length,
+          createdAt: new Date().toISOString(),
+        });
+        announce(added ? "Pinned Defend view to Pinboard" : "Pinboard limit (12) reached — remove a pin first");
+      },
+    });
     const header = el("div", { class: "section-header" },
       el("div", null,
         el("h2", { text: "Defend Workbench" }),
         el("p", { class: "section-sub", text: `Task-focused competency questions (CQ1–CQ14) scoped to ${fmt.format(rows.length)} attacks (${CKG.labelOf(st.floor)} floor${st.showInferred ? " · inferred leads shown" : " · inferred leads hidden"}).` })
-      )
+      ),
+      el("div", { class: "section-header-actions" }, defendPinBtn)
     );
 
     const subtabs = _buildSubtabs(activeId, ctx.store);

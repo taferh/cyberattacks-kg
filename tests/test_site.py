@@ -3183,6 +3183,605 @@ console.log("T22_CYCLE4_OK");
     assert "T22_CYCLE4_OK" in out
 
 
+# ------------------------------------------------------------------ Ticket #23: Query & AI, Ask & MCP, Pinboard
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket23_cycle1_pattern_builder_sparql_and_leak_diff(tmp_path):
+    """Cycle 1: Visual Pattern Builder evaluator (where/optionally/excluding/GROUP BY), ADR 0020 GRAPH ?cN SPARQL 1.1 compiler, Naive Union Leak Diff, CSV export, and /sparql#q= handoff."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    qa_path = SITE / "query-ai.js"
+    assert qa_path.exists(), "site/query-ai.js does not exist yet"
+    qa_js = qa_path.read_text(encoding="utf-8")
+    script = f"""
+const env = createDomEnv({{ href: "https://example.org/", hash: "" }});
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{qa_js}
+
+assert.ok(window.CKG.QueryAI, "CKG.QueryAI exposed");
+const QA = window.CKG.QueryAI;
+
+const data = {{
+  meta: {{ attacks: 4, last_date: "2026-06-15" }},
+  dict: {{
+    "sector/healthcare": "Healthcare",
+    "sector/finance": "Finance",
+    "group/lockbit": "LockBit",
+    "group/conti": "Conti",
+    "group/blackbasta": "Black Basta",
+    "ai-role/weapon": "AI weapon",
+  }},
+  rows: [
+    {{
+      id: "atk-1", named: true, victim: "Acme Health", date: "2026-05-01",
+      sector: "sector/healthcare", country: "US", victim_grade: "confirmed",
+      group_grade: "confirmed", groups: ["group/blackbasta"], ai_roles: [], vulns: ["CVE-2025-1001"],
+    }},
+    {{
+      id: "atk-2", named: true, victim: "Beta Clinic", date: "2026-05-10",
+      sector: "sector/healthcare", country: "DE", victim_grade: "claimed",
+      group_grade: "claimed", groups: ["group/blackbasta"], ai_roles: ["ai-role/weapon"], vulns: [],
+    }},
+    {{
+      id: "atk-3", named: false, victim: "HIDDEN_SECRET_NAME", date: "2026-05-12",
+      sector: "sector/finance", country: "GB", victim_grade: "speculative",
+      group_grade: "speculative", groups: ["group/blackbasta"], ai_roles: ["ai-role/weapon"], vulns: [],
+    }},
+    {{
+      id: "atk-4", named: true, victim: "Gamma Bank", date: "2026-06-01",
+      sector: "sector/finance", country: "FR", victim_grade: "attributed",
+      group_grade: "attributed", groups: ["group/lockbit"], ai_roles: [], vulns: [],
+      vulns_inferred: ["CVE-2025-2002"],
+    }},
+  ],
+  entities: {{
+    groups: {{
+      "group/conti": {{ name: "Conti", aliases: [], rebrand_of: [], techniques: ["T1190"], cves: {{}} }},
+      "group/blackbasta": {{ name: "Black Basta", aliases: [], rebrand_of: ["group/conti"], techniques: ["T1190"], cves: {{ "CVE-2025-1001": "attributed" }} }},
+      "group/lockbit": {{ name: "LockBit", aliases: [], rebrand_of: [], techniques: ["T1059"], cves: {{}} }},
+    }},
+    vulns: {{
+      "CVE-2025-1001": {{ cve: "CVE-2025-1001", packages: ["pkg/libfoo"] }},
+      "CVE-2025-2002": {{ cve: "CVE-2025-2002", packages: ["pkg/libbar"] }},
+    }},
+    packages: {{
+      "pkg/libfoo": {{ name: "libfoo", ecosystem: "PyPI", vulns: ["CVE-2025-1001"] }},
+      "pkg/libbar": {{ name: "libbar", ecosystem: "npm", vulns: ["CVE-2025-2002"] }},
+      "pkg/libbaz": {{ name: "libbaz", ecosystem: "PyPI", vulns: ["CVE-2025-3003"] }},
+    }},
+    techniques: {{
+      T1190: {{ id: "T1190", name: "Exploit Public App", mitigations: ["M1048"] }},
+      T1059: {{ id: "T1059", name: "Command Interpreter", mitigations: [] }},
+    }},
+    mitigations: {{
+      M1048: {{ id: "M1048", name: "App Isolation" }},
+    }},
+    campaigns: [],
+  }},
+  campaigns: [],
+}};
+
+// 1. ADR 0020 SPARQL 1.1 Compiler with strict full angle-bracket IRIs (no slashes in prefixed names!)
+const contiPattern = {{
+  rootClass: "Attack",
+  groupBy: false,
+  clauses: [
+    {{ mode: "where", rel: "attackedBy", target: "" }},
+    {{ mode: "where", rel: "rebrandOf", target: "group/conti" }},
+    {{ mode: "optionally", rel: "sector", target: "" }},
+    {{ mode: "excluding", rel: "aiRole", target: "" }},
+  ],
+}};
+const compiled = QA.compilePattern(contiPattern, "claimed", false);
+assert.ok(compiled.sparql.includes("GRAPH ?c"), "compiled SPARQL wraps claim-bearing triples in GRAPH ?c");
+assert.ok(compiled.sparql.includes("evidenceGrade"), "compiled SPARQL checks evidenceGrade");
+assert.ok(compiled.sparql.includes("<https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/confirmed>"), "full angle-bracket IRI for grade");
+assert.ok(compiled.sparql.includes("<https://taferh.github.io/cyberattack-dashboard/vocab/evidence-grade/claimed>"), "claimed included at claimed floor");
+assert.ok(!compiled.sparql.includes("evidence-grade/speculative"), "speculative excluded at claimed floor");
+assert.ok(compiled.sparql.includes("<https://taferh.github.io/cyberattack-dashboard/id/group/conti>"), "full angle-bracket IRI for entity target");
+assert.ok(compiled.sparql.includes("OPTIONAL {{"), "optionally clause compiles to OPTIONAL");
+assert.ok(compiled.sparql.includes("FILTER NOT EXISTS {{"), "excluding clause compiles to FILTER NOT EXISTS");
+assert.ok(!/\\bvocab:[A-Za-z0-9_-]+\\//.test(compiled.sparql), "no slash inside prefixed vocab name");
+
+// 2. Live evaluator: where + optionally + excluding + GROUP BY COUNT(DISTINCT)
+const evalClaimed = QA.evaluatePattern(contiPattern, data, {{ floor: "claimed", showInferred: false }});
+assert.strictEqual(evalClaimed.rows.length, 1, "only atk-1 passes claimed floor without aiRole");
+assert.strictEqual(evalClaimed.rows[0].victim, "Acme Health");
+
+const groupedPattern = {{
+  rootClass: "Attack",
+  groupBy: true,
+  clauses: [
+    {{ mode: "where", rel: "attackedBy", target: "" }},
+    {{ mode: "optionally", rel: "sector", target: "" }},
+  ],
+}};
+const groupedCompiled = QA.compilePattern(groupedPattern, "claimed", false);
+assert.ok(groupedCompiled.sparql.includes("COUNT(DISTINCT"), "GROUP BY compiles COUNT(DISTINCT)");
+assert.ok(groupedCompiled.sparql.includes("GROUP BY"), "GROUP BY keyword present");
+const groupedEval = QA.evaluatePattern(groupedPattern, data, {{ floor: "claimed", showInferred: false }});
+assert.ok(groupedEval.rows.some((r) => r.count >= 1), "grouped evaluator returns counts");
+
+// 3. Naive Union Leak Diff quantifies extra unverified rows leaked (including speculative & inferred)
+const aiPattern = {{
+  rootClass: "Attack",
+  groupBy: false,
+  clauses: [
+    {{ mode: "where", rel: "aiRole", target: "" }},
+  ],
+}};
+const leakDiff = QA.diffNaiveUnion(aiPattern, data, {{ floor: "claimed", showInferred: false }});
+assert.strictEqual(leakDiff.strictResult.rows.length, 1, "claimed floor keeps atk-2 only");
+assert.strictEqual(leakDiff.naiveResult.rows.length, 2, "naive union includes speculative atk-3");
+assert.strictEqual(leakDiff.leakedCount, 1, "1 extra unverified row leaked without GRAPH ?claim");
+assert.ok(!leakDiff.naiveSparql.includes("GRAPH ?c"), "naive SPARQL omits GRAPH ?c");
+assert.ok(!JSON.stringify(leakDiff.leakedRows).includes("HIDDEN_SECRET_NAME"), "anonymous victim name strictly redacted in leak diff");
+
+// Unexploited OSV packages preset honors NOT EXISTS and inferred toggle
+const unexpPattern = QA.PRESET_PATTERNS.find((p) => p.id === "unexploited-osv").pattern;
+const unexpStrict = QA.evaluatePattern(unexpPattern, data, {{ floor: "claimed", showInferred: false }});
+assert.ok(unexpStrict.rows.some((r) => r.id === "pkg/libbar"), "libbar unexploited when inferred hidden");
+assert.ok(!unexpStrict.rows.some((r) => r.id === "pkg/libfoo"), "libfoo excluded because CVE-2025-1001 is exploited");
+const unexpInf = QA.evaluatePattern(unexpPattern, data, {{ floor: "claimed", showInferred: true }});
+assert.ok(!unexpInf.rows.some((r) => r.id === "pkg/libbar"), "libbar excluded when inferred exploit link shown");
+
+// 4. Interactive UI: renders Pattern Builder, presets, Leak Diff toggle, CSV export, /sparql#q= handoff, + Pin View
+const store = window.CKG.createStore(data.rows);
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/", sparql: "https://htafer-cyberattack-graph.hf.space/sparql", ask: null }} }};
+const panel = env.doc.getElementById("panel-query");
+store.setMode("query", "builder");
+QA.render(panel, ctx);
+
+assert.ok(panel.querySelector(".qa-subtabs"), "APG subtabs rendered");
+assert.ok(panel.querySelector(".qb-clauses"), "dynamic clause list rendered");
+assert.ok(panel.querySelector(".qb-sparql"), "compiled SPARQL block rendered");
+const openSparql = panel.querySelector(".qb-open-sparql");
+assert.ok(openSparql, "Open in Live /sparql link rendered");
+assert.ok(openSparql.getAttribute("href").startsWith("https://htafer-cyberattack-graph.hf.space/sparql#q="), "handoff encodes query into /sparql#q=");
+
+// Click AI-role preset & toggle Leak Diff
+const aiPresetBtn = [...panel.querySelectorAll(".qb-preset-btn")].find((b) => b.textContent.includes("AI-role"));
+assert.ok(aiPresetBtn, "AI-role starter preset button present");
+aiPresetBtn.click();
+const leakBtn = panel.querySelector(".qb-leak-toggle");
+assert.ok(leakBtn, "Naive Union Leak Diff toggle present");
+leakBtn.click();
+const leakPanel = panel.querySelector(".qb-leak-diff");
+assert.ok(leakPanel, "Naive Union Leak Diff panel rendered");
+assert.ok(leakPanel.textContent.includes("1 extra unverified row leaked without GRAPH ?claim"), "diff quantifies extra unverified rows leaked");
+
+// Pin View from Pattern Builder pushes a pin containing the pattern
+const pinBtn = panel.querySelector(".qb-pin-btn");
+assert.ok(pinBtn, "+ Pin View button rendered in Pattern Builder");
+pinBtn.click();
+assert.strictEqual(store.getState().pins.length, 1, "Pattern Builder pins view into store.pins");
+assert.ok(store.getState().pins[0].pattern, "pinned query stores pattern object");
+
+// Formula-safe CSV export check
+assert.ok(window.CKG.toCsv(["label"], [["+1+1"]]).includes("'+1+1"), "CSV neutralizes formulas");
+
+console.log("T23_CYCLE1_OK");
+"""
+    out = _run_node(script, tmp_path, "t23_cycle1.js")
+    assert "T23_CYCLE1_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket23_cycle2_ask_space_health_and_mcp(tmp_path):
+    """Cycle 2: Ask & MCP sub-view (#ask and #mode=query&subview=ask routing, Space health/wake probe, ephemeral X-HF-Token never stored, static fallback, remote/local MCP JSON configs, and all 4 MCP prompts)."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    qa_js = (SITE / "query-ai.js").read_text(encoding="utf-8")
+    script = f"""
+const env = createDomEnv({{ href: "https://example.org/", hash: "#ask" }});
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{qa_js}
+
+const QA = window.CKG.QueryAI;
+const store = window.CKG.createStore([]);
+
+// 1. Deep-link routing: #ask and #mode=query&subview=ask both select query/ask
+store.fromFragment("#ask");
+assert.strictEqual(store.getState().mode, "query");
+assert.strictEqual(store.getState().subview, "ask");
+
+store.fromFragment("#mode=query&subview=ask");
+assert.strictEqual(store.getState().mode, "query");
+assert.strictEqual(store.getState().subview, "ask");
+
+// 2. MCP URL derivation and JSON configs
+assert.strictEqual(
+  QA.resolveMcpUrl({{ sparql: "https://custom.example/sparql" }}),
+  "https://custom.example/mcp"
+);
+assert.strictEqual(
+  QA.resolveMcpUrl({{ sparql: "/sparql" }}),
+  "https://htafer-cyberattack-graph.hf.space/mcp"
+);
+const configs = QA.buildMcpConfigs({{ sparql: "https://htafer-cyberattack-graph.hf.space/sparql" }});
+assert.ok(configs.remoteJson.includes("https://htafer-cyberattack-graph.hf.space/mcp"), "remote config points to /mcp");
+assert.ok(configs.localJson.includes("cyberkg-mcp"), "local config invokes cyberkg-mcp");
+JSON.parse(configs.remoteJson);
+JSON.parse(configs.localJson);
+
+// 3. All 4 starter MCP prompts from src/cyberkg/mcp_server.py
+const promptNames = QA.MCP_PROMPTS.map((p) => p.name);
+for (const expected of ["patch_prioritization", "actor_profile", "supply_chain_exposure", "ai_role_review"]) {{
+  assert.ok(promptNames.includes(expected), `missing MCP prompt: ${{expected}}`);
+}}
+
+// 4. Static GitHub Pages host (cfg.ask === null) shows fallback link and MCP onboarding
+const panel = env.doc.getElementById("panel-query");
+let scrolled = false;
+panel.scrollIntoView = () => {{ scrolled = true; }};
+QA.render(panel, {{
+  store,
+  getData: () => ({{ rows: [], entities: {{}}, dict: {{}} }}),
+  cfg: {{ data: "data/", sparql: "https://htafer-cyberattack-graph.hf.space/sparql", ask: null }},
+}});
+assert.strictEqual(scrolled, true, "arriving at #ask scrolls Ask panel cleanly");
+assert.ok(panel.querySelector(".space-status"), "Space status badge rendered");
+assert.ok(panel.querySelector(".mcp-grid"), "MCP onboarding grid rendered");
+assert.ok(panel.querySelector(".mcp-prompts"), "MCP prompts list rendered");
+const staticLink = panel.querySelector(".ask-static-link");
+assert.ok(staticLink, "static host fallback link rendered when cfg.ask is null");
+assert.strictEqual(staticLink.getAttribute("href"), "https://htafer-cyberattack-graph.hf.space/#ask");
+
+// 5. Live Space host: health probe, /api/me check, and ephemeral X-HF-Token (never stored in storage or URL!)
+(async () => {{
+  const calls = [];
+  const fakeFetch = async (url, init = {{}}) => {{
+    calls.push({{ url, init }});
+    if (String(url).endsWith("/health")) return {{ ok: true, status: 200, json: async () => ({{ status: "ok" }}) }};
+    if (String(url).endsWith("/api/me")) return {{ ok: true, status: 200, json: async () => ({{ user: "analyst1" }}) }};
+    if (String(url).endsWith("/api/ask")) {{
+      return {{
+        ok: true,
+        status: 200,
+        json: async () => ({{
+          answer: "LockBit targeted healthcare organizations.",
+          citations: [
+            {{ title: "Advisory", url: "https://www.cisa.gov/advisory" }},
+            {{ title: "Bad onion", url: "http://leak1234.onion/post" }},
+            {{ title: "Bad i2p", url: "http://hidden.i2p/x" }},
+            {{ title: "Bad js", url: "javascript:alert(1)" }},
+          ],
+        }}),
+      }};
+    }}
+    return {{ ok: false, status: 404, json: async () => ({{}}) }};
+  }};
+
+  const health = await QA.probeSpaceHealth({{ ask: "/api/ask", sparql: "/sparql" }}, fakeFetch);
+  assert.strictEqual(health.status, "online");
+
+  const secretToken = "hf_ephemeral_SECRET_TEST_TOKEN_987";
+  const askRes = await QA.submitAskQuestion({{ ask: "/api/ask" }}, "Who hit healthcare?", secretToken, fakeFetch);
+  assert.strictEqual(askRes.ok, true);
+  const askCall = calls.find((c) => c.url === "/api/ask");
+  assert.ok(askCall, "/api/ask POST called");
+  assert.strictEqual(askCall.init.headers["X-HF-Token"], secretToken, "token sent in X-HF-Token header");
+  assert.strictEqual(env.localStorage.getItem("hf_token"), null, "token never saved to localStorage");
+  assert.ok(!store.toFragment().includes(secretToken), "token never placed in URL fragment");
+  assert.strictEqual(askRes.citations.length, 1, "unsafe .onion, .i2p, and javascript: citations suppressed");
+  assert.strictEqual(askRes.citations[0].url, "https://www.cisa.gov/advisory");
+
+  // Also verify live Ask UI form suppresses unsafe citation URLs and never stores token
+  const store2 = window.CKG.createStore([]);
+  store2.setMode("query", "ask");
+  const livePanel = env.doc.getElementById("panel-query");
+  QA.render(livePanel, {{
+    store: store2,
+    getData: () => ({{ rows: [], entities: {{}}, dict: {{}} }}),
+    cfg: {{ data: "data/", sparql: "/sparql", ask: "/api/ask", me: "/api/me", login: "/login" }},
+    fetchFn: fakeFetch,
+  }});
+  const tokenInput = livePanel.querySelector(".ask-token-input");
+  assert.ok(tokenInput, "ephemeral token password input rendered");
+  assert.strictEqual(tokenInput.getAttribute("type"), "password");
+  assert.strictEqual(tokenInput.getAttribute("autocomplete"), "off");
+
+  const qInput = livePanel.querySelector(".ask-question-input");
+  assert.strictEqual(qInput.getAttribute("maxlength"), "1000");
+
+  console.log("T23_CYCLE2_OK");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+    out = _run_node(script, tmp_path, "t23_cycle2.js")
+    assert "T23_CYCLE2_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket23_cycle3_pinboard_and_four_pin_triggers(tmp_path):
+    """Cycle 3: Stateless URL Pinboard (cap 12, RFC 4648 §5 base64url round-trip, inline rename, 1x/2x width, Lens switcher, CSV export, Restore Scope, remove, clear, starter empty state) and + Pin View from Pulse, Defend, Graph, and Pattern Builder."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    defend_js = (SITE / "defend.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+    qa_js = (SITE / "query-ai.js").read_text(encoding="utf-8")
+    script = f"""
+const env = createDomEnv({{ href: "https://example.org/", hash: "" }});
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{defend_js}
+{net_js}
+{qa_js}
+
+const data = {{
+  meta: {{ attacks: 2, last_date: "2026-06-15" }},
+  world: {{ viewBox: "0 0 960 440", other: [], countries: {{ US: "M0,0 L10,0 L10,10 Z" }} }},
+  dict: {{ "sector/healthcare": "Healthcare", "group/lockbit": "LockBit" }},
+  rows: [
+    {{ id: "a1", named: true, victim: "Hospital One", date: "2026-05-01", sector: "sector/healthcare", country: "US", victim_grade: "confirmed", group_grade: "confirmed", groups: ["group/lockbit"], types: ["data-theft"], entry: ["phishing"], vulns: [] }},
+    {{ id: "a2", named: false, victim: "SECRET_ANON", date: "2026-05-12", sector: "sector/healthcare", country: "US", victim_grade: "claimed", group_grade: "claimed", groups: ["group/lockbit"], types: ["encryption"], entry: ["phishing"], vulns: [] }},
+  ],
+  entities: {{
+    groups: {{ "group/lockbit": {{ name: "LockBit", aliases: [], techniques: [], cves: {{}} }} }},
+    vulns: {{}}, packages: {{}}, techniques: {{}}, mitigations: {{}}, software: {{}}, campaigns: {{}}, weaknesses: {{}}, categories: {{}},
+  }},
+  campaigns: [],
+}};
+
+const store = window.CKG.createStore(data.rows);
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/", sparql: "/sparql", ask: null }} }};
+
+// 1. All 4 + Pin View triggers add pins to the same store
+store.setFloor("confirmed");
+window.CKG.Pulse.render(env.doc.getElementById("panel-pulse"), ctx);
+const pulsePin = env.doc.getElementById("panel-pulse").querySelector(".pulse-pin-btn");
+assert.ok(pulsePin, "Pulse has + Pin View button");
+pulsePin.click();
+
+store.setFloor("claimed");
+store.setMode("defend", "patch");
+window.CKG.Defend.render(env.doc.getElementById("panel-defend"), ctx);
+const defendPin = env.doc.getElementById("panel-defend").querySelector(".defend-pin-btn");
+assert.ok(defendPin, "Defend has + Pin View button");
+defendPin.click();
+
+store.setMode("graph", "layers");
+window.CKG.Network.render(env.doc.getElementById("panel-graph"), ctx);
+const graphPin = env.doc.getElementById("panel-graph").querySelector(".pivot-pin-btn");
+assert.ok(graphPin, "Graph Pivot Shelf has + Pin View button");
+graphPin.click();
+
+store.setMode("query", "builder");
+window.CKG.QueryAI.render(env.doc.getElementById("panel-query"), ctx);
+const qbPin = env.doc.getElementById("panel-query").querySelector(".qb-pin-btn");
+assert.ok(qbPin, "Pattern Builder has + Pin View button");
+qbPin.click();
+
+assert.strictEqual(store.getState().pins.length, 4, "all 4 modes pushed pins into store");
+
+// 2. Unpadded RFC 4648 §5 base64url #pins= round-trip + malformed & >12 validation
+const frag = store.toFragment();
+assert.ok(frag.includes("pins="), "fragment serializes pins=");
+const pinsParam = new URLSearchParams(frag.slice(1)).get("pins");
+assert.ok(/^[A-Za-z0-9\\-_]+$/.test(pinsParam), "pins= uses unpadded base64url");
+
+const restored = window.CKG.createStore(data.rows);
+restored.fromFragment(frag);
+assert.strictEqual(restored.getState().pins.length, 4, "all 4 pins restored from URL fragment");
+
+// Validate malicious / >12 pins safely filtered & capped
+const badPayload = window.CKG.encodeFragmentObj([
+  null,
+  "not-an-object",
+  {{ title: "missing id" }},
+  ...Array.from({{ length: 15 }}, (_, i) => ({{ id: "safe-" + i, title: "Safe " + i, lens: "breakdown" }})),
+]);
+restored.fromFragment("#mode=query&subview=pinboard&pins=" + badPayload);
+assert.strictEqual(restored.getState().mode, "query");
+assert.strictEqual(restored.getState().subview, "pinboard");
+assert.strictEqual(restored.getState().pins.length, 12, "invalid entries dropped and valid pins capped at 12");
+
+// 3. Pinboard UI: counter, rename, 1x/2x width, lens switch, CSV, anonymous redaction, Restore Scope, remove, clear, starter state
+const qPanel = env.doc.getElementById("panel-query");
+store.setMode("query", "pinboard");
+window.CKG.QueryAI.render(qPanel, ctx);
+
+assert.ok(qPanel.querySelector(".pinboard-grid"), "pinboard grid rendered");
+assert.ok(qPanel.textContent.includes("4 / 12 pinned"), "pin counter shows 4 / 12 pinned");
+assert.ok(qPanel.querySelector(".pin-copy-share"), "Copy Share Link button rendered");
+assert.ok(!qPanel.textContent.includes("SECRET_ANON"), "anonymous victim strictly redacted in Pinboard");
+
+// Inline rename via edit button + Enter
+const firstCard = qPanel.querySelector(".pin-card");
+const renameBtn = firstCard.querySelector(".pin-rename-btn");
+renameBtn.click();
+const renameInput = qPanel.querySelector(".pin-rename-input");
+assert.ok(renameInput, "inline rename input opened");
+renameInput.value = "Executive Confirmed Brief";
+renameInput.dispatchEvent(new FakeEvent("keydown", {{ key: "Enter", cancelable: true, bubbles: true }}));
+assert.strictEqual(store.getState().pins[0].title, "Executive Confirmed Brief", "Enter saves renamed title");
+
+// 1x / 2x width toggle
+const widthBtn = qPanel.querySelector(".pin-card .pin-width-btn");
+widthBtn.click();
+assert.strictEqual(store.getState().pins[0].span, 2, "width toggled to 2x");
+assert.ok(qPanel.querySelector(".pin-card.pin-span-2"), "pin-span-2 class applied");
+
+// Switch lens inline
+const lensSel = qPanel.querySelector(".pin-card .pin-lens-select");
+lensSel.value = "matrix";
+lensSel.dispatchEvent(new FakeEvent("change", {{ bubbles: true }}));
+assert.strictEqual(store.getState().pins[0].lens, "matrix", "lens switched to matrix");
+assert.ok(qPanel.querySelector(".pin-card .viz-matrix"), "matrix primitive rendered inside pin card");
+
+// Restore Scope restores saved floor ("confirmed") and mode ("pulse")
+store.setFloor("all");
+qPanel.querySelector(".pin-card .pin-restore-btn").click();
+assert.strictEqual(store.getState().floor, "confirmed", "Restore Scope applied saved floor");
+assert.strictEqual(store.getState().mode, "pulse", "Restore Scope navigated back to pulse");
+
+// Remove 1 pin, then Clear Pinboard -> empty state with 1-click starter pin suggestions
+store.setMode("query", "pinboard");
+window.CKG.QueryAI.render(qPanel, ctx);
+qPanel.querySelector(".pin-card .pin-remove-btn").click();
+assert.strictEqual(store.getState().pins.length, 3, "remove button deletes pin");
+
+qPanel.querySelector(".pin-clear-all").click();
+assert.strictEqual(store.getState().pins.length, 0, "Clear Pinboard removes all pins");
+const starterBtn = qPanel.querySelector(".pin-starter-btn");
+assert.ok(starterBtn, "empty state offers 1-click starter pin suggestion");
+starterBtn.click();
+assert.strictEqual(store.getState().pins.length, 1, "starter suggestion adds a pin");
+
+console.log("T23_CYCLE3_OK");
+"""
+    out = _run_node(script, tmp_path, "t23_cycle3.js")
+    assert "T23_CYCLE3_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket23_cycle4_subtab_a11y_wiring_css_and_e2e_boot(tmp_path):
+    """Cycle 4: index.html script ordering, style.css rules for Query & AI/Ask/MCP/Pinboard, manual-activation APG sub-tab keyboard nav, and full 6-script end-to-end boot."""
+    index_html = (SITE / "index.html").read_text(encoding="utf-8")
+    css = (SITE / "style.css").read_text(encoding="utf-8")
+
+    # 1. index.html loads query-ai.js deferred right after network.js
+    net_pos = index_html.find('<script src="network.js" defer></script>')
+    qa_pos = index_html.find('<script src="query-ai.js" defer></script>')
+    assert net_pos > 0, "index.html loads network.js deferred"
+    assert qa_pos > net_pos, "index.html loads query-ai.js deferred right after network.js"
+
+    # 2. style.css covers every required class with zero violet/purple/glow
+    for cls in (
+        ".qa-subtabs",
+        ".qb-clauses",
+        ".qb-sparql",
+        ".qb-leak-diff",
+        ".space-status",
+        ".ask-card",
+        ".mcp-grid",
+        ".mcp-prompts",
+        ".pinboard-grid",
+        ".pin-card",
+        ".pin-span-2",
+    ):
+        assert cls in css, f"site/style.css missing {cls}"
+
+    # Verify no sub-12px font sizes added in CSS
+    small_fonts = re.findall(r"font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)px", css)
+    assert all(float(sz) >= 12 for sz in small_fonts), f"Found <12px font-size in style.css: {small_fonts}"
+
+    # 3. APG sub-tab keyboard navigation + full 6-script boot against realistic fixture data
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    defend_js = (SITE / "defend.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+    qa_js = (SITE / "query-ai.js").read_text(encoding="utf-8")
+
+    script = f"""
+const env = createDomEnv({{ href: "https://example.org/", hash: "#mode=query&sub=builder" }});
+buildWorkbenchDom(env.doc);
+const window = globalThis;
+const fixtureMeta = {{ attacks: 2, last_date: "2026-06-15", generated: "2026-06-15T00:00:00Z", claim_shards: 64 }};
+const fixtureAttacks = {{
+  format: 2, n: 2,
+  dict: {{ "sector/healthcare": "Healthcare", "group/lockbit": "LockBit" }},
+  columns: {{
+    id: {{ a: ["a1", "a2"] }},
+    named: {{ a: [true, false] }},
+    victim: {{ a: ["Hospital Alpha", "REDACTED_CORP"] }},
+    date: {{ a: ["2026-05-01", "2026-05-12"] }},
+    sector: {{ c: "sector/healthcare" }},
+    country: {{ c: "US" }},
+    victim_grade: {{ a: ["confirmed", "claimed"] }},
+    group_grade: {{ a: ["confirmed", "claimed"] }},
+    groups: {{ a: [["group/lockbit"], ["group/lockbit"]] }},
+    types: {{ a: [["data-theft"], ["encryption"]] }},
+    entry: {{ a: [["phishing"], ["phishing"]] }},
+    vulns: {{ a: [["CVE-2025-1001"], []] }},
+    ai_roles: {{ a: [["ai-role/weapon"], []] }},
+  }},
+}};
+const fixtureEntities = {{
+  groups: {{ "group/lockbit": {{ name: "LockBit", aliases: ["Bitwise Spider"], rebrand_of: [], techniques: ["T1190"], cves: {{ "CVE-2025-1001": "confirmed" }} }} }},
+  vulns: {{ "CVE-2025-1001": {{ cve: "CVE-2025-1001", cvss: 9.8, severity: "CRITICAL", epss: 0.9, kev: "2025-02-01", packages: ["pkg/libfoo"] }} }},
+  packages: {{ "pkg/libfoo": {{ name: "libfoo", ecosystem: "PyPI", vulns: ["CVE-2025-1001"] }} }},
+  techniques: {{ T1190: {{ id: "T1190", name: "Exploit Public App", mitigations: ["M1048"] }} }},
+  mitigations: {{ M1048: {{ id: "M1048", name: "App Isolation" }} }},
+  software: {{}}, campaigns: {{}}, weaknesses: {{}}, categories: {{}},
+}};
+
+globalThis.fetch = async (url) => {{
+  const s = String(url);
+  if (s.includes("meta.json")) return {{ ok: true, status: 200, json: async () => fixtureMeta }};
+  if (s.includes("attacks.json")) return {{ ok: true, status: 200, json: async () => fixtureAttacks }};
+  if (s.includes("entities.json")) return {{ ok: true, status: 200, json: async () => fixtureEntities }};
+  if (s.includes("campaigns.json")) return {{ ok: true, status: 200, json: async () => [] }};
+  if (s.includes("world.json")) return {{ ok: true, status: 200, json: async () => ({{ viewBox: "0 0 960 440", other: [], countries: {{ US: "M0,0 L10,0 L10,10 Z" }} }}) }};
+  if (s.endsWith("/health")) return {{ ok: true, status: 200, json: async () => ({{ status: "ok" }}) }};
+  if (s.endsWith("/api/me")) return {{ ok: true, status: 200, json: async () => ({{ user: null }}) }};
+  return {{ ok: false, status: 404, json: async () => ({{}}) }};
+}};
+
+{core_js}
+{viz_js}
+{pulse_js}
+{defend_js}
+{net_js}
+{qa_js}
+
+(async () => {{
+  const ctx = await CKG.boot(env.doc);
+  assert.strictEqual(ctx.store.getState().mode, "query", "booted into query mode from hash");
+  assert.strictEqual(ctx.store.getRows().length, 2, "all 2 fixture rows loaded");
+
+  const panel = env.doc.getElementById("panel-query");
+  const tabs = [...panel.querySelectorAll('.qa-subtab[role="tab"]')];
+  assert.strictEqual(tabs.length, 3, "3 APG subtabs present");
+  assert.strictEqual(tabs[0].getAttribute("aria-selected"), "true");
+
+  // Manual activation: ArrowRight moves focus to Ask & MCP WITHOUT activating yet
+  tabs[0].focus();
+  tabs[0].dispatchEvent(new FakeEvent("keydown", {{ key: "ArrowRight", cancelable: true, bubbles: true }}));
+  assert.strictEqual(env.doc.activeElement, tabs[1], "ArrowRight focused Ask & MCP tab");
+  assert.strictEqual(ctx.store.getState().subview, "builder", "ArrowRight did NOT auto-activate (manual APG)");
+
+  // Enter activates Ask & MCP
+  tabs[1].dispatchEvent(new FakeEvent("keydown", {{ key: "Enter", cancelable: true, bubbles: true }}));
+  assert.strictEqual(ctx.store.getState().subview, "ask", "Enter activated Ask & MCP");
+
+  // Re-fetch tabs after render, test ArrowLeft wrapping & Space activation of Pinboard
+  const tabs2 = [...panel.querySelectorAll('.qa-subtab[role="tab"]')];
+  tabs2[1].focus();
+  tabs2[1].dispatchEvent(new FakeEvent("keydown", {{ key: "End", cancelable: true, bubbles: true }}));
+  assert.strictEqual(env.doc.activeElement, tabs2[2], "End focused Pinboard tab");
+  tabs2[2].dispatchEvent(new FakeEvent("keydown", {{ key: " ", cancelable: true, bubbles: true }}));
+  assert.strictEqual(ctx.store.getState().subview, "pinboard", "Space activated Pinboard");
+
+  // Switch across all 4 top-level modes cleanly with zero errors
+  for (const m of ["pulse", "defend", "graph", "query"]) {{
+    ctx.store.setMode(m);
+  }}
+  assert.strictEqual(ctx.store.getState().mode, "query");
+  console.log("T23_CYCLE4_OK");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+    out = _run_node(script, tmp_path, "t23_cycle4.js")
+    assert "T23_CYCLE4_OK" in out
+
+
+
+
+
+
 
 
 

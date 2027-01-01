@@ -202,12 +202,41 @@
     }
 
     // 1. Header
+    const pulsePinBtn = el("button", {
+      type: "button",
+      class: "btn btn-sm pulse-pin-btn",
+      text: "+ Pin View",
+      onclick: () => {
+        const cur = store.getState();
+        const scope = {
+          floor: cur.floor,
+          showInferred: Boolean(cur.showInferred),
+          from: cur.from || null,
+          to: cur.to || null,
+          facets: Object.fromEntries(CKG.FACET_KEYS.map((k) => [k, [...(cur.facets[k] || [])]])),
+          flags: Object.assign({}, cur.flags),
+        };
+        const added = store.addPin({
+          id: `pin-pulse-${Date.now()}-${cur.pins.length}`,
+          title: `Pulse · ${CKG.labelOf(cur.floor)} (${rows.length} attacks)`,
+          mode: "pulse",
+          lens: "timeline",
+          scope,
+          scopeCount: rows.length,
+          createdAt: new Date().toISOString(),
+        });
+        announce(added ? "Pinned Pulse view to Pinboard" : "Pinboard limit (12) reached — remove a pin first");
+      },
+    });
     const header = el("div", { class: "section-header" },
       el("div", null,
         el("h2", { text: "Situational Pulse" }),
         el("p", { class: "section-sub", text: "Cross-filtered overview across geography, evidence-graded timeline, and threat breakdowns." })
       ),
-      el("span", { class: "card-note num", text: anchorIso ? `Anchor date: ${anchorIso}` : "" })
+      el("div", { class: "section-header-actions" },
+        anchorIso ? el("span", { class: "card-note num", text: `Anchor date: ${anchorIso}` }) : null,
+        pulsePinBtn
+      )
     );
 
     // 2. KPI Summary Strip (6 crisp cards)

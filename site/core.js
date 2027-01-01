@@ -757,6 +757,27 @@
       return true;
     };
 
+    const updatePin = (id, patch) => {
+      if (!patch || typeof patch !== "object" || Array.isArray(patch)) return false;
+      const idx = state.pins.findIndex((p) => p.id === id);
+      if (idx < 0) return false;
+      const safePatch = {};
+      for (const [k, v] of Object.entries(patch)) {
+        if (k === "__proto__" || k === "constructor" || k === "prototype" || k === "id") continue;
+        safePatch[k] = v;
+      }
+      state.pins[idx] = Object.assign({}, state.pins[idx], safePatch);
+      emit("pin");
+      return true;
+    };
+
+    const clearPins = () => {
+      if (!state.pins.length) return false;
+      state.pins = [];
+      emit("pin");
+      return true;
+    };
+
     const setExtra = (key, val) => {
       if (val == null || val === "") delete state.extra[key];
       else state.extra[key] = val;
@@ -827,10 +848,16 @@
         emit("fragment");
         return;
       }
+      if (raw === "pins") {
+        state.mode = "query";
+        state.subview = "pinboard";
+        emit("fragment");
+        return;
+      }
       const params = new URLSearchParams(raw);
       const modeParam = params.get("mode");
       if (modeParam && VALID_MODES.includes(modeParam)) state.mode = modeParam;
-      state.subview = params.get("sub") || null;
+      state.subview = params.get("sub") || params.get("subview") || null;
 
       const floorParam = params.get("floor");
       state.floor = FLOOR_OPTIONS.includes(floorParam) ? floorParam : DEFAULT_FLOOR;
@@ -855,7 +882,19 @@
 
       const pins = params.get("pins");
       const decodedPins = pins ? decodeFragmentObj(pins) : null;
-      state.pins = Array.isArray(decodedPins) ? decodedPins.slice(0, MAX_PINS) : [];
+      state.pins = Array.isArray(decodedPins)
+        ? decodedPins
+            .filter((p) => p && typeof p === "object" && !Array.isArray(p) && typeof p.id === "string" && p.id.length > 0)
+            .slice(0, MAX_PINS)
+            .map((p) => {
+              const clean = {};
+              for (const [k, v] of Object.entries(p)) {
+                if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+                clean[k] = v;
+              }
+              return clean;
+            })
+        : [];
 
       const extra = params.get("x");
       const decodedExtra = extra ? decodeFragmentObj(extra) : null;
@@ -889,6 +928,8 @@
       setInspector,
       addPin,
       removePin,
+      updatePin,
+      clearPins,
       setExtra,
       undo,
       reset,
