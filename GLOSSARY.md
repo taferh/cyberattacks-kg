@@ -174,21 +174,45 @@ and is written for executives (see ADR 0022).
   3. the same kind of activity coming from many sessions at once;
   4. attack code or infrastructure that coordinates several agents.
 
-**Selection Scope**
-: A set of entities or a structured query chosen on the **Knowledge graph** that determines which **Attacks** and linked facts are projected. Entities of the same kind combine with OR; entities of different kinds combine with AND.
+**Evidence Floor**
+: The minimum **Evidence grade** required for **Attacks** and **Claims** to be included across active views (`confirmed`, `attributed`, `claimed` by default, or all including `speculative`).
+  _Avoid_: Confidence slider, quality threshold
+
+**Inferred Lead**
+: A rule-derived link or grouping (such as a **Possible CVE**, a proposed **Campaign**, or a **Later reported** pairing) shown separately from stated **Source** **Claims** and never counted as a confirmed fact.
+  _Avoid_: Prediction, guess
+
+**Disputed Claim**
+: A property of an **Attack** where two or more **Claims** assert conflicting values, surfaced side by side so an analyst can adjudicate the disagreement rather than hiding it behind one value.
+  _Avoid_: Duplicate record, merge error
+
+**Filter Scope**
+: The active combination of date window, **Evidence Floor**, **Inferred Lead** visibility, and entity or facet constraints applied consistently across every workspace view (values within one facet combine with OR; different facets combine with AND).
   _Avoid_: Filter state, active query
 
+**Selection Scope**
+: A set of entities or a structured query chosen on the **Knowledge graph** that determines which **Attacks** and linked facts are projected. Entities of the same kind combine with OR; entities of different kinds combine with AND.
+  _Avoid_: Active selection, query context
+
+**Causal Path**
+: A short multi-hop route (up to five steps) connecting two entities across the **Knowledge graph**, annotated with directional plain-English relations and its weakest-link **Evidence grade**.
+  _Avoid_: Shortest link, graph walk
+
+**Inspector Dossier**
+: The persistent side view showing an **Attack**, entity, or relationship's facts, **Disputed Claims**, supporting **Claims** with verbatim quotes, and pivots without leaving the active canvas.
+  _Avoid_: Detail modal, popup card
+
 **Lens**
-: A visual projection of a **Selection Scope** (World Map, Monthly Trend, Top Breakdown, Coverage Matrix, or Attack Table) offered whenever the projected data carries the required dimensions.
+: A visual projection of a **Selection Scope** or **Filter Scope** (World Map, Monthly Trend, Top Breakdown, Coverage Matrix, or Attack Table) offered whenever the projected data carries the required dimensions.
   _Avoid_: Chart type, widget template
 
 **Pinned Widget**
-: A saved pairing of a **Selection Scope** and a **Lens** placed onto a **Custom Dashboard**.
+: A saved pairing of a **Selection Scope** and a **Lens** placed onto a **Pinboard**.
   _Avoid_: Saved card, bookmark
 
-**Custom Dashboard**
-: A user-composed collection of **Pinned Widgets** carried inside a shareable URL fragment without server-side accounts or storage.
-  _Avoid_: Workspace view, saved report
+**Pinboard**
+: A stateless, user-composed collection of **Pinned Widgets** carried inside a shareable URL fragment without server-side accounts or storage.
+  _Avoid_: Custom dashboard, workspace view, saved report
 
 **MCP Endpoint**
 : A read-only Model Context Protocol interface exposing provenance-graded **Knowledge graph** queries, **Ontology** resources, and **Competency question** prompts to external AI clients.
