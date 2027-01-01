@@ -1135,4 +1135,96 @@ svg.gv.lod-overview .gv-badge { display: none; }
   .ws-qb-lens-bar { padding: 8px 12px; }
 }
 
+/* Custom Dashboard (Tab 5) */
+.ws-dash-head-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ws-dash-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.ws-dash-feedback {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #5dd6bc;
+  min-height: 0;
+}
+.ws-dash-feedback:empty { display: none; }
+.ws-dash-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+  border-style: dashed;
+}
+.ws-dash-empty h3 { margin: 0; font-size: 15px; }
+.ws-dash-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ws-dash-preset-btn {
+  border-color: color-mix(in srgb, var(--series-1) 50%, var(--border));
+}
+.ws-dash-preset-btn:hover, .ws-dash-preset-btn:focus-visible {
+  border-color: var(--series-1);
+  background: color-mix(in srgb, var(--series-1) 12%, var(--surface-1));
+}
+.ws-dash-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.ws-dash-widget {
+  min-width: 0;
+}
+.ws-dash-widget.is-wide {
+  grid-column: 1 / -1;
+}
+.ws-dash-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 6px;
+  border-left: 1px solid var(--grid);
+}
+.ws-dash-controls .ws-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+@media (max-width: 820px) {
+  .ws-dash-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ws-dash-widget.is-wide {
+    grid-column: auto;
+  }
+  .ws-dash-controls {
+    padding-left: 0;
+    border-left: none;
+  }
+}
+.ws-qb-pin-actions {
+  margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ws-pin-confirm {
+  color: #5dd6bc;
+  border-color: color-mix(in srgb, #5dd6bc 55%, var(--border));
+  background: rgba(93, 214, 188, 0.10);
+}
+.ws-pin-confirm:hover, .ws-pin-confirm:focus-visible {
+  border-color: #5dd6bc;
+  background: rgba(93, 214, 188, 0.18);
+}
+
+
 

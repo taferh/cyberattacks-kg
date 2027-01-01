@@ -2071,5 +2071,686 @@ globalThis.d3 = {
     assert "EXPLORE_AND_QB_LENSES_OK" in r.stdout
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_charts_widget_codec_base64url_and_caps(tmp_path):
+    """Charts exposes MAX_WIDGETS = 12 and an unpadded RFC 4648 §5 base64url codec (encodeWidgets /
+    decodeWidgets) that round-trips UTF-8 titles, strips unknown keys, rejects invalid alphabet/padding/
+    length/version/corrupted JSON returning [], rejects invalid scopes/lenses, and caps at 12 widgets.
+    explore.html exposes the 5th workspace tab (#tab-ws-dashboard / #panel-ws-dashboard)."""
+    html = (SITE / "explore.html").read_text(encoding="utf-8")
+    assert 'id="tab-ws-dashboard"' in html
+    assert 'aria-controls="panel-ws-dashboard"' in html
+    assert 'data-ws="dashboard"' in html
+    assert '5 · My Dashboard' in html
+    assert 'id="panel-ws-dashboard"' in html
+    assert 'aria-labelledby="tab-ws-dashboard"' in html
+    assert html.index('id="tab-ws-canvas"') < html.index('id="tab-ws-dashboard"')
+    assert html.index('id="panel-ws-canvas"') < html.index('id="panel-ws-dashboard"')
+
+    shim = r"""
+"use strict";
+globalThis.window = globalThis;
+globalThis.document = {
+  createElement: () => ({ setAttribute() {}, append() {}, replaceChildren() {}, addEventListener() {}, style: {} }),
+  createElementNS: () => ({ setAttribute() {}, append() {}, addEventListener() {}, style: {} }),
+  createTextNode: (t) => ({ _text: String(t) }),
+  getElementById: () => null,
+};
+globalThis.innerWidth = 1280;
+"""
+    scripts = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js"))
+    driver = r"""
+(() => {
+  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
+  assert(Charts.MAX_WIDGETS === 12, "Expected Charts.MAX_WIDGETS === 12");
+
+  // 1. Round-trip with UTF-8 non-ASCII titles, entities scope, qb scope, optional dim, wd=1/2, unknown keys stripped
+  const sampleWidgets = [
+    {
+      title: "Group × Sector — Café",
+      scope: { mode: "entities", entities: [{ kind: "group", key: "group/alpha", extra: "drop" }] },
+      lens: "matrix",
+      dim: "sector",
+      wd: 2,
+      unknownKey: "should-be-stripped",
+    },
+    {
+      title: "Global Trend",
+      scope: { mode: "entities", entities: [] },
+      lens: "trend",
+      wd: 1,
+    },
+    {
+      title: "QB View",
+      scope: {
+        mode: "qb",
+        qb: {
+          rootKind: "attack",
+          minGrade: "attributed",
+          sparqlMode: "named-graphs",
+          aggMode: "rows",
+          clauses: [{ id: "c_1", mode: "must", p: "attackedBy", dir: "out", targetKind: "group", filterId: null, showCol: true, children: [], bad: 1 }],
+          bogus: true,
+        },
+      },
+      lens: "map",
+      wd: 2,
+    },
+    { title: "Bad Lens", scope: { mode: "entities", entities: [] }, lens: "pie" },
+    { title: "Bad Scope", scope: { mode: "bogus" }, lens: "bars" },
+  ];
+
+  const encoded = Charts.encodeWidgets(sampleWidgets);
+  assert(typeof encoded === "string" && encoded.length > 0, "encodeWidgets returned non-empty string");
+  assert(/^[A-Za-z0-9\-_]+$/.test(encoded), "Encoded string must use unpadded base64url alphabet (no +, /, =): " + encoded);
+  assert(!encoded.includes("+") && !encoded.includes("/") && !encoded.includes("="), "Must not contain +, /, or =");
+
+  // Inspect raw decoded JSON uses short keys { v: 1, w: [{ t, s, l, d, wd }] }
+  const b64 = encoded.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (encoded.length % 4)) % 4);
+  const bin = atob(b64);
+  const rawJson = new TextDecoder("utf-8").decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  const wire = JSON.parse(rawJson);
+  assert(wire.v === 1 && Array.isArray(wire.w) && wire.w.length === 3, "Expected wire v:1 and 3 valid widgets");
+  assert(wire.w[0].t === "Group × Sector — Café" && wire.w[0].l === "matrix" && wire.w[0].d === "sector" && wire.w[0].wd === 2, "Short keys mismatch: " + JSON.stringify(wire.w[0]));
+  assert(!("unknownKey" in wire.w[0]) && !("extra" in wire.w[0].s.entities[0]), "Unknown keys must be stripped on encode");
+  assert(!("bogus" in wire.w[2].s.qb) && !("bad" in wire.w[2].s.qb.clauses[0]), "Unknown QB keys must be stripped on encode");
+
+  const decoded = Charts.decodeWidgets(encoded);
+  assert(decoded.length === 3, "Expected 3 decoded widgets, got " + decoded.length);
+  assert(decoded[0].title === "Group × Sector — Café", "UTF-8 title did not round-trip");
+  assert(decoded[0].lens === "matrix" && decoded[0].dim === "sector" && decoded[0].wd === 2, "Widget 0 fields mismatch");
+  assert(!("unknownKey" in decoded[0]), "Unknown keys must not appear after decode");
+  assert(decoded[1].wd === 1 && decoded[1].lens === "trend", "Widget 1 fields mismatch");
+  assert(decoded[2].scope.mode === "qb" && decoded[2].scope.qb.rootKind === "attack", "Widget 2 QB scope mismatch");
+
+  // 2. Hard cap at MAX_WIDGETS = 12 (encode and decode)
+  const twenty = Array.from({ length: 20 }, (_, i) => ({
+    title: "W" + i,
+    scope: { mode: "entities", entities: [] },
+    lens: "bars",
+    dim: "sector",
+    wd: 1,
+  }));
+  const enc20 = Charts.encodeWidgets(twenty);
+  const dec20 = Charts.decodeWidgets(enc20);
+  assert(dec20.length === 12, "Expected cap at 12 widgets, got " + dec20.length);
+  assert(dec20[11].title === "W11", "Expected first 12 widgets kept");
+
+  // Decode-side cap when crafted payload holds >12 items
+  const crafted = JSON.stringify({ v: 1, w: Array.from({ length: 15 }, (_, i) => ({ t: "C" + i, s: { mode: "entities", entities: [] }, l: "table", wd: 1 })) });
+  const cBytes = new TextEncoder().encode(crafted);
+  let cBin = "";
+  for (const byte of cBytes) cBin += String.fromCharCode(byte);
+  const cParam = btoa(cBin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  assert(Charts.decodeWidgets(cParam).length === 12, "decodeWidgets must cap crafted payload at 12");
+
+  // 3. Strict rejection of invalid base64url, padding, %4===1 length, corrupted JSON, wrong version
+  const makeB64u = (str) => {
+    const bytes = new TextEncoder().encode(str);
+    let b = "";
+    for (const byte of bytes) b += String.fromCharCode(byte);
+    return btoa(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  };
+  for (const bad of [
+    "",
+    null,
+    undefined,
+    123,
+    "abc+",
+    "abc/",
+    "abc=",
+    "abc!",
+    "abc def",
+    "a",         // length % 4 === 1
+    "abcde",     // length % 4 === 1
+    makeB64u("{not json"),
+    makeB64u(JSON.stringify({ v: 2, w: [] })),
+    makeB64u(JSON.stringify({ v: 1, w: "not-array" })),
+    makeB64u(JSON.stringify(["not-object"])),
+    makeB64u(JSON.stringify({ v: 1, w: [{ l: "pie", s: { mode: "entities", entities: [] } }] })),
+    makeB64u(JSON.stringify({ v: 1, w: [{ l: "map", s: { mode: "nope" } }] })),
+  ]) {
+    const out = Charts.decodeWidgets(bad);
+    assert(Array.isArray(out) && out.length === 0, "Expected [] for invalid input: " + String(bad));
+  }
+
+  // Strip unknown keys even on a crafted payload with extra keys
+  const craftedExtra = makeB64u(JSON.stringify({
+    v: 1,
+    evil: "x",
+    w: [{ t: "Ok", s: { mode: "entities", entities: [{ kind: "sector", key: "sector/tech", __proto__: { x: 1 }, z: 9 }] }, l: "bars", d: "bad_dim", wd: 99, extra: true }],
+  }));
+  const decExtra = Charts.decodeWidgets(craftedExtra);
+  assert(decExtra.length === 1, "Crafted valid entry kept");
+  assert(decExtra[0].wd === 1, "Invalid wd normalized to 1");
+  assert(decExtra[0].dim === undefined, "Invalid dim stripped");
+  assert(!("extra" in decExtra[0]) && !("z" in decExtra[0].scope.entities[0]), "Unknown keys stripped on decode");
+
+  console.log("CODEC_OK");
+})();
+"""
+    bundle = tmp_path / "charts_codec.js"
+    bundle.write_text(shim + "\n" + scripts + "\n" + driver, encoding="utf-8")
+    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
+    assert r.returncode == 0, f"Widget codec test failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
+    assert "CODEC_OK" in r.stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_custom_dashboard_pin_starter_presets_and_controls_dom_smoke(tmp_path):
+    """Custom Dashboard tab (#panel-ws-dashboard) renders empty-state starter presets, updates
+    #tab-ws-dashboard label count as widgets are pinned, enforces MAX_WIDGETS = 12, and supports
+    inline Lens switching, 1×/2× width toggle, move left/right reordering, remove (×), and Clear all."""
+    harness = r"""
+"use strict";
+class ClassList {
+  constructor(el) { this._el = el; this._set = new Set(); }
+  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
+  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
+  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
+  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
+  toggle(c, force) {
+    const on = force === undefined ? !this._set.has(c) : Boolean(force);
+    if (on) this._set.add(c); else this._set.delete(c);
+    this._syncToAttr();
+    return on;
+  }
+  contains(c) { return this._set.has(c); }
+}
+class FakeNode {
+  constructor(tag, ns = null) {
+    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
+    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
+    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
+    this.value = ""; this.disabled = false; this.clientWidth = 720;
+  }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
+  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
+  get className() { return this._attrs.class || ""; }
+  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
+  setAttribute(k, v) {
+    this._attrs[k] = String(v);
+    if (k === "class") this.classList._syncFromAttr(String(v));
+    if (k === "hidden") this.hidden = true;
+    if (k === "disabled") this.disabled = true;
+    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
+  }
+  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
+  removeAttribute(k) { delete this._attrs[k]; if (k === "disabled") this.disabled = false; }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (n == null || n === false) continue;
+      if (Array.isArray(n)) { this.append(...n); continue; }
+      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
+      child.parentNode = this;
+      this.children.push(child);
+    }
+  }
+  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
+  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+  dispatch(ev, evtObj = {}) {
+    if (ev === "click" && this.disabled) return;
+    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
+    for (const fn of this.listeners[ev] || []) fn(e);
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    const out = [];
+    const match = (n) => {
+      if (sel.startsWith("[role=") && sel.endsWith("]")) {
+        const want = sel.slice(6, -1).replace(/^"|"$/g, "");
+        return n.getAttribute("role") === want;
+      }
+      if (sel.startsWith(".")) return sel.slice(1).split(".").filter(Boolean).every((c) => n.classList.contains(c));
+      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
+      const attrM = sel.match(/^(\w+)\[data-([a-z]+)\]$/);
+      if (attrM) return n.tagName.toLowerCase() === attrM[1] && (`data-${attrM[2]}` in n._attrs);
+      return n.tagName.toLowerCase() === sel.toLowerCase();
+    };
+    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
+    walk(this);
+    return out;
+  }
+  getBBox() { return { x: 10, y: 10, width: 40, height: 30 }; }
+  focus() {}
+  scrollIntoView() {}
+}
+globalThis.Node = FakeNode;
+const ELEMENTS = new Map();
+function makeEl(id, tag = "div") {
+  const n = new FakeNode(tag);
+  n.setAttribute("id", id);
+  ELEMENTS.set(id, n);
+  return n;
+}
+const wsTabs = makeEl("ws-tabs");
+for (const [key, lbl] of [["dossiers", "1 · 360° Entity Dossiers"], ["paths", "2 · Multi-Hop Path Finder"], ["builder", "3 · Visual Query Builder (SPARQL)"], ["canvas", "4 · Layered Graph & Model Map"], ["dashboard", "5 · My Dashboard"]]) {
+  const b = new FakeNode("button");
+  b.setAttribute("id", "tab-ws-" + key);
+  b.setAttribute("role", "tab");
+  b.dataset.ws = key;
+  b.textContent = lbl;
+  wsTabs.append(b);
+  ELEMENTS.set("tab-ws-" + key, b);
+  makeEl("panel-ws-" + key, "div");
+}
+makeEl("tip");
+globalThis.document = {
+  createElement: (t) => new FakeNode(t),
+  createElementNS: (ns, t) => new FakeNode(t, ns),
+  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
+  getElementById: (id) => ELEMENTS.get(id) || null,
+  querySelector: (sel) => ELEMENTS.get(sel.replace(/^#/, "")) || null,
+  addEventListener: () => {},
+  body: new FakeNode("body"),
+};
+globalThis.window = globalThis;
+globalThis.location = { search: "", hash: "", pathname: "/explore.html", href: "https://example.test/explore.html", origin: "https://example.test" };
+globalThis.history = { replaceState: (_s, _t, u) => { if (u) globalThis.location.hash = u.includes("#") ? u.slice(u.indexOf("#")) : ""; } };
+globalThis.CYBERKG_NOW = "2026-04-15T12:00:00Z";
+globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
+"""
+    scripts = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js", "workspace.js"))
+    driver = r"""
+(() => {
+  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
+  Charts.setWorld({
+    viewBox: "0 0 1000 500",
+    countries: { US: "M10,10L20,10L20,20Z", DE: "M30,10L40,10L40,20Z" },
+    other: [],
+  });
+  const D = {
+    meta: { attacks: 2, first_date: "2026-02-01", last_date: "2026-04-01", generated: "2026-04-15T00:00:00Z", id_base: "https://example.org/id/", vocab_base: "https://example.org/vocab/" },
+    dict: { "group/alpha": { name: "Alpha" }, "group/beta": { name: "Beta" }, "sector/healthcare": { name: "Healthcare" }, "sector/finance": { name: "Finance" } },
+    ent: {
+      groups: { "group/alpha": { name: "Alpha", cves: {}, techniques: [] }, "group/beta": { name: "Beta", cves: {}, techniques: [] } },
+      vulns: {}, techniques: {}, mitigations: {}, campaigns: {}, weaknesses: {}, categories: {}, software: {}, packages: {},
+    },
+    rows: [
+      { id: "attack/1", date: "2026-02-10", victim: "H1", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+      { id: "attack/2", date: "2026-04-01", victim: "F1", named: true, victim_grade: "claimed", sector: "sector/finance", country: "DE", groups: ["group/beta"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+    ],
+  };
+  globalThis.D = D;
+  D.ent = KG.build(D.ent, D.rows, null).ent;
+  WS.init(D, () => D.rows);
+
+  const tab = $("tab-ws-dashboard");
+  const panel = $("panel-ws-dashboard");
+  assert(tab.textContent === "5 · My Dashboard", "Initial dashboard tab label has no count");
+
+  WS.setTab("dashboard");
+  assert(!panel.hidden, "Dashboard panel visible when active");
+  assert(panel.textContent.includes("My Custom Dashboard"), "Header title present");
+  assert(panel.textContent.includes("0 / 12"), "Shows 0 / 12 widget count");
+
+  // 1. Starter presets in empty state
+  for (const label of [
+    "+ Pin Global Threat Footprint Map",
+    "+ Pin Monthly Incident Trend",
+    "+ Pin Group × Sector Coverage Matrix",
+  ]) {
+    assert(panel.textContent.includes(label), "Missing starter preset: " + label);
+  }
+  const presetMapBtn = panel.querySelectorAll("button").find((b) => b.textContent.includes("+ Pin Global Threat Footprint Map"));
+  presetMapBtn.dispatch("click");
+  assert(tab.textContent === "5 · My Dashboard (1)", "Badge updates to (1), got: " + tab.textContent);
+  assert(panel.textContent.includes("1 / 12"), "Header shows 1 / 12");
+  const cardsAfter1 = panel.querySelectorAll(".ws-dash-widget");
+  assert(cardsAfter1.length === 1 && cardsAfter1[0].classList.contains("is-wide"), "Map preset pinned as double-width widget");
+  assert(cardsAfter1[0].querySelector("path[data-code]"), "Map widget rendered SVG country paths");
+
+  // Pin second widget via WS.pinWidget
+  const added2 = WS.pinWidget({ title: "Custom Alpha Bars", scope: { mode: "entities", entities: [{ kind: "group", key: "group/alpha" }] }, lens: "bars", dim: "sector", wd: 1 });
+  assert(added2 === true, "Second pinWidget returned true");
+  assert(tab.textContent === "5 · My Dashboard (2)", "Badge updates to (2)");
+  assert(panel.querySelectorAll(".ws-dash-widget").length === 2, "2 widgets rendered");
+
+  // 2. Inline Lens switching on widget 0 (map -> trend)
+  const w0 = panel.querySelectorAll(".ws-dash-widget")[0];
+  const trendPill = w0.querySelectorAll(".lens-pill").find((b) => b.dataset.lens === "trend");
+  assert(trendPill, "Inline trend pill present in widget");
+  trendPill.dispatch("click");
+  assert(WS.getWidgets()[0].lens === "trend", "Inline lens switch updated widget state to trend");
+
+  // 3. Width toggle (1× / 2×) on widget 1 (starts at 1 -> toggle to 2 -> toggle back to 1)
+  const w1 = panel.querySelectorAll(".ws-dash-widget")[1];
+  const wToggle = w1.querySelectorAll("button").find((b) => b.textContent === "2×" || b.textContent === "1×");
+  assert(wToggle, "Width toggle button present");
+  assert(WS.getWidgets()[1].wd === 1, "Widget 1 starts at width 1");
+  wToggle.dispatch("click");
+  assert(WS.getWidgets()[1].wd === 2, "Width toggle expanded widget 1 to 2×");
+  assert(panel.querySelectorAll(".ws-dash-widget")[1].classList.contains("is-wide"), "Expanded widget has .is-wide class");
+
+  // 4. Move left (←) / right (→) reordering
+  const w1After = panel.querySelectorAll(".ws-dash-widget")[1];
+  const moveLeftBtn = w1After.querySelectorAll("button").find((b) => b.textContent === "←");
+  assert(moveLeftBtn, "Move left button present");
+  moveLeftBtn.dispatch("click");
+  assert(WS.getWidgets()[0].title === "Custom Alpha Bars", "Widget moved left to index 0");
+
+  const w0Now = panel.querySelectorAll(".ws-dash-widget")[0];
+  const moveRightBtn = w0Now.querySelectorAll("button").find((b) => b.textContent === "→");
+  moveRightBtn.dispatch("click");
+  assert(WS.getWidgets()[1].title === "Custom Alpha Bars", "Widget moved right back to index 1");
+
+  // 5. Remove (×) single widget
+  const remBtn = panel.querySelectorAll(".ws-dash-widget")[1].querySelectorAll("button").find((b) => b.textContent === "×");
+  assert(remBtn, "Remove button present");
+  remBtn.dispatch("click");
+  assert(WS.getWidgets().length === 1 && tab.textContent === "5 · My Dashboard (1)", "Remove dropped widget count to 1");
+
+  // 6. Cap at MAX_WIDGETS = 12
+  for (let i = 0; i < 15; i++) {
+    WS.pinWidget({ title: "Cap " + i, scope: { mode: "entities", entities: [] }, lens: "table", wd: 1 });
+  }
+  assert(WS.getWidgets().length === 12, "Hard cap enforced at 12 widgets");
+  assert(tab.textContent === "5 · My Dashboard (12)", "Badge capped at (12)");
+  assert(WS.pinWidget({ title: "Overflow", scope: { mode: "entities", entities: [] }, lens: "table" }) === false, "13th pinWidget returns false");
+
+  // 7. Clear all resets to empty state & starter presets
+  const clearBtn = panel.querySelectorAll("button").find((b) => b.textContent === "Clear all");
+  assert(clearBtn, "Clear all button present when N > 0");
+  clearBtn.dispatch("click");
+  assert(WS.getWidgets().length === 0, "Clear all emptied widgets");
+  assert(tab.textContent === "5 · My Dashboard", "Badge reset to plain label");
+  assert(panel.textContent.includes("+ Pin Global Threat Footprint Map"), "Starter presets restored after Clear all");
+
+  console.log("DASHBOARD_CONTROLS_OK");
+})();
+"""
+    bundle = tmp_path / "dashboard_controls.js"
+    bundle.write_text(harness + "\n" + scripts + "\n" + driver, encoding="utf-8")
+    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
+    assert r.returncode == 0, f"Dashboard controls smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
+    assert "DASHBOARD_CONTROLS_OK" in r.stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_custom_dashboard_share_url_hydration_and_filter_sync_dom_smoke(tmp_path):
+    """End-to-end smoke test: pin from #gv-lens-dock and Tab 3 Visual Query Builder (both showing
+    'Pinned ✓ (Open My Dashboard →)'), copy shareable #ws=dashboard&w=... link (unpadded base64url,
+    < 2 KB), hydrate a fresh workspace from that exact hash URL via fromHash(), verify live filter
+    sync re-projects every Pinned Widget, reject corrupted hash cleanly, and verify no HTML injection."""
+    harness = r"""
+"use strict";
+class ClassList {
+  constructor(el) { this._el = el; this._set = new Set(); }
+  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
+  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
+  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
+  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
+  toggle(c, force) {
+    const on = force === undefined ? !this._set.has(c) : Boolean(force);
+    if (on) this._set.add(c); else this._set.delete(c);
+    this._syncToAttr();
+    return on;
+  }
+  contains(c) { return this._set.has(c); }
+}
+class FakeNode {
+  constructor(tag, ns = null) {
+    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
+    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
+    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
+    this.value = ""; this.disabled = false; this.clientWidth = 800;
+  }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
+  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
+  get className() { return this._attrs.class || ""; }
+  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
+  setAttribute(k, v) {
+    this._attrs[k] = String(v);
+    if (k === "class") this.classList._syncFromAttr(String(v));
+    if (k === "hidden") this.hidden = true;
+    if (k === "disabled") this.disabled = true;
+    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
+  }
+  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
+  removeAttribute(k) { delete this._attrs[k]; if (k === "disabled") this.disabled = false; }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (n == null || n === false) continue;
+      if (Array.isArray(n)) { this.append(...n); continue; }
+      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
+      child.parentNode = this;
+      this.children.push(child);
+    }
+  }
+  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
+  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+  dispatch(ev, evtObj = {}) {
+    if (ev === "click" && this.disabled) return;
+    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
+    for (const fn of this.listeners[ev] || []) fn(e);
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    const out = [];
+    const match = (n) => {
+      if (sel.startsWith("[role=") && sel.endsWith("]")) {
+        const want = sel.slice(6, -1).replace(/^"|"$/g, "");
+        return n.getAttribute("role") === want;
+      }
+      if (sel.startsWith(".")) return sel.slice(1).split(".").filter(Boolean).every((c) => n.classList.contains(c));
+      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
+      const attrM = sel.match(/^(\w+)\[data-([a-z]+)\]$/);
+      if (attrM) return n.tagName.toLowerCase() === attrM[1] && (`data-${attrM[2]}` in n._attrs);
+      return n.tagName.toLowerCase() === sel.toLowerCase();
+    };
+    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
+    walk(this);
+    return out;
+  }
+  closest(sel) {
+    let cur = this;
+    while (cur) {
+      if (sel.startsWith(".") && cur.classList.contains(sel.slice(1))) return cur;
+      cur = cur.parentNode;
+    }
+    return null;
+  }
+  focus() {}
+  scrollIntoView() {}
+  getBBox() { return { x: 10, y: 10, width: 40, height: 30 }; }
+}
+globalThis.Node = FakeNode;
+const ELEMENTS = new Map();
+function makeEl(id, tag = "div") {
+  const n = new FakeNode(tag);
+  n.setAttribute("id", id);
+  ELEMENTS.set(id, n);
+  return n;
+}
+const wsTabs = makeEl("ws-tabs");
+for (const [key, lbl] of [["dossiers", "1 · 360° Entity Dossiers"], ["paths", "2 · Multi-Hop Path Finder"], ["builder", "3 · Visual Query Builder (SPARQL)"], ["canvas", "4 · Layered Graph & Model Map"], ["dashboard", "5 · My Dashboard"]]) {
+  const b = new FakeNode("button");
+  b.setAttribute("id", "tab-ws-" + key);
+  b.setAttribute("role", "tab");
+  b.dataset.ws = key;
+  b.textContent = lbl;
+  wsTabs.append(b);
+  ELEMENTS.set("tab-ws-" + key, b);
+  makeEl("panel-ws-" + key, "div");
+}
+for (const id of [
+  "gv-tools", "gv-action-strip", "gv", "gv-panel", "gv-legend", "gv-lens-dock", "gv-list",
+  "tip", "detail", "detail-body", "detail-close", "pop", "meta", "builder", "view", "query", "model", "claims",
+  "f-from", "f-to", "f-region", "f-grade",
+]) {
+  const n = makeEl(id);
+  if (id === "gv-list" || id === "query") n.append(new FakeNode("div"));
+}
+globalThis.document = {
+  createElement: (t) => new FakeNode(t),
+  createElementNS: (ns, t) => new FakeNode(t, ns),
+  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
+  getElementById: (id) => ELEMENTS.get(id) || null,
+  querySelector: (sel) => sel === ".kg-section" ? new FakeNode("section") : ELEMENTS.get(sel.replace(/^#/, "")) || null,
+  addEventListener: () => {},
+  body: new FakeNode("body"),
+};
+globalThis.window = globalThis;
+globalThis.location = { search: "", hash: "", pathname: "/explore.html", href: "https://example.test/explore.html", origin: "https://example.test" };
+globalThis.history = { replaceState: (_s, _t, u) => { if (u) globalThis.location.hash = u.includes("#") ? u.slice(u.indexOf("#")) : ""; } };
+let CLIPBOARD_TEXT = "";
+Object.defineProperty(globalThis, "navigator", {
+  value: { clipboard: { writeText: async (t) => { CLIPBOARD_TEXT = String(t); } } },
+  configurable: true,
+});
+globalThis.matchMedia = () => ({ matches: true });
+globalThis.innerWidth = 1280;
+globalThis.CYBERKG_NOW = "2026-04-15T12:00:00Z";
+globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
+const fakeForce = () => {
+  const f = () => {};
+  for (const m of ["id", "distance", "strength", "distanceMax", "iterations", "links", "x", "y"]) f[m] = () => f;
+  return f;
+};
+globalThis.d3 = {
+  forceSimulation: () => {
+    const forces = new Map();
+    const sim = {
+      force: (k, fn) => (fn !== undefined ? (forces.set(k, fn), sim) : (forces.get(k) || fakeForce())),
+      alphaDecay: () => sim, on: () => sim, stop: () => sim, restart: () => sim,
+      nodes: () => sim, alpha: () => 0, alphaMin: () => 0.01, tick: () => {},
+    };
+    return sim;
+  },
+  forceLink: fakeForce, forceManyBody: fakeForce, forceCollide: fakeForce, forceX: fakeForce, forceY: fakeForce,
+};
+"""
+    scripts = [(SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js", "graphview.js", "actiongraph.js", "workspace.js")]
+    explore_src = (SITE / "explore.js").read_text(encoding="utf-8")
+    assert explore_src.rstrip().endswith("main();")
+    scripts.append(explore_src.rstrip()[:-len("main();")])
+
+    driver = r"""
+(async () => {
+  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
+  Charts.setWorld({
+    viewBox: "0 0 1000 500",
+    countries: { US: "M10,10L20,10L20,20Z", DE: "M30,10L40,10L40,20Z", FR: "M50,10L60,10L60,20Z" },
+    other: [],
+  });
+  D = {
+    lo: 2020, hi: 2026,
+    meta: { attacks: 3, first_date: "2026-01-10", last_date: "2026-04-05", generated: "2026-04-15T00:00:00Z", id_base: "https://example.org/id/", vocab_base: "https://example.org/vocab/" },
+    dict: {
+      "sector/healthcare": { name: "Healthcare" },
+      "sector/finance": { name: "Finance" },
+      "group/alpha": { name: "AlphaLock" },
+      "group/beta": { name: "BetaSpider" },
+    },
+    ent: {
+      groups: {
+        "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-1": "attributed" }, techniques: ["technique/t1190"] },
+        "group/beta": { name: "BetaSpider", cves: {}, techniques: [] },
+      },
+      vulns: { "vuln/cve-1": { cve: "CVE-2025-1111", category: "product-category/vpn", cvss: 9.8 } },
+      techniques: { "technique/t1190": { id: "T1190", name: "Exploit App", mitigations: [] } },
+      mitigations: {}, categories: { "product-category/vpn": "VPN" },
+      weaknesses: {}, software: {}, campaigns: {}, packages: {},
+    },
+    rows: [
+      { id: "attack/1", date: "2026-02-10", victim: "HealthOne", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: ["vuln/cve-1"], vulns_inferred: [], techniques: ["technique/t1190"], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+      { id: "attack/2", date: "2026-03-10", victim: "ClinicDE", named: true, victim_grade: "claimed", sector: "sector/healthcare", country: "DE", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+      { id: "attack/3", date: "2026-04-05", victim: "FinBank", named: true, victim_grade: "attributed", sector: "sector/finance", country: "FR", groups: ["group/beta"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+    ],
+    victims: new Map(),
+  };
+  S.from = 2020; S.to = 2026; S.grade = "claimed"; S.region = "";
+  KG.build(D.ent, topSelection(), null);
+  WS.init(D, topSelection);
+  drawGraph();
+
+  // 1. Pin from #gv-lens-dock (Tab 4)
+  renderLensDock({ mode: "entities", entities: [{ kind: "group", key: "group/alpha" }] });
+  const dock = $("gv-lens-dock");
+  const dockPinBtn = dock.querySelectorAll("button").find((b) => b.textContent === "Pin to My Dashboard");
+  assert(dockPinBtn, "#gv-lens-dock exposes Pin to My Dashboard button");
+  dockPinBtn.dispatch("click");
+  assert($("tab-ws-dashboard").textContent === "5 · My Dashboard (1)", "Pin from dock updates tab badge to (1)");
+  assert(dock.textContent.includes("Pinned ✓ (Open My Dashboard →)"), "Dock displays confirmation feedback");
+
+  // 2. Pin from Tab 3 Visual Query Builder Lens bar
+  WS._state.qb = { rootKind: "attack", clauses: [], aggMode: "rows", minGrade: "claimed", sparqlMode: "named-graphs" };
+  WS.setTab("builder");
+  const qbHost = $("panel-ws-builder");
+  const mapLensBtn = qbHost.querySelector(".ws-qb-lens-bar").querySelectorAll("button").find((b) => b.textContent === "World Map");
+  mapLensBtn.dispatch("click");
+  const qbPinBtn = qbHost.querySelector(".ws-qb-lens-bar").querySelectorAll("button").find((b) => b.textContent === "Pin to My Dashboard");
+  assert(qbPinBtn, "Tab 3 QB Lens bar exposes Pin to My Dashboard button");
+  qbPinBtn.dispatch("click");
+  assert($("tab-ws-dashboard").textContent === "5 · My Dashboard (2)", "Pin from QB updates tab badge to (2)");
+  assert(qbHost.querySelector(".ws-qb-lens-bar").textContent.includes("Pinned ✓ (Open My Dashboard →)"), "QB displays confirmation feedback");
+  assert(WS.getWidgets()[1].scope.mode === "qb" && WS.getWidgets()[1].lens === "map", "QB widget cloned qb scope + active map lens");
+
+  // 3. Open My Dashboard via confirmation link and Copy Shareable Dashboard Link
+  const openDashBtn = qbHost.querySelector(".ws-qb-lens-bar").querySelectorAll("button").find((b) => b.textContent.includes("Pinned ✓ (Open My Dashboard →)"));
+  openDashBtn.dispatch("click");
+  assert(WS._state.tab === "dashboard", "Clicking confirmation link opened My Dashboard tab");
+
+  const dashPanel = $("panel-ws-dashboard");
+  const copyBtn = dashPanel.querySelectorAll("button").find((b) => b.textContent === "Copy Shareable Dashboard Link");
+  assert(copyBtn, "Copy Shareable Dashboard Link button present");
+  copyBtn.dispatch("click");
+  await new Promise((r) => setTimeout(r, 10));
+  assert(CLIPBOARD_TEXT.includes("#ws=dashboard&w="), "Clipboard received shareable hash URL: " + CLIPBOARD_TEXT);
+  const hash = globalThis.location.hash;
+  assert(hash.startsWith("#ws=dashboard&w="), "location.hash updated to shareable link");
+  assert(hash.length < 2048, "Shareable hash stays compact (< 2 KB), got " + hash.length);
+  const wParam = new URLSearchParams(hash.slice(1)).get("w");
+  assert(/^[A-Za-z0-9\-_]+$/.test(wParam), "w param uses unpadded base64url");
+
+  // 4. Hydrate a fresh workspace state from that exact hash URL via fromHash()
+  assert(typeof fromHash === "function", "explore.js exposes top-level fromHash()");
+  WS.setWidgets([]);
+  WS.setTab("dossiers", { updateHash: false });
+  assert(WS.getWidgets().length === 0 && WS._state.tab === "dossiers", "Workspace reset before hydration");
+  globalThis.location.hash = hash;
+  fromHash();
+  assert(WS._state.tab === "dashboard", "fromHash restored dashboard tab");
+  assert(WS.getWidgets().length === 2, "fromHash restored exact 2 widgets, got " + WS.getWidgets().length);
+  assert($("tab-ws-dashboard").textContent === "5 · My Dashboard (2)", "Hydrated dashboard restored badge count");
+  assert(dashPanel.querySelectorAll(".ws-dash-widget").length === 2, "Hydrated dashboard rendered 2 widget cards");
+
+  // 5. Live filter sync re-projects every Pinned Widget
+  const w0Before = dashPanel.querySelectorAll(".ws-dash-widget")[0].textContent;
+  assert(w0Before.includes("2 attacks"), "Before region filter, AlphaLock widget shows 2 attacks: " + w0Before);
+  S.region = "europe";
+  $("f-region").value = "europe";
+  syncGraph();
+  const w0After = dashPanel.querySelectorAll(".ws-dash-widget")[0].textContent;
+  const w1After = dashPanel.querySelectorAll(".ws-dash-widget")[1].textContent;
+  assert(w0After.includes("1 attack") && !w0After.includes("1 attacks"), "After europe filter, AlphaLock widget re-projected to 1 attack: " + w0After);
+  assert(w1After.includes("2 attacks"), "After europe filter, QB all-attacks widget re-projected to 2 attacks: " + w1After);
+
+  // 6. Corrupted hash & XSS payload safety
+  globalThis.location.hash = "#ws=dashboard&w=not+valid=base64url!";
+  fromHash();
+  assert(WS._state.tab === "dashboard" && WS.getWidgets().length === 0, "Corrupted hash safely resets to empty dashboard");
+  const xssTitle = '<img src=x onerror="alert(1)">';
+  const xssHash = "#ws=dashboard&w=" + Charts.encodeWidgets([{ title: xssTitle, scope: { mode: "entities", entities: [] }, lens: "table", wd: 1 }]);
+  globalThis.location.hash = xssHash;
+  fromHash();
+  assert(dashPanel.querySelectorAll("img").length === 0, "No <img> element injected from XSS title");
+  assert(dashPanel.textContent.includes(xssTitle), "XSS title escaped safely as literal text");
+
+  console.log("DASHBOARD_SHARE_AND_SYNC_OK");
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+    bundle = tmp_path / "dashboard_share_sync.js"
+    bundle.write_text(harness + "\n" + "\n".join(scripts) + "\n" + driver, encoding="utf-8")
+    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
+    assert r.returncode == 0, f"Dashboard share/sync smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
+    assert "DASHBOARD_SHARE_AND_SYNC_OK" in r.stdout
+
+
+
+
+
 
 

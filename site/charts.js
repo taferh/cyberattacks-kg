@@ -634,5 +634,160 @@ const Charts = (() => {
     return { proj, available: avail, getLens: () => activeLens };
   }
 
-  return { setWorld, getWorld, projectScope, availableLenses, renderLensCard };
+  const MAX_WIDGETS = 12;
+  const MAX_TITLE_LEN = 120;
+  const MAX_ENTITIES_PER_SCOPE = 24;
+  const MAX_KEY_LEN = 300;
+  const MAX_QB_CLAUSES = 12;
+  const MAX_QB_DEPTH = 4;
+  const VALID_QB_MODES = new Set(["must", "optional", "not"]);
+  const VALID_QB_DIRS = new Set(["in", "out"]);
+  const VALID_QB_GRADES = new Set(["speculative", "inferred", "claimed", "attributed", "confirmed"]);
+  const VALID_QB_SPARQL_MODES = new Set(["named-graphs", "union"]);
+  const VALID_QB_AGG_MODES = new Set(["rows", "count"]);
+
+  function _cleanStr(val, maxLen) {
+    if (typeof val !== "string") return "";
+    return val.trim().slice(0, maxLen);
+  }
+
+  function _sanitizeQbClause(cl, depth) {
+    if (!cl || typeof cl !== "object" || Array.isArray(cl) || depth > MAX_QB_DEPTH) return null;
+    const p = _cleanStr(cl.p, 64);
+    const targetKind = _cleanStr(cl.targetKind, 40);
+    if (!p || !/^[A-Za-z][A-Za-z0-9_]*$/.test(p) || !targetKind || !/^[a-z_]+$/.test(targetKind)) return null;
+    const mode = VALID_QB_MODES.has(cl.mode) ? cl.mode : "must";
+    const dir = VALID_QB_DIRS.has(cl.dir) ? cl.dir : "out";
+    const id = _cleanStr(cl.id, 40) || "c_0";
+    const filterId = cl.filterId === null || cl.filterId === undefined || cl.filterId === ""
+      ? null
+      : _cleanStr(cl.filterId, MAX_KEY_LEN) || null;
+    const showCol = Boolean(cl.showCol);
+    const rawChildren = Array.isArray(cl.children) ? cl.children : [];
+    const children = [];
+    for (const ch of rawChildren) {
+      if (children.length >= MAX_QB_CLAUSES) break;
+      const norm = _sanitizeQbClause(ch, depth + 1);
+      if (norm) children.push(norm);
+    }
+    return { id, mode, p, dir, targetKind, filterId, showCol, children };
+  }
+
+  function _normalizeScope(s) {
+    if (!s || typeof s !== "object" || Array.isArray(s)) return null;
+    if (s.mode === "entities") {
+      if (!Array.isArray(s.entities)) return null;
+      const entities = [];
+      for (const e of s.entities) {
+        if (entities.length >= MAX_ENTITIES_PER_SCOPE) break;
+        if (!e || typeof e !== "object" || Array.isArray(e)) continue;
+        const kind = _cleanStr(e.kind, 40);
+        const key = _cleanStr(e.key, MAX_KEY_LEN);
+        if (!kind || !/^[a-z_]+$/.test(kind) || !key) continue;
+        entities.push({ kind, key });
+      }
+      return { mode: "entities", entities };
+    }
+    if (s.mode === "qb") {
+      const q = s.qb;
+      if (!q || typeof q !== "object" || Array.isArray(q)) return null;
+      const rootKind = _cleanStr(q.rootKind, 40);
+      if (!rootKind || !/^[a-z_]+$/.test(rootKind)) return null;
+      const clauses = [];
+      if (Array.isArray(q.clauses)) {
+        for (const cl of q.clauses) {
+          if (clauses.length >= MAX_QB_CLAUSES) break;
+          const norm = _sanitizeQbClause(cl, 0);
+          if (norm) clauses.push(norm);
+        }
+      }
+      const qb = {
+        rootKind,
+        minGrade: VALID_QB_GRADES.has(q.minGrade) ? q.minGrade : "claimed",
+        sparqlMode: VALID_QB_SPARQL_MODES.has(q.sparqlMode) ? q.sparqlMode : "named-graphs",
+        aggMode: VALID_QB_AGG_MODES.has(q.aggMode) ? q.aggMode : "rows",
+        clauses,
+      };
+      return { mode: "qb", qb };
+    }
+    return null;
+  }
+
+  function _normalizeWidget(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const lensVal = Object.prototype.hasOwnProperty.call(raw, "l") ? raw.l : raw.lens;
+    if (typeof lensVal !== "string" || !LENS_ORDER.includes(lensVal)) return null;
+    const scopeVal = Object.prototype.hasOwnProperty.call(raw, "s") ? raw.s : raw.scope;
+    const scope = _normalizeScope(scopeVal);
+    if (!scope) return null;
+    const titleVal = Object.prototype.hasOwnProperty.call(raw, "t") ? raw.t : raw.title;
+    const title = _cleanStr(titleVal, MAX_TITLE_LEN);
+    const dimVal = Object.prototype.hasOwnProperty.call(raw, "d") ? raw.d : raw.dim;
+    const dim = (typeof dimVal === "string" && Object.prototype.hasOwnProperty.call(DIM_DEFS, dimVal)) ? dimVal : undefined;
+    const wdVal = Object.prototype.hasOwnProperty.call(raw, "wd") ? raw.wd : (raw.wide ? 2 : 1);
+    const wd = wdVal === 2 ? 2 : 1;
+    const out = { scope, lens: lensVal, wd };
+    if (title) out.title = title;
+    if (dim) out.dim = dim;
+    return out;
+  }
+
+  function _utf8ToBase64url(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function _base64urlToUtf8(param) {
+    if (typeof param !== "string" || !param.length) return null;
+    if (!/^[A-Za-z0-9\-_]+$/.test(param)) return null;
+    if (param.length % 4 === 1) return null;
+    const b64 = param.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (param.length % 4)) % 4);
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  }
+
+  function encodeWidgets(widgets) {
+    if (!Array.isArray(widgets)) return _utf8ToBase64url(JSON.stringify({ v: 1, w: [] }));
+    const w = [];
+    for (const raw of widgets) {
+      if (w.length >= MAX_WIDGETS) break;
+      const n = _normalizeWidget(raw);
+      if (!n) continue;
+      const item = { s: n.scope, l: n.lens, wd: n.wd };
+      if (n.title) item.t = n.title;
+      if (n.dim) item.d = n.dim;
+      w.push(item);
+    }
+    return _utf8ToBase64url(JSON.stringify({ v: 1, w }));
+  }
+
+  function decodeWidgets(param) {
+    try {
+      const json = _base64urlToUtf8(param);
+      if (json === null) return [];
+      const parsed = JSON.parse(json);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [];
+      if (parsed.v !== 1 || !Array.isArray(parsed.w)) return [];
+      const out = [];
+      for (const raw of parsed.w) {
+        if (out.length >= MAX_WIDGETS) break;
+        const n = _normalizeWidget(raw);
+        if (n) out.push(n);
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  return {
+    MAX_WIDGETS,
+    setWorld, getWorld, projectScope, availableLenses, renderLensCard,
+    encodeWidgets, decodeWidgets, normalizeWidget: _normalizeWidget,
+  };
 })();
+

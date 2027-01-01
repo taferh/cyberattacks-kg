@@ -1947,7 +1947,7 @@ function inspectInFreeGraph(kind, key) {
   setGraphMode("free", { focus: { kind, key } });
 }
 
-const LENS_STATE = { scope: { mode: "entities", entities: [] }, lens: null };
+const LENS_STATE = { scope: { mode: "entities", entities: [] }, lens: null, pinFeedback: "" };
 const LENS_SKIP_KINDS = new Set(["more", "context"]);
 
 function _nodesToScope(nodes) {
@@ -1967,8 +1967,22 @@ function renderLensDock(scopeOverride) {
   if (typeof Charts === "undefined") return;
   const dock = $("gv-lens-dock");
   if (!dock || !D) return;
-  if (scopeOverride !== undefined) LENS_STATE.scope = scopeOverride;
+  if (scopeOverride !== undefined) {
+    LENS_STATE.scope = scopeOverride;
+    LENS_STATE.pinFeedback = "";
+  }
   const scope = LENS_STATE.scope || { mode: "entities", entities: [] };
+  const canPin = typeof WS !== "undefined" && typeof WS.pinWidget === "function";
+  const pinNotice = LENS_STATE.pinFeedback === "full"
+    ? el("span", { class: "ws-dash-feedback", role: "status", text: "Dashboard full (12 / 12)" })
+    : (LENS_STATE.pinFeedback === "pinned"
+      ? el("button", {
+          type: "button",
+          class: "ws-btn ws-btn-sm ws-pin-confirm",
+          text: "Pinned ✓ (Open My Dashboard →)",
+          onclick: () => { if (typeof WS !== "undefined") WS.setTab("dashboard", { updateHash: true }); },
+        })
+      : null);
   Charts.renderLensCard(dock, {
     scope,
     lens: LENS_STATE.lens || undefined,
@@ -1977,7 +1991,19 @@ function renderLensDock(scopeOverride) {
     region: S.region,
     fromYear: S.from,
     toYear: S.to,
-    onLensChange: (l) => { LENS_STATE.lens = l; },
+    headerActions: pinNotice ? [pinNotice] : null,
+    onLensChange: (l) => { LENS_STATE.lens = l; LENS_STATE.pinFeedback = ""; },
+    onPin: canPin ? (spec) => {
+      const ok = WS.pinWidget({
+        scope: JSON.parse(JSON.stringify(spec.scope || scope)),
+        lens: spec.lens,
+        dim: spec.dim,
+        title: spec.title,
+        wd: spec.lens === "map" || spec.lens === "matrix" ? 2 : 1,
+      });
+      LENS_STATE.pinFeedback = ok ? "pinned" : "full";
+      renderLensDock();
+    } : null,
     onOpenAttack: (r) => openAttackDetail(r),
   });
 }
@@ -2626,6 +2652,115 @@ function setupFilters() {
   $("filters").addEventListener("submit", (e) => e.preventDefault());
 }
 
+function fromHash() {
+  const raw = location.hash.slice(1);
+  if (!raw) return;
+  const params = new URLSearchParams(raw);
+  const preferFree = params.get("mode") === "free";
+  const ws = params.get("ws");
+  const parseEnt = (s) => {
+    if (!s || !s.includes(":")) return null;
+    const idx = s.indexOf(":");
+    const kind = s.slice(0, idx), key = s.slice(idx + 1);
+    return (kind === "attack" || KG.KINDS[kind]) && key ? { kind, key } : null;
+  };
+
+  if (ws === "dashboard") {
+    if (typeof WS !== "undefined") {
+      if (params.has("w") && typeof Charts !== "undefined" && typeof Charts.decodeWidgets === "function") {
+        WS.setWidgets(Charts.decodeWidgets(params.get("w")));
+      }
+      WS.setTab("dashboard", { updateHash: false });
+    }
+    return;
+  }
+  if (ws === "builder") {
+    if (typeof WS !== "undefined") WS.setTab("builder", { updateHash: false });
+    return;
+  }
+  if (ws === "paths") {
+    if (typeof WS !== "undefined") WS.openPaths(parseEnt(params.get("from")), parseEnt(params.get("to")));
+    return;
+  }
+  if (ws === "dossiers") {
+    const ent = parseEnt(params.get("e"));
+    if (typeof WS !== "undefined") {
+      if (ent) WS.openDossier(ent.kind, ent.key);
+      else WS.setTab("dossiers", { updateHash: false });
+    }
+    return;
+  }
+
+  const pb = params.get("playbook");
+  if (pb && PLAYBOOKS.some((x) => x.id === pb)) {
+    if (typeof WS !== "undefined") WS.setTab("canvas", { updateHash: false });
+    KG_UI.mode = "action";
+    KG_UI.playbook = pb;
+    if (params.get("sector")) KG_UI.sector = params.get("sector");
+    if (params.get("category")) KG_UI.category = params.get("category");
+    if (params.get("cve")) KG_UI.cve = params.get("cve");
+    if (params.has("role")) KG_UI.aiRole = params.get("role") || "";
+    const fEnt = parseEnt(params.get("from")), tEnt = parseEnt(params.get("to"));
+    if (fEnt) KG_UI.connectFrom = fEnt;
+    if (tEnt) KG_UI.connectTo = tEnt;
+    if (GV_ACTION_HOST) GV_ACTION_HOST.hidden = false;
+    if (GV_FREE_HOST) GV_FREE_HOST.hidden = true;
+    const autoSelect = pb === "vuln" && KG_UI.cve ? gvId("vuln", KG_UI.cve)
+      : pb === "ai" && KG_UI.aiRole ? gvId("ai_role", KG_UI.aiRole)
+      : null;
+    renderActionFlow({ selectNodeId: autoSelect });
+    return;
+  }
+
+  if (ws === "canvas" || preferFree) {
+    if (typeof WS !== "undefined") WS.setTab("canvas", { updateHash: false });
+    if (preferFree && !params.get("path") && !params.get("e")) {
+      setGraphMode("free");
+      return;
+    }
+  }
+
+  const pathParam = params.get("path");
+  if (pathParam && pathParam.includes("~")) {
+    const [rawA, rawB] = pathParam.split("~");
+    const a = parseEnt(rawA), b = parseEnt(rawB);
+    if (a && b) {
+      if (preferFree) {
+        if (typeof WS !== "undefined") WS.setTab("canvas", { updateHash: false });
+        PATH.from = a; PATH.to = b;
+        setGraphMode("free");
+        if (PATH.inputs) { PATH.inputs.start.value = KG.name(a.kind, a.key); PATH.inputs.to.value = KG.name(b.kind, b.key); }
+        connect();
+        document.querySelector(".kg-section").scrollIntoView({ behavior: "smooth", block: "start" });
+      } else if (typeof WS !== "undefined") {
+        WS.openPaths(a, b);
+      } else {
+        KG_UI.mode = "action";
+        KG_UI.playbook = "connect";
+        KG_UI.connectFrom = a;
+        KG_UI.connectTo = b;
+        if (GV_ACTION_HOST) GV_ACTION_HOST.hidden = false;
+        if (GV_FREE_HOST) GV_FREE_HOST.hidden = true;
+        renderActionFlow();
+      }
+      return;
+    }
+  }
+
+  const h = params.get("e");
+  if (!h) return;
+  const ent = parseEnt(h);
+  if (ent) {
+    if (!preferFree && ws !== "canvas" && typeof WS !== "undefined") {
+      WS.openDossier(ent.kind, ent.key);
+    } else if (ent.kind !== "attack") {
+      if (typeof WS !== "undefined") WS.setTab("canvas", { updateHash: false });
+      routeToEntity(ent.kind, ent.key, { preferFree });
+      document.querySelector(".kg-section").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+}
+
 async function main() {
   document.body.classList.add("loading");
   try {
@@ -2664,105 +2799,6 @@ async function main() {
   if (typeof WS !== "undefined") WS.init(D, topSelection);
   drawClaims();
   update();
-  const fromHash = () => {
-    const raw = location.hash.slice(1);
-    if (!raw) return;
-    const params = new URLSearchParams(raw);
-    const preferFree = params.get("mode") === "free";
-    const ws = params.get("ws");
-    const parseEnt = (s) => {
-      if (!s || !s.includes(":")) return null;
-      const idx = s.indexOf(":");
-      const kind = s.slice(0, idx), key = s.slice(idx + 1);
-      return (kind === "attack" || KG.KINDS[kind]) && key ? { kind, key } : null;
-    };
-
-    if (ws === "builder") {
-      if (typeof WS !== "undefined") WS.setTab("builder", { updateHash: false });
-      return;
-    }
-    if (ws === "paths") {
-      if (typeof WS !== "undefined") WS.openPaths(parseEnt(params.get("from")), parseEnt(params.get("to")));
-      return;
-    }
-    if (ws === "dossiers") {
-      const ent = parseEnt(params.get("e"));
-      if (typeof WS !== "undefined") {
-        if (ent) WS.openDossier(ent.kind, ent.key);
-        else WS.setTab("dossiers", { updateHash: false });
-      }
-      return;
-    }
-
-    const pb = params.get("playbook");
-    if (pb && PLAYBOOKS.some((x) => x.id === pb)) {
-      if (typeof WS !== "undefined") WS.setTab("canvas", { updateHash: false });
-      KG_UI.mode = "action";
-      KG_UI.playbook = pb;
-      if (params.get("sector")) KG_UI.sector = params.get("sector");
-      if (params.get("category")) KG_UI.category = params.get("category");
-      if (params.get("cve")) KG_UI.cve = params.get("cve");
-      if (params.has("role")) KG_UI.aiRole = params.get("role") || "";
-      const fEnt = parseEnt(params.get("from")), tEnt = parseEnt(params.get("to"));
-      if (fEnt) KG_UI.connectFrom = fEnt;
-      if (tEnt) KG_UI.connectTo = tEnt;
-      if (GV_ACTION_HOST) GV_ACTION_HOST.hidden = false;
-      if (GV_FREE_HOST) GV_FREE_HOST.hidden = true;
-      const autoSelect = pb === "vuln" && KG_UI.cve ? gvId("vuln", KG_UI.cve)
-        : pb === "ai" && KG_UI.aiRole ? gvId("ai_role", KG_UI.aiRole)
-        : null;
-      renderActionFlow({ selectNodeId: autoSelect });
-      return;
-    }
-
-    if (ws === "canvas" || preferFree) {
-      if (typeof WS !== "undefined") WS.setTab("canvas", { updateHash: false });
-      if (preferFree && !params.get("path") && !params.get("e")) {
-        setGraphMode("free");
-        return;
-      }
-    }
-
-    const pathParam = params.get("path");
-    if (pathParam && pathParam.includes("~")) {
-      const [rawA, rawB] = pathParam.split("~");
-      const a = parseEnt(rawA), b = parseEnt(rawB);
-      if (a && b) {
-        if (preferFree) {
-          if (typeof WS !== "undefined") WS.setTab("canvas", { updateHash: false });
-          PATH.from = a; PATH.to = b;
-          setGraphMode("free");
-          if (PATH.inputs) { PATH.inputs.start.value = KG.name(a.kind, a.key); PATH.inputs.to.value = KG.name(b.kind, b.key); }
-          connect();
-          document.querySelector(".kg-section").scrollIntoView({ behavior: "smooth", block: "start" });
-        } else if (typeof WS !== "undefined") {
-          WS.openPaths(a, b);
-        } else {
-          KG_UI.mode = "action";
-          KG_UI.playbook = "connect";
-          KG_UI.connectFrom = a;
-          KG_UI.connectTo = b;
-          if (GV_ACTION_HOST) GV_ACTION_HOST.hidden = false;
-          if (GV_FREE_HOST) GV_FREE_HOST.hidden = true;
-          renderActionFlow();
-        }
-        return;
-      }
-    }
-
-    const h = params.get("e");
-    if (!h) return;
-    const ent = parseEnt(h);
-    if (ent) {
-      if (!preferFree && ws !== "canvas" && typeof WS !== "undefined") {
-        WS.openDossier(ent.kind, ent.key);
-      } else if (ent.kind !== "attack") {
-        if (typeof WS !== "undefined") WS.setTab("canvas", { updateHash: false });
-        routeToEntity(ent.kind, ent.key, { preferFree });
-        document.querySelector(".kg-section").scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-    }
-  };
   fromHash();
   addEventListener("hashchange", fromHash);
   $("detail-close").addEventListener("click", closeDetail);

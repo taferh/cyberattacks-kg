@@ -160,6 +160,9 @@ const WS = (() => {
     qbCopied: false,
     qbLens: "query",
     canvasReady: false,
+    widgets: [],
+    dashFeedback: "",
+    qbPinFeedback: "",
   };
 
   // ------------------------------------------------------------------ small helpers
@@ -1440,6 +1443,38 @@ const WS = (() => {
     ];
     const hasCharts = typeof Charts !== "undefined";
     const activeQbLens = hasCharts ? (S.qbLens || "query") : "query";
+    let qbLensHost = null;
+
+    const qbPinBtn = hasCharts ? el("button", {
+      type: "button",
+      class: "ws-btn ws-btn-sm lens-pin-btn",
+      text: "Pin to My Dashboard",
+      onclick: () => {
+        const pinLens = activeQbLens === "query" ? "table" : activeQbLens;
+        const dimSel = qbLensHost ? qbLensHost.querySelector(".lens-dim-sel") : null;
+        const activeDim = (pinLens === "bars" && dimSel && dimSel.value) ? dimSel.value : undefined;
+        const ok = pinWidget({
+          scope: { mode: "qb", qb: cloneQb(qb) },
+          lens: pinLens,
+          dim: activeDim,
+          title: `Visual query (${(QB_CLASSES[qb.rootKind] || {}).label || qb.rootKind})`,
+          wd: pinLens === "map" || pinLens === "matrix" ? 2 : 1,
+        });
+        S.qbPinFeedback = ok ? "pinned" : "full";
+        renderBuilder();
+      },
+    }) : null;
+    const qbPinNotice = hasCharts && S.qbPinFeedback === "pinned"
+      ? el("button", {
+          type: "button",
+          class: "ws-btn ws-btn-sm ws-pin-confirm",
+          text: "Pinned ✓ (Open My Dashboard →)",
+          onclick: () => setTab("dashboard", { updateHash: true }),
+        })
+      : (hasCharts && S.qbPinFeedback === "full"
+        ? el("span", { class: "ws-dash-feedback", role: "status", text: "Dashboard full (12 / 12)" })
+        : null);
+
     const qbLensBar = hasCharts ? el("div", { class: "ws-qb-lens-bar lens-bar", role: "tablist", "aria-label": "Query result visualization lens" },
       qbLensChoices.map(([lk, lbl]) => el("button", {
         type: "button",
@@ -1448,21 +1483,22 @@ const WS = (() => {
         "data-lens": lk,
         "aria-selected": String(activeQbLens === lk),
         text: lbl,
-        onclick: () => { S.qbLens = lk; renderBuilder(); },
-      }))) : null;
+        onclick: () => { S.qbLens = lk; S.qbPinFeedback = ""; renderBuilder(); },
+      })),
+      el("span", { class: "ws-qb-pin-actions" }, qbPinBtn, qbPinNotice)) : null;
 
     let resContent = body;
     if (hasCharts && activeQbLens !== "query") {
-      const lensHost = el("div", { class: "ws-qb-lens-host", style: "padding:12px 16px;" });
-      Charts.renderLensCard(lensHost, {
+      qbLensHost = el("div", { class: "ws-qb-lens-host", style: "padding:12px 16px;" });
+      Charts.renderLensCard(qbLensHost, {
         scope: { mode: "qb", qb },
         lens: activeQbLens,
         rows: selRows,
         meta: dataRef && dataRef.meta,
-        onLensChange: (l) => { S.qbLens = l === "table" ? "query" : l; },
+        onLensChange: (l) => { S.qbLens = l === "table" ? "query" : l; S.qbPinFeedback = ""; },
         onOpenAttack: (r) => { if (typeof openAttackDetail === "function") openAttackDetail(r); },
       });
-      resContent = lensHost;
+      resContent = qbLensHost;
     }
 
     const resCard = el("div", { class: "ws-card", style: "padding:0;overflow:hidden;" },
@@ -1476,9 +1512,282 @@ const WS = (() => {
     host.replaceChildren(intro, el("div", { class: "ws-qb-layout" }, treeCard, sparqlCard), resCard);
   }
 
+  // ------------------------------------------------------------------ TAB 5: MY CUSTOM DASHBOARD
+  const _maxWidgets = () => (typeof Charts !== "undefined" && Charts.MAX_WIDGETS) ? Charts.MAX_WIDGETS : 12;
+
+  const DASH_STARTER_PRESETS = [
+    {
+      label: "+ Pin Global Threat Footprint Map",
+      spec: { title: "Global Threat Footprint Map", scope: { mode: "entities", entities: [] }, lens: "map", wd: 2 },
+    },
+    {
+      label: "+ Pin Monthly Incident Trend",
+      spec: { title: "Monthly Incident Trend", scope: { mode: "entities", entities: [] }, lens: "trend", wd: 1 },
+    },
+    {
+      label: "+ Pin Group × Sector Coverage Matrix",
+      spec: { title: "Group × Sector Coverage Matrix", scope: { mode: "entities", entities: [] }, lens: "matrix", wd: 2 },
+    },
+  ];
+
+  function _normalizeDashWidget(raw) {
+    if (typeof Charts !== "undefined" && typeof Charts.normalizeWidget === "function") {
+      return Charts.normalizeWidget(raw);
+    }
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    if (!["map", "trend", "bars", "matrix", "table"].includes(raw.lens)) return null;
+    if (!raw.scope || typeof raw.scope !== "object") return null;
+    const out = { scope: JSON.parse(JSON.stringify(raw.scope)), lens: raw.lens, wd: raw.wd === 2 ? 2 : 1 };
+    if (typeof raw.title === "string" && raw.title.trim()) out.title = raw.title.trim().slice(0, 120);
+    if (typeof raw.dim === "string" && raw.dim.trim()) out.dim = raw.dim.trim();
+    return out;
+  }
+
+  function _updateDashboardTabLabel() {
+    const tab = $("tab-ws-dashboard");
+    if (!tab) return;
+    const n = S.widgets.length;
+    tab.textContent = n > 0 ? `5 · My Dashboard (${n})` : "5 · My Dashboard";
+  }
+
+  function _dashboardHash() {
+    if (S.widgets.length && typeof Charts !== "undefined" && typeof Charts.encodeWidgets === "function") {
+      return `#ws=dashboard&w=${Charts.encodeWidgets(S.widgets)}`;
+    }
+    return "#ws=dashboard";
+  }
+
+  function _syncDashboardHash() {
+    if (S.tab === "dashboard" && typeof history !== "undefined" && history.replaceState) {
+      history.replaceState(null, "", _dashboardHash());
+    }
+  }
+
+  function getWidgets() {
+    return S.widgets.map((w) => Object.assign({}, w));
+  }
+
+  function setWidgets(widgets) {
+    const cap = _maxWidgets();
+    const next = [];
+    if (Array.isArray(widgets)) {
+      for (const raw of widgets) {
+        if (next.length >= cap) break;
+        const n = _normalizeDashWidget(raw);
+        if (n) next.push(n);
+      }
+    }
+    S.widgets = next;
+    S.dashFeedback = "";
+    _updateDashboardTabLabel();
+    if (S.tab === "dashboard") renderDashboard();
+  }
+
+  function pinWidget(spec, { open = false } = {}) {
+    if (S.widgets.length >= _maxWidgets()) return false;
+    const n = _normalizeDashWidget(spec);
+    if (!n) return false;
+    S.widgets.push(n);
+    S.dashFeedback = "";
+    _updateDashboardTabLabel();
+    if (open) {
+      setTab("dashboard", { updateHash: true });
+    } else if (S.tab === "dashboard") {
+      _syncDashboardHash();
+      renderDashboard();
+    }
+    return true;
+  }
+
+  function _moveWidget(idx, delta) {
+    const target = idx + delta;
+    if (target < 0 || target >= S.widgets.length) return;
+    const item = S.widgets.splice(idx, 1)[0];
+    S.widgets.splice(target, 0, item);
+    _syncDashboardHash();
+    renderDashboard();
+  }
+
+  function _removeWidget(idx) {
+    if (idx < 0 || idx >= S.widgets.length) return;
+    S.widgets.splice(idx, 1);
+    S.dashFeedback = "";
+    _updateDashboardTabLabel();
+    _syncDashboardHash();
+    renderDashboard();
+  }
+
+  function _readGlobalFilterMeta() {
+    const regionEl = $("f-region");
+    const fromEl = $("f-from");
+    const toEl = $("f-to");
+    const fromVal = fromEl && fromEl.value ? +fromEl.value : null;
+    const toVal = toEl && toEl.value ? +toEl.value : null;
+    return {
+      region: regionEl ? regionEl.value || "" : "",
+      fromYear: Number.isFinite(fromVal) && fromVal > 0 ? fromVal : null,
+      toYear: Number.isFinite(toVal) && toVal > 0 ? toVal : null,
+    };
+  }
+
+  function renderDashboard() {
+    const host = $("panel-ws-dashboard");
+    if (!host) return;
+    _updateDashboardTabLabel();
+    const cap = _maxWidgets();
+    const count = S.widgets.length;
+    const hash = _dashboardHash();
+
+    const copyBtn = el("button", {
+      type: "button",
+      class: "ws-btn primary",
+      text: "Copy Shareable Dashboard Link",
+      onclick: async () => {
+        if (typeof history !== "undefined" && history.replaceState) {
+          history.replaceState(null, "", hash);
+        }
+        const base = (typeof location !== "undefined" && location.href)
+          ? location.href.split("#")[0]
+          : "";
+        const shareUrl = base + hash;
+        let copied = false;
+        try {
+          if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(shareUrl);
+            copied = true;
+          }
+        } catch {
+          copied = false;
+        }
+        S.dashFeedback = copied
+          ? "Shareable link copied ✓"
+          : "URL updated — copy from the address bar";
+        const fb = host.querySelector(".ws-dash-feedback");
+        if (fb) fb.textContent = S.dashFeedback;
+      },
+    });
+
+    const clearBtn = count > 0 ? el("button", {
+      type: "button",
+      class: "ws-btn",
+      text: "Clear all",
+      onclick: () => {
+        S.widgets = [];
+        S.dashFeedback = "";
+        _updateDashboardTabLabel();
+        _syncDashboardHash();
+        renderDashboard();
+      },
+    }) : null;
+
+    const headCard = el("div", { class: "ws-card" },
+      el("div", { class: "ws-card-head", style: "margin-bottom:0;" },
+        el("div", {},
+          el("h2", { text: "My Custom Dashboard" }),
+          el("p", { class: "ws-sub", text: "Stateless board of Pinned Widgets encoded inside the URL fragment — no account or database required. Every widget re-projects live when top filters change." })),
+        el("div", { class: "ws-dash-head-actions" },
+          el("span", { class: "ws-chip ws-dash-count", text: `${count} / ${cap}` }),
+          copyBtn,
+          clearBtn)),
+      el("span", { class: "ws-dash-feedback", role: "status", "aria-live": "polite", text: S.dashFeedback || "" }));
+
+    if (count === 0) {
+      const emptyCard = el("div", { class: "ws-card ws-dash-empty" },
+        el("h3", { text: "Start with a curated view — or pin any Lens from Tab 3 or Tab 4" }),
+        el("p", { class: "ws-sub", text: "Click a starter preset below to pin it immediately:" }),
+        el("div", { class: "ws-dash-preset-row" },
+          DASH_STARTER_PRESETS.map((pr) => el("button", {
+            type: "button",
+            class: "ws-btn ws-dash-preset-btn",
+            text: pr.label,
+            onclick: () => pinWidget(pr.spec),
+          }))));
+      host.replaceChildren(headCard, emptyCard);
+      return;
+    }
+
+    const fm = _readGlobalFilterMeta();
+    const grid = el("div", { class: "ws-dash-grid" });
+    S.widgets.forEach((w, idx) => {
+      const card = el("div", { class: "ws-dash-widget" + (w.wd === 2 ? " is-wide" : "") });
+      const moveLeft = el("button", {
+        type: "button",
+        class: "ws-btn ws-btn-sm",
+        title: "Move widget left",
+        "aria-label": "Move widget left",
+        text: "←",
+        disabled: idx === 0 ? true : null,
+        onclick: () => _moveWidget(idx, -1),
+      });
+      if (idx === 0) moveLeft.disabled = true;
+      const moveRight = el("button", {
+        type: "button",
+        class: "ws-btn ws-btn-sm",
+        title: "Move widget right",
+        "aria-label": "Move widget right",
+        text: "→",
+        disabled: idx === count - 1 ? true : null,
+        onclick: () => _moveWidget(idx, 1),
+      });
+      if (idx === count - 1) moveRight.disabled = true;
+      const widthBtn = el("button", {
+        type: "button",
+        class: "ws-btn ws-btn-sm",
+        title: w.wd === 2 ? "Switch to single-column width" : "Expand to double-column width",
+        "aria-label": w.wd === 2 ? "Switch to 1× width" : "Expand to 2× width",
+        text: w.wd === 2 ? "1×" : "2×",
+        onclick: () => {
+          w.wd = w.wd === 2 ? 1 : 2;
+          _syncDashboardHash();
+          renderDashboard();
+        },
+      });
+      const removeBtn = el("button", {
+        type: "button",
+        class: "ws-btn ws-btn-sm",
+        title: "Remove widget",
+        "aria-label": "Remove widget",
+        text: "×",
+        onclick: () => _removeWidget(idx),
+      });
+      const controls = el("div", { class: "ws-dash-controls" }, moveLeft, moveRight, widthBtn, removeBtn);
+
+      if (typeof Charts !== "undefined" && typeof Charts.renderLensCard === "function") {
+        Charts.renderLensCard(card, {
+          scope: w.scope,
+          lens: w.lens,
+          dim: w.dim,
+          title: w.title || null,
+          rows: selRows,
+          meta: dataRef && dataRef.meta,
+          region: fm.region,
+          fromYear: fm.fromYear,
+          toYear: fm.toYear,
+          headerActions: controls,
+          onLensChange: (l) => {
+            w.lens = l;
+            _syncDashboardHash();
+          },
+          onOpenAttack: (r) => {
+            if (typeof openAttackDetail === "function") openAttackDetail(r);
+          },
+        });
+      } else {
+        card.append(el("div", { class: "lens-card" },
+          el("div", { class: "lens-head" }, el("h3", { text: w.title || w.lens }), controls),
+          el("p", { class: "ws-sub", text: "Chart module unavailable." })));
+      }
+      grid.append(card);
+    });
+
+    host.replaceChildren(headCard, grid);
+  }
+
   // ------------------------------------------------------------------ tab routing & public API
+  const ALL_TABS = ["dossiers", "paths", "builder", "canvas", "dashboard"];
+
   function setTab(id, { updateHash = false } = {}) {
-    if (!["dossiers", "paths", "builder", "canvas"].includes(id)) id = "dossiers";
+    if (!ALL_TABS.includes(id)) id = "dossiers";
     S.tab = id;
     const bar = $("ws-tabs");
     if (bar) {
@@ -1488,20 +1797,21 @@ const WS = (() => {
         b.setAttribute("tabindex", on ? "0" : "-1");
       }
     }
-    for (const t of ["dossiers", "paths", "builder", "canvas"]) {
+    for (const t of ALL_TABS) {
       const p = $("panel-ws-" + t);
       if (p) p.hidden = t !== id;
     }
     if (id === "dossiers") renderDossiers();
     else if (id === "paths") renderPaths();
     else if (id === "builder") renderBuilder();
+    else if (id === "dashboard") renderDashboard();
     else if (id === "canvas" && !S.canvasReady) {
       S.canvasReady = true;
       if (typeof drawGraph === "function") drawGraph();
       if (typeof update === "function") update();
     }
     if (updateHash && typeof history !== "undefined" && history.replaceState) {
-      history.replaceState(null, "", `#ws=${id}`);
+      history.replaceState(null, "", id === "dashboard" ? _dashboardHash() : `#ws=${id}`);
     }
   }
 
@@ -1530,6 +1840,7 @@ const WS = (() => {
     getSelRef = getSelectionFn || (() => (dataObj && dataObj.rows) || []);
     indexEntClaims(dataObj.entClaims);
     buildGraph(getSelRef());
+    _updateDashboardTabLabel();
 
     const bar = $("ws-tabs");
     if (bar) {
@@ -1546,12 +1857,15 @@ const WS = (() => {
     if (S.tab === "dossiers") renderDossiers();
     else if (S.tab === "paths") renderPaths();
     else if (S.tab === "builder") renderBuilder();
+    else if (S.tab === "dashboard") renderDashboard();
   }
 
   return {
     init, sync, setTab, openDossier, openPaths,
-    renderDossiers, renderPaths, renderBuilder,
+    renderDossiers, renderPaths, renderBuilder, renderDashboard,
+    pinWidget, setWidgets, getWidgets,
     findPaths, compileSparql, evaluateQuery, verbFor,
     _state: S, _nodes: () => nodesMap, _presets: buildPresets, _qbPresets: buildQbPresets,
   };
 })();
+
