@@ -188,12 +188,20 @@
       st.speedDays = speedDays;
       st.speedTargetKind = targetKind;
       st.speedBucket = _speedBucket(speedDays);
-      st.epssNum = st.meta.epss != null && Number.isFinite(Number(st.meta.epss)) ? Number(st.meta.epss) : null;
-      st.cvssNum = st.meta.cvss != null && Number.isFinite(Number(st.meta.cvss)) ? Number(st.meta.cvss) : null;
+      const toOptNum = (v) => {
+        if (v == null || (typeof v === "string" && v.trim() === "")) return null;
+        const n = Number(v);
+        return Number.isFinite(n) ? n : null;
+      };
+      st.epssNum = toOptNum(st.meta.epss);
+      st.cvssNum = toOptNum(st.meta.cvss);
+      const speedBonus = speedDays != null && speedDays <= 7 ? 30 : (speedDays != null && speedDays <= 30 ? 15 : 0);
       st.score = (st.statedAttacks.length * 1000)
         + (st.activeGroups.size * 200)
         + (st.meta.kev ? 80 : 0)
         + (st.meta.ransomware ? 60 : 0)
+        + (st.meta.automatable ? 45 : 0)
+        + speedBonus
         + ((st.epssNum || 0) * 40)
         + ((st.cvssNum || 0) * 2);
       list.push(st);
@@ -442,7 +450,7 @@
       el("div", { class: "card-head" },
         el("div", null,
           el("h3", { text: "Priority CVE Triage (CQ1, CQ5)" }),
-          el("p", { class: "card-note", text: "Ranked by stated attacks, active exploiting groups, CISA KEV status, ransomware flag, EPSS, and CVSS. Inferred links are counted strictly apart." })
+          el("p", { class: "card-note", text: `Showing ${fmt.format(priorityList.length)} of ${fmt.format(cveList.length)} CVEs (CSV exports all ${fmt.format(cveList.length)}). Ranked by stated attacks, active exploiting groups, CISA KEV, ransomware, automatable flag, exploit speed, EPSS, and CVSS. Inferred links are counted strictly apart.` })
         ),
         el("button", {
           type: "button",
@@ -450,7 +458,7 @@
           text: "CSV",
           onclick: () => {
             const headers = ["CVE", "Product", "Category", "Active Groups", "Stated Attacks", ...(showInferred ? ["Inferred Possible"] : []), "KEV", "Ransomware", "Automatable", "EPSS %", "CVSS", "Severity", "Speed Days"];
-            const csvRows = priorityList.map((item) => [
+            const csvRows = cveList.map((item) => [
               item.cve,
               [item.meta.vendor, item.meta.product].filter(Boolean).join(" "),
               item.categoryLabel,
@@ -1091,6 +1099,16 @@
     });
 
     // 4. Campaign Waves (CQ9): Strictly separated MITRE reference vs inferred campaigns.json
+    const allRowsForCamp = store.getRows();
+    const isFiltered = rows.length < allRowsForCamp.length;
+    const filteredRowIds = new Set(rows.map((r) => r.id));
+    const countRowsForCamp = (list, cid, rawId) => {
+      let n = 0;
+      for (const r of list) {
+        if (Array.isArray(r.campaigns) && (r.campaigns.includes(cid) || (rawId && r.campaigns.includes(rawId)))) n++;
+      }
+      return n;
+    };
     const refEntries = Object.entries(refCampaigns).sort((a, b) => a[0].localeCompare(b[0]));
     const refCard = el("section", { class: "card campaign-ref", "aria-label": "MITRE Reference Campaigns" },
       el("div", { class: "card-head" },
@@ -1101,8 +1119,10 @@
       ),
       refEntries.length
         ? el("div", { class: "campaign-list" },
-            refEntries.map(([cid, c]) =>
-              el("article", { class: "campaign-item", "data-campaign": cid },
+            refEntries.map(([cid, c]) => {
+              const totalRefAtk = countRowsForCamp(allRowsForCamp, cid, c.id);
+              const filteredRefAtk = countRowsForCamp(rows, cid, c.id);
+              return el("article", { class: "campaign-item", "data-campaign": cid },
                 el("div", { class: "campaign-item-head" },
                   el("button", {
                     type: "button",
@@ -1116,6 +1136,9 @@
                     : null
                 ),
                 el("div", { class: "defend-badge-row" },
+                  totalRefAtk > 0
+                    ? el("span", { class: "badge badge-subtle num", text: isFiltered ? `${fmt.format(filteredRefAtk)} / ${fmt.format(totalRefAtk)} attacks` : `${fmt.format(filteredRefAtk)} attacks` })
+                    : null,
                   Array.isArray(c.groups) && c.groups.length
                     ? el("span", { class: "badge badge-subtle", text: `Groups: ${c.groups.map((g) => (groupsMeta[g] && groupsMeta[g].name) || dictLabel(g, dict)).join(", ")}` })
                     : null,
@@ -1126,8 +1149,8 @@
                     ? el("span", { class: "badge badge-subtle num", text: `${c.techniques.length} techniques` })
                     : null
                 )
-              )
-            )
+              );
+            })
           )
         : el("div", { class: "empty-state", text: "No MITRE reference campaigns in the current dataset." })
     );
@@ -1149,6 +1172,9 @@
             inferredCampaigns.map((c) => {
               const cid = c.id || c.campaign || "";
               const rules = Array.isArray(c.rules) ? c.rules : (c.rule ? [c.rule] : []);
+              const atkArr = Array.isArray(c.attacks) ? c.attacks : null;
+              const totalWaveAtk = atkArr ? atkArr.length : 0;
+              const filteredWaveAtk = atkArr ? atkArr.filter((aid) => filteredRowIds.has(aid)).length : 0;
               return el("article", { class: "campaign-item is-inferred", "data-campaign": cid },
                 el("div", { class: "campaign-item-head" },
                   el("button", {
@@ -1161,7 +1187,9 @@
                   el("span", { class: "badge grade-inferred", text: "◇ inferred" })
                 ),
                 el("div", { class: "defend-badge-row" },
-                  Array.isArray(c.attacks) ? el("span", { class: "badge badge-subtle num", text: `${fmt.format(c.attacks.length)} attacks` }) : null,
+                  atkArr
+                    ? el("span", { class: "badge badge-subtle num", text: isFiltered ? `${fmt.format(filteredWaveAtk)} / ${fmt.format(totalWaveAtk)} attacks` : `${fmt.format(filteredWaveAtk)} attacks` })
+                    : null,
                   ...rules.map((r) => el("span", { class: "badge badge-subtle mono", text: r }))
                 )
               );
@@ -1216,6 +1244,14 @@
     return "Unknown";
   }
 
+  function _isMeaningfulAiToken(raw, prefix) {
+    if (raw == null) return false;
+    const s = String(raw).trim().toLowerCase();
+    if (!s) return false;
+    const bare = prefix ? s.replace(new RegExp(`^${prefix}`), "") : s;
+    return bare !== "" && bare !== "none" && bare !== "unknown";
+  }
+
   function _renderAiView(host, ctx) {
     const { store } = ctx;
     const data = ctx.getData ? ctx.getData() : {};
@@ -1226,7 +1262,11 @@
     const aiRows = [];
     for (const r of rows) {
       const roles = Array.isArray(r.ai_roles) ? [...new Set(r.ai_roles.map(_normalizeAiRole).filter(Boolean))] : [];
-      const hasAiMeta = roles.length > 0 || Boolean(r.human_role) || (r.ai_agents != null && r.ai_agents !== "") || (Array.isArray(r.swarm) && r.swarm.length > 0);
+      const hasHumanRole = _isMeaningfulAiToken(r.human_role, "human-role/");
+      const hasAiAgents = typeof r.ai_agents === "number"
+        ? Number.isFinite(r.ai_agents) && r.ai_agents > 0
+        : _isMeaningfulAiToken(r.ai_agents, "agent-count/");
+      const hasAiMeta = roles.length > 0 || hasHumanRole || hasAiAgents || (Array.isArray(r.swarm) && r.swarm.length > 0);
       if (!hasAiMeta) continue;
       aiRows.push({ row: r, roles });
       for (const role of roles) {
@@ -1242,11 +1282,61 @@
     const roleGrid = el("div", { class: "ai-role-grid", role: "group", "aria-label": "ADR 0044 AI role categories" });
     const cardsHost = el("div", { class: "ai-evidence-grid" });
     const filterNote = el("span", { class: "card-note" });
+    const humanCard = el("div", { class: "card", "data-section": "ai-human-role" });
+    const agentCard = el("div", { class: "card", "data-section": "ai-agent-bands" });
+    const swarmCard = el("div", { class: "card", "data-section": "ai-swarm-signs" });
+
+    const getVisibleAiRows = () => (_selectedAiRole
+      ? aiRows.filter((item) => item.roles.includes(_selectedAiRole))
+      : aiRows);
+
+    const renderBreakdowns = () => {
+      const visible = getVisibleAiRows();
+      const humanCounts = new Map();
+      const agentCounts = new Map();
+      const swarmCounts = new Map();
+      for (const { row } of visible) {
+        const hr = _normalizeHumanRole(row.human_role);
+        humanCounts.set(hr, (humanCounts.get(hr) || 0) + 1);
+        const ab = _aiAgentBand(row.ai_agents);
+        agentCounts.set(ab, (agentCounts.get(ab) || 0) + 1);
+        if (Array.isArray(row.swarm)) {
+          for (const s of row.swarm) {
+            if (!s) continue;
+            const label = CKG.labelOf(s);
+            swarmCounts.set(label, (swarmCounts.get(label) || 0) + 1);
+          }
+        }
+      }
+
+      facetBars(humanCard, {
+        title: "Human Oversight (human_role)",
+        valueLabel: "Human Role",
+        items: [...humanCounts.entries()].map(([k, count]) => ({ key: k, label: k, count })).sort((a, b) => b.count - a.count),
+        total: visible.length,
+        csvFilename: "cyberkg-ai-human-role.csv",
+      });
+
+      facetBars(agentCard, {
+        title: "Agent Scale Bands (ai_agents)",
+        valueLabel: "Agent Band",
+        items: [...agentCounts.entries()].map(([k, count]) => ({ key: k, label: k, count })).sort((a, b) => b.count - a.count),
+        total: visible.length,
+        csvFilename: "cyberkg-ai-agent-bands.csv",
+      });
+
+      facetBars(swarmCard, {
+        title: "Swarm Indicators (swarm[])",
+        valueLabel: "Swarm Sign",
+        items: [...swarmCounts.entries()].map(([k, count]) => ({ key: k, label: k, count })).sort((a, b) => b.count - a.count),
+        total: visible.length,
+        emptyText: "No swarm indicators reported in matching AI incidents.",
+        csvFilename: "cyberkg-ai-swarm-signs.csv",
+      });
+    };
 
     const renderEvidenceCards = () => {
-      const visible = _selectedAiRole
-        ? aiRows.filter((item) => item.roles.includes(_selectedAiRole))
-        : aiRows;
+      const visible = getVisibleAiRows();
       const roleMeta = AI_ROLES.find((x) => x.id === _selectedAiRole);
       filterNote.textContent = roleMeta
         ? `Showing ${fmt.format(visible.length)} incidents tagged ${roleMeta.label} — click the active card again to clear.`
@@ -1277,8 +1367,8 @@
             el("div", { class: "defend-badge-row" },
               ...roleBadges,
               _gradeBadge(row.ai_grade || row.victim_grade),
-              row.human_role ? el("span", { class: "badge badge-subtle", text: _normalizeHumanRole(row.human_role) }) : null,
-              row.ai_agents != null && row.ai_agents !== ""
+              _isMeaningfulAiToken(row.human_role, "human-role/") ? el("span", { class: "badge badge-subtle", text: _normalizeHumanRole(row.human_role) }) : null,
+              (typeof row.ai_agents === "number" ? row.ai_agents > 0 : _isMeaningfulAiToken(row.ai_agents, "agent-count/"))
                 ? el("span", { class: "badge badge-subtle", text: `Agents: ${_aiAgentBand(row.ai_agents)}` })
                 : null
             ),
@@ -1306,6 +1396,7 @@
             onclick: () => {
               _selectedAiRole = isSel ? null : role.id;
               renderRoleGrid();
+              renderBreakdowns();
               renderEvidenceCards();
               announce(_selectedAiRole ? `Filtered AI evidence to ${role.label}` : "Cleared AI role filter");
             },
@@ -1320,53 +1411,8 @@
     };
 
     renderRoleGrid();
+    renderBreakdowns();
     renderEvidenceCards();
-
-    // Breakdowns: human_role, ai_agents bands, swarm signs
-    const humanCounts = new Map();
-    const agentCounts = new Map();
-    const swarmCounts = new Map();
-    for (const { row } of aiRows) {
-      const hr = _normalizeHumanRole(row.human_role);
-      humanCounts.set(hr, (humanCounts.get(hr) || 0) + 1);
-      const ab = _aiAgentBand(row.ai_agents);
-      agentCounts.set(ab, (agentCounts.get(ab) || 0) + 1);
-      if (Array.isArray(row.swarm)) {
-        for (const s of row.swarm) {
-          if (!s) continue;
-          const label = CKG.labelOf(s);
-          swarmCounts.set(label, (swarmCounts.get(label) || 0) + 1);
-        }
-      }
-    }
-
-    const humanCard = el("div", { class: "card", "data-section": "ai-human-role" });
-    facetBars(humanCard, {
-      title: "Human Oversight (human_role)",
-      valueLabel: "Human Role",
-      items: [...humanCounts.entries()].map(([k, count]) => ({ key: k, label: k, count })).sort((a, b) => b.count - a.count),
-      total: aiRows.length,
-      csvFilename: "cyberkg-ai-human-role.csv",
-    });
-
-    const agentCard = el("div", { class: "card", "data-section": "ai-agent-bands" });
-    facetBars(agentCard, {
-      title: "Agent Scale Bands (ai_agents)",
-      valueLabel: "Agent Band",
-      items: [...agentCounts.entries()].map(([k, count]) => ({ key: k, label: k, count })).sort((a, b) => b.count - a.count),
-      total: aiRows.length,
-      csvFilename: "cyberkg-ai-agent-bands.csv",
-    });
-
-    const swarmCard = el("div", { class: "card", "data-section": "ai-swarm-signs" });
-    facetBars(swarmCard, {
-      title: "Swarm Indicators (swarm[])",
-      valueLabel: "Swarm Sign",
-      items: [...swarmCounts.entries()].map(([k, count]) => ({ key: k, label: k, count })).sort((a, b) => b.count - a.count),
-      total: aiRows.length,
-      emptyText: "No swarm indicators reported in matching AI incidents.",
-      csvFilename: "cyberkg-ai-swarm-signs.csv",
-    });
 
     const breakdownGrid = el("div", { class: "grid grid-3" }, humanCard, agentCard, swarmCard);
 
@@ -1569,7 +1615,7 @@
 
     // Leak-Site-to-Regulator Confirmation (CQ13, later_reported)
     const leakRows = rows.filter((r) =>
-      r.date_kind === "listed" || (Array.isArray(r.source_kinds) && r.source_kinds.includes("leak-site"))
+      r.date_kind === "listed" || (Array.isArray(r.source_kinds) && r.source_kinds.some((k) => String(k).includes("leak-site")))
     );
     const confirmedLeaks = leakRows.filter((r) => Array.isArray(r.later_reported) && r.later_reported.length > 0);
     const confirmGroupCounts = new Map();
@@ -1715,8 +1761,29 @@
     return el("div", { class: "defend-subtabs", role: "tablist", "aria-label": "Defend competency views" }, buttons);
   }
 
+  const PLAYBOOK_MAP = Object.freeze({
+    exposure: "actors",
+    vuln: "patch",
+    ai: "ai",
+  });
+  const _lastPlaybookByStore = new WeakMap();
+
   function renderDefend(container, ctx) {
     if (!container || !ctx || !ctx.store) return;
+    const stInit = ctx.store.getState();
+    const playbook = stInit.extra && stInit.extra.playbook ? String(stInit.extra.playbook).toLowerCase() : null;
+    if (playbook && _lastPlaybookByStore.get(ctx.store) !== playbook) {
+      _lastPlaybookByStore.set(ctx.store, playbook);
+      if (playbook === "connect") {
+        ctx.store.setMode("graph", "paths");
+        return;
+      }
+      if (Object.prototype.hasOwnProperty.call(PLAYBOOK_MAP, playbook)) {
+        _activeSubview = PLAYBOOK_MAP[playbook];
+        ctx.store.setMode("defend", _activeSubview);
+      }
+    }
+
     const activeId = _resolveSubview(ctx.store);
     const rows = ctx.store.filterRows();
     const st = ctx.store.getState();
@@ -1758,19 +1825,25 @@
     );
 
     const subtabs = _buildSubtabs(activeId, ctx.store);
-    const subpanel = el("div", {
-      id: `defend-subpanel-${activeId}`,
-      role: "tabpanel",
-      class: "defend-subpanel",
-      "aria-labelledby": `defend-subtab-${activeId}`,
+    const subpanels = SUBVIEWS.map((sv) => {
+      const isActive = sv.id === activeId;
+      const panelEl = el("div", {
+        id: `defend-subpanel-${sv.id}`,
+        role: "tabpanel",
+        class: "defend-subpanel",
+        "aria-labelledby": `defend-subtab-${sv.id}`,
+        hidden: !isActive,
+      });
+      if (isActive) {
+        if (sv.id === "patch") _renderPatchView(panelEl, ctx);
+        else if (sv.id === "actors") _renderActorsView(panelEl, ctx);
+        else if (sv.id === "ai") _renderAiView(panelEl, ctx);
+        else _renderImpactView(panelEl, ctx);
+      }
+      return panelEl;
     });
 
-    if (activeId === "patch") _renderPatchView(subpanel, ctx);
-    else if (activeId === "actors") _renderActorsView(subpanel, ctx);
-    else if (activeId === "ai") _renderAiView(subpanel, ctx);
-    else _renderImpactView(subpanel, ctx);
-
-    container.replaceChildren(header, subtabs, subpanel);
+    container.replaceChildren(header, subtabs, ...subpanels);
   }
 
   CKG.Defend = {

@@ -58,11 +58,11 @@
   // never hue + lightness alone; stroke dash grain + non-color glyph badge.
   function gradeStyle(grade) {
     const g = String(grade || "claimed").toLowerCase();
-    if (g === "confirmed") return { grade: "confirmed", style: "solid", dasharray: null, glyph: "●", label: "Confirmed" };
-    if (g === "attributed") return { grade: "attributed", style: "solid", dasharray: null, glyph: "▲", label: "Attributed" };
-    if (g === "speculative") return { grade: "speculative", style: "dotted", dasharray: "2 4", glyph: "○", label: "Speculative" };
-    if (g === "inferred") return { grade: "inferred", style: "dashed", dasharray: "7 4", glyph: "◇", label: "Inferred" };
-    return { grade: "claimed", style: "dotted", dasharray: "2 4", glyph: "■", label: "Claimed" };
+    if (g === "confirmed") return { grade: "confirmed", style: "solid", dasharray: null, glyph: CKG.gradeGlyph("confirmed"), label: "Confirmed" };
+    if (g === "attributed") return { grade: "attributed", style: "solid", dasharray: null, glyph: CKG.gradeGlyph("attributed"), label: "Attributed" };
+    if (g === "speculative") return { grade: "speculative", style: "dotted", dasharray: "2 4", glyph: CKG.gradeGlyph("speculative"), label: "Speculative" };
+    if (g === "inferred") return { grade: "inferred", style: "dashed", dasharray: "7 4", glyph: CKG.gradeGlyph("inferred"), label: "Inferred" };
+    return { grade: "claimed", style: "dotted", dasharray: "2 4", glyph: CKG.gradeGlyph("claimed"), label: "Claimed" };
   }
 
   // Bidirectional plain-English step verbs for predicates.
@@ -334,11 +334,19 @@
     }
 
     // 3. Wire attack rows — strictly protect anonymous victims!
+    // Pass 1: create attack nodes and direct edges; collect later_reported links.
     const namedAttackIds = new Set();
+    const pendingLaterLinks = [];
     for (const r of rows) {
       if (!r || typeof r !== "object") continue;
       const isNamed = Boolean(r.named && r.victim);
       const disputedSet = new Set(Array.isArray(r.disputed) ? r.disputed : []);
+      const groupDisputed = disputedSet.has("attackedBy");
+      const directedDisputed = disputedSet.has("directedBy");
+      const atkDisputed = disputedSet.has("attackDate")
+        || disputedSet.has("recordsLeaked")
+        || disputedSet.has("ransomDemandedUSD");
+      const anyDisputed = groupDisputed || directedDisputed || atkDisputed;
       const rowGrade = r.victim_grade || "claimed";
       const groups = Array.isArray(r.groups) ? r.groups : [];
       const vulns = Array.isArray(r.vulns) ? r.vulns : [];
@@ -353,8 +361,9 @@
         atkNode = ensureNode(r.id, "attack", {
           label: String(r.victim),
           grade: rowGrade,
-          meta: { date: r.date || null, sector: r.sector || null, country: r.country || null, named: true },
+          meta: { date: r.date || null, sector: r.sector || null, country: r.country || null, named: true, disputed: anyDisputed },
         });
+        if (anyDisputed) atkNode.disputed = true;
         atkNode.attackCount++;
         atkNode.attackIds.push(r.id);
         markRecent(atkNode, r.date);
@@ -365,10 +374,10 @@
         sn.attackCount++;
         if (r.id) sn.attackIds.push(r.id);
         markRecent(sn, r.date);
-        if (atkNode) addEdge(atkNode.id, sn.id, "targetsSector", rowGrade, { date: r.date, srcname: "Incident report" });
+        if (atkNode) addEdge(atkNode.id, sn.id, "targetsSector", rowGrade, { date: r.date, srcname: "Incident report" }, atkDisputed);
         for (const gid of groups) {
           ensureNode(gid, "group", { label: dictLabel(gid, dict) });
-          addEdge(gid, sn.id, "targetsSector", r.group_grade || rowGrade, { date: r.date, srcname: "Incident aggregation" }, disputedSet.has("groups"));
+          addEdge(gid, sn.id, "targetsSector", r.group_grade || rowGrade, { date: r.date, srcname: "Incident aggregation" }, groupDisputed);
         }
       }
 
@@ -377,10 +386,10 @@
         cn.attackCount++;
         if (r.id) cn.attackIds.push(r.id);
         markRecent(cn, r.date);
-        if (atkNode) addEdge(atkNode.id, cn.id, "targetsCountry", rowGrade, { date: r.date, srcname: "Incident report" });
+        if (atkNode) addEdge(atkNode.id, cn.id, "targetsCountry", rowGrade, { date: r.date, srcname: "Incident report" }, atkDisputed);
         for (const gid of groups) {
           ensureNode(gid, "group", { label: dictLabel(gid, dict) });
-          addEdge(gid, cn.id, "targetsCountry", r.group_grade || rowGrade, { date: r.date, srcname: "Incident aggregation" }, disputedSet.has("groups"));
+          addEdge(gid, cn.id, "targetsCountry", r.group_grade || rowGrade, { date: r.date, srcname: "Incident aggregation" }, groupDisputed);
         }
       }
 
@@ -388,10 +397,10 @@
         const dn = ensureNode(r.directed_by, "directing-party", { label: dictLabel(r.directed_by, dict) });
         dn.attackCount++;
         markRecent(dn, r.date);
-        if (atkNode) addEdge(atkNode.id, dn.id, "directedBy", r.directed_grade || rowGrade, { date: r.date });
+        if (atkNode) addEdge(atkNode.id, dn.id, "directedBy", r.directed_grade || rowGrade, { date: r.date }, directedDisputed);
         for (const gid of groups) {
           ensureNode(gid, "group", { label: dictLabel(gid, dict) });
-          addEdge(gid, dn.id, "directedBy", r.directed_grade || rowGrade, { date: r.date });
+          addEdge(gid, dn.id, "directedBy", r.directed_grade || rowGrade, { date: r.date }, directedDisputed);
         }
       }
 
@@ -401,7 +410,7 @@
         if (r.id) gn.attackIds.push(r.id);
         markRecent(gn, r.date);
         if (atkNode) {
-          addEdge(atkNode.id, gid, "attackedBy", r.group_grade || rowGrade, { date: r.date, srcname: "Attribution claim" }, disputedSet.has("groups") || disputedSet.has("group"));
+          addEdge(atkNode.id, gid, "attackedBy", r.group_grade || rowGrade, { date: r.date, srcname: "Attribution claim" }, groupDisputed);
         }
       }
 
@@ -410,7 +419,7 @@
         vn.attackCount++;
         if (r.id) vn.attackIds.push(r.id);
         markRecent(vn, r.date);
-        if (atkNode) addEdge(atkNode.id, vid, "exploits", r.vuln_grade || rowGrade, { date: r.date, srcname: "Stated vulnerability" }, disputedSet.has("vulns"));
+        if (atkNode) addEdge(atkNode.id, vid, "exploits", r.vuln_grade || rowGrade, { date: r.date, srcname: "Stated vulnerability" }, disputedSet.has("exploits"));
         for (const gid of groups) addEdge(gid, vid, "exploits", r.vuln_grade || rowGrade, { date: r.date, srcname: "Stated incident link" });
       }
 
@@ -455,11 +464,16 @@
         if (!showInferred) {
           inferredHidden += r.later_reported.length;
         } else if (atkNode) {
-          for (const otherId of r.later_reported) {
-            if (namedAttackIds.has(otherId)) {
-              addEdge(atkNode.id, otherId, "laterReportedAs", "inferred", { rule: "later_reported", date: r.date });
-            }
-          }
+          pendingLaterLinks.push({ fromId: atkNode.id, date: r.date, targets: r.later_reported });
+        }
+      }
+    }
+
+    // Pass 2: wire laterReportedAs edges after all named attack nodes exist regardless of row ordering.
+    for (const item of pendingLaterLinks) {
+      for (const otherId of item.targets) {
+        if (namedAttackIds.has(otherId)) {
+          addEdge(item.fromId, otherId, "laterReportedAs", "inferred", { rule: "later_reported", date: item.date });
         }
       }
     }
@@ -1016,23 +1030,83 @@
     return pos;
   }
 
-  function layoutForceNeighborhood(nodes, edges, width = 920, height = 520, pinnedPos = {}) {
+  function _onActivateKey(handler) {
+    return (evt) => {
+      if (!evt) return;
+      if (evt.key === "Enter" || evt.key === " ") {
+        if (typeof evt.preventDefault === "function") evt.preventDefault();
+        if (typeof evt.stopPropagation === "function") evt.stopPropagation();
+        handler(evt);
+      }
+    };
+  }
+
+  function _wireTablistKeys(buttons, onActivate) {
+    buttons.forEach((btn, idx) => {
+      btn.addEventListener("keydown", (evt) => {
+        if (!evt) return;
+        const moveFocus = (targetIdx) => {
+          evt.preventDefault();
+          buttons.forEach((b, i) => b.setAttribute("tabindex", i === targetIdx ? "0" : "-1"));
+          buttons[targetIdx].focus();
+        };
+        if (evt.key === "ArrowRight") moveFocus((idx + 1) % buttons.length);
+        else if (evt.key === "ArrowLeft") moveFocus((idx - 1 + buttons.length) % buttons.length);
+        else if (evt.key === "Home") moveFocus(0);
+        else if (evt.key === "End") moveFocus(buttons.length - 1);
+        else if (evt.key === "Enter" || evt.key === " ") {
+          evt.preventDefault();
+          onActivate(idx);
+        }
+      });
+    });
+  }
+
+  function layoutForceNeighborhood(nodes, edges, width = 920, height = 520, pinnedPos = {}, priorPos = {}) {
     const pos = new Map();
     if (!nodes.length) return pos;
 
-    // Seed positions deterministically on a circle (preserving any user-pinned fx/fy)
     const cx = width / 2;
     const cy = height / 2;
     const radius = Math.min(width, height) * 0.34;
+    const hasPrior = priorPos && Object.keys(priorPos).length > 0;
+
+    // Build neighbor lookup so newly added nodes spawn near their connected parent.
+    const neighbors = new Map();
+    for (const e of edges || []) {
+      if (!neighbors.has(e.from)) neighbors.set(e.from, []);
+      if (!neighbors.has(e.to)) neighbors.set(e.to, []);
+      neighbors.get(e.from).push(e.to);
+      neighbors.get(e.to).push(e.from);
+    }
+
     const simNodes = nodes.map((n, idx) => {
       const pin = pinnedPos && pinnedPos[n.id];
+      const prev = priorPos && priorPos[n.id];
+      if (pin) {
+        return { id: n.id, x: pin.x, y: pin.y, fx: pin.x, fy: pin.y };
+      }
+      if (prev && Number.isFinite(prev.x) && Number.isFinite(prev.y)) {
+        // Hold already-settled unpinned nodes steady during incremental expand/collapse.
+        return { id: n.id, x: prev.x, y: prev.y, fx: prev.x, fy: prev.y };
+      }
       const angle = (2 * Math.PI * idx) / Math.max(1, nodes.length);
+      let sx = cx + (n.isSeed ? 0 : Math.cos(angle) * radius);
+      let sy = cy + (n.isSeed ? 0 : Math.sin(angle) * radius);
+      if (hasPrior) {
+        const parentId = (neighbors.get(n.id) || []).find((nb) => (pinnedPos && pinnedPos[nb]) || (priorPos && priorPos[nb]));
+        const pAnchor = parentId ? ((pinnedPos && pinnedPos[parentId]) || priorPos[parentId]) : null;
+        if (pAnchor) {
+          sx = pAnchor.x + Math.cos(angle) * 76;
+          sy = pAnchor.y + Math.sin(angle) * 76;
+        }
+      }
       return {
         id: n.id,
-        x: pin ? pin.x : cx + (n.isSeed ? 0 : Math.cos(angle) * radius),
-        y: pin ? pin.y : cy + (n.isSeed ? 0 : Math.sin(angle) * radius),
-        fx: pin ? pin.x : (n.isSeed && nodes.length > 2 ? cx : null),
-        fy: pin ? pin.y : (n.isSeed && nodes.length > 2 ? cy : null),
+        x: sx,
+        y: sy,
+        fx: n.isSeed && nodes.length > 2 && !hasPrior ? cx : null,
+        fy: n.isSeed && nodes.length > 2 && !hasPrior ? cy : null,
       };
     });
     const nodeIds = new Set(simNodes.map((n) => n.id));
@@ -1051,7 +1125,8 @@
         if (typeof d3.forceCollide === "function") {
           sim.force("collide", d3.forceCollide(34));
         }
-        for (let i = 0; i < 80; i++) sim.tick();
+        const ticks = hasPrior ? 30 : 80;
+        for (let i = 0; i < ticks; i++) sim.tick();
       } catch {
         // Fallback coordinates already initialized above.
       }
@@ -1089,6 +1164,7 @@
     panY: 0,
     query: "",
     pinnedPos: {},
+    layoutPos: {},
     pathFrom: "",
     pathTo: "",
     pivotLens: "map",
@@ -1141,13 +1217,29 @@
     }
   }
 
-  function setSeed(id) {
-    if (!id) return;
+  function setSeed(idOrIds) {
+    const ids = Array.isArray(idOrIds)
+      ? [...new Set(idOrIds.filter(Boolean).map(String))]
+      : (idOrIds ? [String(idOrIds)] : []);
+    if (!ids.length) return;
     _pushUndo();
     _state.subMode = "focal";
-    _state.seedIds = [id];
-    _state.expandedIds = [id];
+    _state.seedIds = ids;
+    _state.expandedIds = [...ids];
     _state.collapsedIds = [];
+    _state.layoutPos = {};
+    _rerenderLast();
+  }
+
+  function setLayout(layout) {
+    if (layout !== "layers" && layout !== "force" && layout !== "matrix") return;
+    _state.layout = layout;
+    _rerenderLast();
+  }
+
+  function setSubMode(subMode) {
+    if (subMode !== "focal" && subMode !== "paths") return;
+    _state.subMode = subMode;
     _rerenderLast();
   }
 
@@ -1300,6 +1392,15 @@
             const x1 = 70 + sIdx * stepX;
             const x2 = 70 + (sIdx + 1) * stepX;
             const gs = gradeStyle(step.grade);
+            const openRouteEdge = () => store.setInspector({
+              kind: "edge",
+              from: step.from,
+              to: step.to,
+              predicate: step.predicate,
+              grade: step.grade,
+              label: step.label,
+              claims: step.claims,
+            });
             const line = svgEl("line", {
               class: `net-edge net-edge-${gs.style}${step.disputed ? " is-disputed" : ""}`,
               x1: String(x1),
@@ -1311,15 +1412,11 @@
               "data-grade-style": gs.style,
               "data-from": step.from,
               "data-to": step.to,
-              onclick: () => store.setInspector({
-                kind: "edge",
-                from: step.from,
-                to: step.to,
-                predicate: step.predicate,
-                grade: step.grade,
-                label: step.label,
-                claims: step.claims,
-              }),
+              role: "button",
+              tabindex: "0",
+              "aria-label": `${step.label || step.verb} (${gs.label}${step.disputed ? ", disputed" : ""})`,
+              onclick: openRouteEdge,
+              onkeydown: _onActivateKey(openRouteEdge),
             });
             rSvg.appendChild(line);
             rSvg.appendChild(svgEl("text", {
@@ -1335,6 +1432,7 @@
           route.nodes.forEach((nid, nIdx) => {
             const n = index.nodes.get(nid) || { id: nid, kind: "attack", family: "context", monogram: "?", label: nid };
             const cx = 70 + nIdx * stepX;
+            const openRouteNode = () => store.setInspector({ kind: n.kind, id: n.id, label: n.label });
             const ng = svgEl("g", {
               class: `net-node net-fam-${n.family}`,
               transform: `translate(${cx},54)`,
@@ -1342,7 +1440,8 @@
               role: "button",
               tabindex: "0",
               "aria-label": `${n.label} (${n.kind})`,
-              onclick: () => store.setInspector({ kind: n.kind, id: n.id, label: n.label }),
+              onclick: openRouteNode,
+              onkeydown: _onActivateKey(openRouteNode),
             });
             ng.appendChild(svgEl("circle", { r: "15", class: "net-node-circle" }));
             ng.appendChild(svgEl("text", { y: "4", "text-anchor": "middle", "font-size": "12", class: "mono net-node-glyph", text: n.monogram }));
@@ -1386,6 +1485,17 @@
 
   // ------------------------------------------------------------------ Render Graph Mode
 
+  const _handoffByStore = new WeakMap();
+
+  function _getHandoffState(store) {
+    let hs = _handoffByStore.get(store);
+    if (!hs) {
+      hs = { focus: null, subview: null, path: null, pathFrom: null, pathTo: null };
+      _handoffByStore.set(store, hs);
+    }
+    return hs;
+  }
+
   function renderGraph(container, ctx) {
     if (!container || !ctx) return;
     _lastMount = { container, ctx };
@@ -1393,29 +1503,50 @@
     const data = ctx.getData ? ctx.getData() : {};
     const st = store.getState();
     const filteredRows = store.filterRows();
+    const hs = _getHandoffState(store);
 
-    // Honor handoffs from pulse-inspector.js & defend.js only when they change
+    // Honor handoffs from pulse-inspector.js, defend.js & explore.html only when they change
     const incomingFocus = (st.extra && st.extra.focus) || null;
-    if (incomingFocus && incomingFocus !== _state._lastFocus) {
-      _state._lastFocus = incomingFocus;
+    if (incomingFocus && incomingFocus !== hs.focus) {
+      hs.focus = incomingFocus;
       _state.seedIds = [incomingFocus];
       _state.expandedIds = [incomingFocus];
       _state.collapsedIds = [];
+      _state.layoutPos = {};
       _state.subMode = "focal";
     }
-    if (st.subview && st.subview !== _state._lastSubview) {
-      _state._lastSubview = st.subview;
+    if (st.subview && st.subview !== hs.subview) {
+      hs.subview = st.subview;
       if (st.subview === "paths") {
         _state.subMode = "paths";
+      } else if (st.subview === "neighborhood") {
+        _state.subMode = "focal";
       } else if (st.subview === "layers" || st.subview === "force" || st.subview === "matrix") {
         _state.layout = st.subview;
         _state.subMode = "focal";
       }
     }
+    const incomingPath = (st.extra && st.extra.path) ? String(st.extra.path) : null;
+    if (incomingPath && incomingPath !== hs.path) {
+      hs.path = incomingPath;
+      const sep = incomingPath.includes("|") ? "|" : (incomingPath.includes("->") ? "->" : null);
+      if (sep) {
+        const [pFrom, pTo] = incomingPath.split(sep).map((s) => s.trim());
+        if (pFrom) _state.pathFrom = pFrom;
+        if (pTo) _state.pathTo = pTo;
+      }
+      _state.subMode = "paths";
+    }
     const incomingPathFrom = (st.extra && st.extra.pathFrom) || null;
-    if (incomingPathFrom && incomingPathFrom !== _state._lastPathFrom) {
-      _state._lastPathFrom = incomingPathFrom;
+    if (incomingPathFrom && incomingPathFrom !== hs.pathFrom) {
+      hs.pathFrom = incomingPathFrom;
       _state.pathFrom = incomingPathFrom;
+      _state.subMode = "paths";
+    }
+    const incomingPathTo = (st.extra && st.extra.pathTo) || null;
+    if (incomingPathTo && incomingPathTo !== hs.pathTo) {
+      hs.pathTo = incomingPathTo;
+      _state.pathTo = incomingPathTo;
       _state.subMode = "paths";
     }
 
@@ -1430,34 +1561,33 @@
       el("p", { class: "section-sub", text: "Degree-of-Interest neighborhood explorer & multi-hop Causal Path finder. Edges encode certainty via stroke pattern (solid = confirmed/attributed, dotted = claimed/speculative, dashed ◇ = inferred)." })
     );
 
-    const modeSwitcher = el("div", { class: "net-mode-switch segmented", role: "tablist", "aria-label": "Graph view mode" },
-      el("button", {
+    const modeSpecs = [
+      { key: "focal", label: "Focal Neighborhood" },
+      { key: "paths", label: "Connect A → B" },
+    ];
+    const activateMode = (nextMode) => {
+      if (_state.subMode === nextMode) return;
+      _pushUndo();
+      _state.subMode = nextMode;
+      renderGraph(container, ctx);
+    };
+    const modeButtons = modeSpecs.map((ms) => {
+      const selected = _state.subMode === ms.key;
+      return el("button", {
         type: "button",
         role: "tab",
-        class: `net-mode-btn${_state.subMode === "focal" ? " is-active" : ""}`,
-        "aria-selected": String(_state.subMode === "focal"),
-        "data-submode": "focal",
-        text: "Focal Neighborhood",
-        onclick: () => {
-          _pushUndo();
-          _state.subMode = "focal";
-          renderGraph(container, ctx);
-        },
-      }),
-      el("button", {
-        type: "button",
-        role: "tab",
-        class: `net-mode-btn${_state.subMode === "paths" ? " is-active" : ""}`,
-        "aria-selected": String(_state.subMode === "paths"),
-        "data-submode": "paths",
-        text: "Connect A → B",
-        onclick: () => {
-          _pushUndo();
-          _state.subMode = "paths";
-          renderGraph(container, ctx);
-        },
-      })
-    );
+        id: `net-mode-tab-${ms.key}`,
+        class: `net-mode-btn${selected ? " is-active" : ""}`,
+        "aria-selected": String(selected),
+        "aria-controls": `net-mode-panel-${ms.key}`,
+        tabindex: selected ? "0" : "-1",
+        "data-submode": ms.key,
+        text: ms.label,
+        onclick: () => activateMode(ms.key),
+      });
+    });
+    _wireTablistKeys(modeButtons, (idx) => activateMode(modeSpecs[idx].key));
+    const modeSwitcher = el("div", { class: "net-mode-switch segmented", role: "tablist", "aria-label": "Graph view mode" }, modeButtons);
 
     if (_state.subMode === "paths") {
       const pathToolbar = el("div", { class: "net-toolbar", role: "toolbar", "aria-label": "Graph controls" },
@@ -1468,11 +1598,23 @@
           el("button", { type: "button", class: "btn btn-ghost btn-sm net-redo", disabled: _redoStack.length === 0, text: "Redo", onclick: () => redoGraph() })
         )
       );
+      const pathsPanel = el("div", {
+        id: "net-mode-panel-paths",
+        role: "tabpanel",
+        "aria-labelledby": "net-mode-tab-paths",
+      }, _renderPathsSection(index, store, () => renderGraph(container, ctx)));
+      const hiddenFocalPanel = el("div", {
+        id: "net-mode-panel-focal",
+        role: "tabpanel",
+        "aria-labelledby": "net-mode-tab-focal",
+        hidden: true,
+      });
       container.replaceChildren(
         el("div", { class: "net-shell" },
           header,
           pathToolbar,
-          _renderPathsSection(index, store, () => renderGraph(container, ctx))
+          hiddenFocalPanel,
+          pathsPanel
         )
       );
       return;
@@ -1493,8 +1635,15 @@
     const height = 520;
     const tier = zoomTier(_state.zoom);
     const positions = _state.layout === "force"
-      ? layoutForceNeighborhood(subgraph.nodes, subgraph.edges, width, height, _state.pinnedPos)
+      ? layoutForceNeighborhood(subgraph.nodes, subgraph.edges, width, height, _state.pinnedPos, _state.layoutPos)
       : layoutCausalLayers(subgraph.nodes, width, height);
+    if (_state.layout === "force") {
+      const nextLayoutPos = {};
+      for (const [id, p] of positions.entries()) {
+        nextLayoutPos[id] = { x: p.x, y: p.y };
+      }
+      _state.layoutPos = nextLayoutPos;
+    }
 
     const layoutSwitcher = el("div", { class: "net-layout-switch segmented", role: "group", "aria-label": "Graph layout" },
       [["layers", "Causal Layers"], ["force", "Force Neighborhood"], ["matrix", "Adjacency Matrix"]].map(([key, label]) =>
@@ -1513,6 +1662,7 @@
       )
     );
 
+    const zoomReadout = el("span", { class: "net-zoom-readout mono", text: `${Math.round(_state.zoom * 100)}%` });
     const zoomControls = el("div", { class: "net-zoom-controls", role: "group", "aria-label": "Zoom controls" },
       el("button", {
         type: "button",
@@ -1524,7 +1674,7 @@
           renderGraph(container, ctx);
         },
       }),
-      el("span", { class: "net-zoom-readout mono", text: `${Math.round(_state.zoom * 100)}%` }),
+      zoomReadout,
       el("button", {
         type: "button",
         class: "btn btn-ghost btn-sm net-zoom-in",
@@ -1553,6 +1703,7 @@
             text: "Release Pins",
             onclick: () => {
               _state.pinnedPos = {};
+              _state.layoutPos = {};
               renderGraph(container, ctx);
             },
           })
@@ -1754,6 +1905,19 @@
         if (!p1 || !p2) continue;
         const gs = gradeStyle(edge.grade);
         const edgeGroup = svgEl("g", { class: "net-edge-group" });
+        const openEdge = (evt) => {
+          if (evt && evt.stopPropagation) evt.stopPropagation();
+          if (edge.isOverflowEdge) return;
+          store.setInspector({
+            kind: "edge",
+            from: edge.from,
+            to: edge.to,
+            predicate: edge.predicate,
+            grade: edge.grade,
+            label: edge.label,
+            claims: edge.claims || [],
+          });
+        };
         const line = svgEl("line", {
           class: `net-edge net-edge-${gs.style}${edge.disputed ? " is-disputed" : ""}${edge.isOverflowEdge ? " is-overflow-edge" : ""}`,
           x1: String(p1.x),
@@ -1769,28 +1933,17 @@
           role: "button",
           tabindex: "0",
           "aria-label": `${edge.label} (${gs.label}${edge.disputed ? ", disputed" : ""})`,
-          onclick: (evt) => {
-            if (evt && evt.stopPropagation) evt.stopPropagation();
-            if (edge.isOverflowEdge) return;
-            store.setInspector({
-              kind: "edge",
-              from: edge.from,
-              to: edge.to,
-              predicate: edge.predicate,
-              grade: edge.grade,
-              label: edge.label,
-              claims: edge.claims || [],
-            });
-          },
+          onclick: openEdge,
+          onkeydown: _onActivateKey(openEdge),
         });
         edgeGroup.appendChild(line);
 
-        // Non-color glyph badge on inferred (◇) / disputed (!) edges or predicate label at high zoom
+        // Non-color certainty glyph on non-overflow edges at mid & high zoom (and inferred/disputed at low zoom)
         const mx = Math.round((p1.x + p2.x) / 2);
         const my = Math.round((p1.y + p2.y) / 2);
-        if (edge.inferred || edge.disputed || tier === "high") {
+        if (!edge.isOverflowEdge && (tier === "mid" || tier === "high" || edge.inferred || edge.disputed)) {
           const badgeText = [
-            edge.inferred ? "◇" : "",
+            CKG.gradeGlyph(edge.grade),
             edge.disputed ? "!" : "",
             tier === "high" ? (edge.verbFwd || edge.predicate) : "",
           ].filter(Boolean).join(" ");
@@ -1844,6 +1997,34 @@
         if (!p) continue;
         const isExpanded = _state.expandedIds.includes(node.id) && !_state.collapsedIds.includes(node.id);
         const isSelected = selectedSet.has(node.id);
+        const activateNode = (evt) => {
+          if (evt && evt.stopPropagation) evt.stopPropagation();
+          if (node.isOverflow) {
+            _pushUndo();
+            if (!_state.expandedIds.includes(node.parentId)) _state.expandedIds.push(node.parentId);
+            const addBatch = (node.hiddenIds || []).slice(0, 6);
+            _state.seedIds = [...new Set(_state.seedIds.concat(addBatch))];
+            renderGraph(container, ctx);
+            return;
+          }
+          if (node.isCluster) {
+            _pushUndo();
+            _state.groupByType = false;
+            renderGraph(container, ctx);
+            return;
+          }
+          if (evt && evt.shiftKey) {
+            const cur = new Set(_state.selectedIds);
+            if (cur.has(node.id)) cur.delete(node.id);
+            else cur.add(node.id);
+            _state.selectedIds = [...cur];
+            renderGraph(container, ctx);
+            return;
+          }
+          _state.selectedIds = [node.id];
+          store.setInspector({ kind: node.kind, id: node.id, label: node.label });
+          renderGraph(container, ctx);
+        };
         const g = svgEl("g", {
           class: `net-node net-fam-${node.family}${node.isSeed ? " is-seed" : ""}${node.isOverflow ? " is-overflow" : ""}${node.isCluster ? " is-cluster" : ""}${isSelected ? " is-selected" : ""}${p.pinned ? " is-pinned" : ""}`,
           transform: `translate(${p.x},${p.y})`,
@@ -1890,35 +2071,8 @@
                 }
               }
             : null,
-          onclick: (evt) => {
-            if (evt && evt.stopPropagation) evt.stopPropagation();
-            if (node.isOverflow) {
-              _pushUndo();
-              if (!_state.expandedIds.includes(node.parentId)) _state.expandedIds.push(node.parentId);
-              // Promote overflow hidden items as seeds so user sees them immediately
-              const addBatch = (node.hiddenIds || []).slice(0, 6);
-              _state.seedIds = [...new Set(_state.seedIds.concat(addBatch))];
-              renderGraph(container, ctx);
-              return;
-            }
-            if (node.isCluster) {
-              _pushUndo();
-              _state.groupByType = false;
-              renderGraph(container, ctx);
-              return;
-            }
-            if (evt && evt.shiftKey) {
-              const cur = new Set(_state.selectedIds);
-              if (cur.has(node.id)) cur.delete(node.id);
-              else cur.add(node.id);
-              _state.selectedIds = [...cur];
-              renderGraph(container, ctx);
-              return;
-            }
-            _state.selectedIds = [node.id];
-            store.setInspector({ kind: node.kind, id: node.id, label: node.label });
-            renderGraph(container, ctx);
-          },
+          onclick: activateNode,
+          onkeydown: _onActivateKey(activateNode),
         });
 
         g.appendChild(svgEl("circle", {
@@ -1962,6 +2116,18 @@
         }
 
         if (!node.isOverflow && !node.isCluster && (node.hasHiddenNeighbors || isExpanded)) {
+          const toggleExpand = (evt) => {
+            if (evt && evt.stopPropagation) evt.stopPropagation();
+            _pushUndo();
+            if (isExpanded) {
+              _state.expandedIds = _state.expandedIds.filter((x) => x !== node.id);
+              if (!_state.collapsedIds.includes(node.id)) _state.collapsedIds.push(node.id);
+            } else {
+              _state.collapsedIds = _state.collapsedIds.filter((x) => x !== node.id);
+              if (!_state.expandedIds.includes(node.id)) _state.expandedIds.push(node.id);
+            }
+            renderGraph(container, ctx);
+          };
           const expBadge = svgEl("g", {
             class: "net-node-expand",
             "data-node-id": node.id,
@@ -1969,18 +2135,8 @@
             tabindex: "0",
             "aria-label": isExpanded ? `Collapse ${node.label}` : `Expand ${node.label}`,
             transform: "translate(14,-14)",
-            onclick: (evt) => {
-              if (evt && evt.stopPropagation) evt.stopPropagation();
-              _pushUndo();
-              if (isExpanded) {
-                _state.expandedIds = _state.expandedIds.filter((x) => x !== node.id);
-                if (!_state.collapsedIds.includes(node.id)) _state.collapsedIds.push(node.id);
-              } else {
-                _state.collapsedIds = _state.collapsedIds.filter((x) => x !== node.id);
-                if (!_state.expandedIds.includes(node.id)) _state.expandedIds.push(node.id);
-              }
-              renderGraph(container, ctx);
-            },
+            onclick: toggleExpand,
+            onkeydown: _onActivateKey(toggleExpand),
           });
           expBadge.appendChild(svgEl("circle", { r: "8", class: "net-expand-bg" }));
           expBadge.appendChild(svgEl("text", { y: "4", "text-anchor": "middle", "font-size": "12", text: isExpanded ? "−" : "+" }));
@@ -2017,13 +2173,14 @@
       const vpH = Math.round(height / Math.max(0.4, _state.zoom));
       const vpX = Math.round((-_state.panX) / Math.max(0.4, _state.zoom));
       const vpY = Math.round((-_state.panY) / Math.max(0.4, _state.zoom));
-      minimap.appendChild(svgEl("rect", {
+      const minimapViewport = svgEl("rect", {
         x: String(vpX),
         y: String(vpY),
         width: String(vpW),
         height: String(vpH),
         class: "net-minimap-viewport",
-      }));
+      });
+      minimap.appendChild(minimapViewport);
 
       const marqueeRect = svgEl("rect", { class: "net-marquee", hidden: true });
       svg.appendChild(marqueeRect);
@@ -2036,7 +2193,14 @@
           if (evt && typeof evt.preventDefault === "function") evt.preventDefault();
           const delta = evt && evt.deltaY > 0 ? -0.15 : 0.15;
           _state.zoom = Math.max(0.4, Math.min(2.4, Number((_state.zoom + delta).toFixed(2))));
-          renderGraph(container, ctx);
+          const z = Math.max(0.4, _state.zoom);
+          viewportG.setAttribute("transform", `translate(${_state.panX},${_state.panY}) scale(${_state.zoom})`);
+          zoomReadout.textContent = `${Math.round(_state.zoom * 100)}%`;
+          canvasSection.setAttribute("data-zoom-tier", zoomTier(_state.zoom));
+          minimapViewport.setAttribute("x", String(Math.round((-_state.panX) / z)));
+          minimapViewport.setAttribute("y", String(Math.round((-_state.panY) / z)));
+          minimapViewport.setAttribute("width", String(Math.round(width / z)));
+          minimapViewport.setAttribute("height", String(Math.round(height / z)));
         },
         onmousedown: (evt) => {
           if (!evt || typeof svg.getBoundingClientRect !== "function") return;
@@ -2242,14 +2406,29 @@
       () => renderGraph(container, ctx)
     );
 
-    const shell = el("div", { class: "net-shell" },
-      header,
-      toolbar,
+    const focalPanel = el("div", {
+      id: "net-mode-panel-focal",
+      role: "tabpanel",
+      "aria-labelledby": "net-mode-tab-focal",
+    },
       facetRow,
       warningBanner,
       canvasSection,
       pivotShelf,
       tableFallback
+    );
+    const hiddenPathsPanel = el("div", {
+      id: "net-mode-panel-paths",
+      role: "tabpanel",
+      "aria-labelledby": "net-mode-tab-paths",
+      hidden: true,
+    });
+
+    const shell = el("div", { class: "net-shell" },
+      header,
+      toolbar,
+      focalPanel,
+      hiddenPathsPanel
     );
     container.replaceChildren(shell);
   }
@@ -2407,7 +2586,7 @@
     const dict = (data && data.dict) || {};
     const meta = (data && data.meta) || null;
     const allFiltered = store.filterRows();
-    const resolved = scopeMode === "selected"
+    const resolved = scopeIds && scopeIds.length
       ? resolveSelectionRows(scopeIds, index, allFiltered, st.showInferred)
       : { rows: allFiltered, bridges: [], scopeKinds: [] };
     const scopedRows = resolved.rows;
@@ -2420,30 +2599,65 @@
       ["incidents", "Incidents"],
     ];
 
-    const lensBar = el("div", { class: "pivot-lens-bar segmented", role: "tablist", "aria-label": "Pivot Shelf lenses" },
-      lenses.map(([key, label]) =>
-        el("button", {
-          type: "button",
-          role: "tab",
-          class: `pivot-lens-btn${_state.pivotLens === key ? " is-active" : ""}`,
-          "data-lens": key,
-          "aria-selected": String(_state.pivotLens === key),
-          text: label,
-          onclick: () => {
-            _state.pivotLens = key;
-            onUpdate();
-          },
-        })
-      )
-    );
+    const activateLens = (nextLens) => {
+      _state.pivotLens = nextLens;
+      onUpdate();
+    };
+    const lensButtons = lenses.map(([key, label]) => {
+      const selected = _state.pivotLens === key;
+      return el("button", {
+        type: "button",
+        role: "tab",
+        id: `pivot-lens-tab-${key}`,
+        class: `pivot-lens-btn${selected ? " is-active" : ""}`,
+        "data-lens": key,
+        "aria-selected": String(selected),
+        "aria-controls": `pivot-lens-panel-${key}`,
+        tabindex: selected ? "0" : "-1",
+        text: label,
+        onclick: () => activateLens(key),
+      });
+    });
+    _wireTablistKeys(lensButtons, (idx) => activateLens(lenses[idx][0]));
+    const lensBar = el("div", { class: "pivot-lens-bar segmented", role: "tablist", "aria-label": "Pivot Shelf lenses" }, lensButtons);
+
+    const csvBtn = el("button", {
+      type: "button",
+      class: "btn btn-ghost btn-sm pivot-csv-btn",
+      text: "CSV",
+      onclick: () => {
+        const csv = toCsv(
+          ["ID", "Date", "Victim", "Named", "Sector", "Country", "Grade"],
+          scopedRows.map((r) => [
+            r.named ? r.id : "anonymous",
+            r.date || "",
+            CKG.victimDisplay(r, dict),
+            r.named ? "true" : "false",
+            r.sector ? dictLabel(r.sector, dict) : "",
+            r.country || "",
+            r.victim_grade || "",
+          ])
+        );
+        Viz.downloadCsv("graph-pivot-incidents.csv", csv);
+      },
+    });
 
     const pinBtn = el("button", {
       type: "button",
       class: "btn btn-sm pivot-pin-btn",
       text: "+ Pin View",
       onclick: () => {
+        const cur = store.getState();
+        const scope = {
+          floor: cur.floor,
+          showInferred: Boolean(cur.showInferred),
+          from: cur.from || null,
+          to: cur.to || null,
+          facets: Object.fromEntries(CKG.FACET_KEYS.map((k) => [k, [...(cur.facets[k] || [])]])),
+          flags: Object.assign({}, cur.flags),
+        };
         const added = store.addPin({
-          id: `pin-graph-${Date.now()}-${store.getState().pins.length}`,
+          id: `pin-graph-${Date.now()}-${cur.pins.length}`,
           title: `Graph · ${lenses.find((l) => l[0] === _state.pivotLens)?.[1] || "View"} (${scopedRows.length} attacks)`,
           mode: "graph",
           subMode: _state.subMode,
@@ -2451,6 +2665,7 @@
           lens: _state.pivotLens,
           seedIds: [..._state.seedIds],
           selectedIds: [..._state.selectedIds],
+          scope,
           scopeCount: scopedRows.length,
           createdAt: new Date().toISOString(),
         });
@@ -2476,91 +2691,119 @@
         )
       : null;
 
-    const body = el("div", { class: "pivot-body" });
-    if (_state.pivotLens === "map") {
-      const counts = {};
-      for (const r of scopedRows) {
-        if (r && r.country) counts[r.country] = (counts[r.country] || 0) + 1;
-      }
-      worldMap(body, {
-        title: "Selected Scope Geography",
-        world: data && data.world,
-        counts,
-        selected: st.facets.country || [],
-        csvFilename: "graph-pivot-map.csv",
-        onCountryClick: (iso2) => store.toggleFacet("country", iso2),
+    const lensPanels = lenses.map(([key]) => {
+      const isActive = _state.pivotLens === key;
+      const body = el("div", {
+        id: `pivot-lens-panel-${key}`,
+        role: "tabpanel",
+        class: "pivot-body",
+        "aria-labelledby": `pivot-lens-tab-${key}`,
+        hidden: !isActive,
       });
-    } else if (_state.pivotLens === "timeline") {
-      monthlyTimeline(body, {
-        title: "Monthly Trend (Selection Scope)",
-        months: _pivotMonthlySeries(scopedRows),
-        lastDate: meta && meta.last_date,
-        csvFilename: "graph-pivot-timeline.csv",
-        onMonthClick: (ym) => store.setDateRange(`${ym}-01`, `${ym}-31`),
-      });
-    } else if (_state.pivotLens === "breakdown") {
-      const counts = new Map();
-      for (const r of scopedRows) {
-        if (!r || !r.sector) continue;
-        counts.set(r.sector, (counts.get(r.sector) || 0) + 1);
-      }
-      const items = [...counts.entries()]
-        .map(([key, count]) => ({ key, label: dictLabel(key, dict), count }))
-        .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-      facetBars(body, {
-        title: "Top Sectors (Selection Scope)",
-        valueLabel: "Sector",
-        items,
-        total: scopedRows.length,
-        selected: st.facets.sector || [],
-        limit: 8,
-        csvFilename: "graph-pivot-sectors.csv",
-        onBarClick: (sectorKey) => store.toggleFacet("sector", sectorKey),
-      });
-    } else if (_state.pivotLens === "matrix") {
-      const secCounts = new Map();
-      const grpCounts = new Map();
-      const values = {};
-      for (const r of scopedRows) {
-        if (!r || !r.sector) continue;
-        secCounts.set(r.sector, (secCounts.get(r.sector) || 0) + 1);
-        for (const g of r.groups || []) {
-          grpCounts.set(g, (grpCounts.get(g) || 0) + 1);
-          if (!values[g]) values[g] = {};
-          values[g][r.sector] = (values[g][r.sector] || 0) + 1;
+      if (!isActive) return body;
+
+      if (key === "map") {
+        const counts = {};
+        for (const r of scopedRows) {
+          if (r && r.country) counts[r.country] = (counts[r.country] || 0) + 1;
         }
+        worldMap(body, {
+          title: "Selected Scope Geography",
+          world: data && data.world,
+          counts,
+          selected: st.facets.country || [],
+          csvFilename: "graph-pivot-map.csv",
+          onCountryClick: (iso2) => store.toggleFacet("country", iso2),
+        });
+      } else if (key === "timeline") {
+        monthlyTimeline(body, {
+          title: "Monthly Trend (Selection Scope)",
+          months: _pivotMonthlySeries(scopedRows),
+          lastDate: meta && meta.last_date,
+          csvFilename: "graph-pivot-timeline.csv",
+          onMonthClick: (ym) => {
+            const end = CKG.monthEndDate(ym);
+            if (end) store.setDateRange(`${ym}-01`, end);
+          },
+        });
+      } else if (key === "breakdown") {
+        const counts = new Map();
+        for (const r of scopedRows) {
+          if (!r || !r.sector) continue;
+          counts.set(r.sector, (counts.get(r.sector) || 0) + 1);
+        }
+        const items = [...counts.entries()]
+          .map(([k, count]) => ({ key: k, label: dictLabel(k, dict), count }))
+          .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+        facetBars(body, {
+          title: "Top Sectors (Selection Scope)",
+          valueLabel: "Sector",
+          items,
+          total: scopedRows.length,
+          selected: st.facets.sector || [],
+          limit: 8,
+          csvFilename: "graph-pivot-sectors.csv",
+          onBarClick: (sectorKey) => store.toggleFacet("sector", sectorKey),
+        });
+      } else if (key === "matrix") {
+        const secCounts = new Map();
+        const grpCounts = new Map();
+        const values = {};
+        for (const r of scopedRows) {
+          if (!r || !r.sector) continue;
+          secCounts.set(r.sector, (secCounts.get(r.sector) || 0) + 1);
+          for (const g of r.groups || []) {
+            grpCounts.set(g, (grpCounts.get(g) || 0) + 1);
+            if (!values[g]) values[g] = {};
+            values[g][r.sector] = (values[g][r.sector] || 0) + 1;
+          }
+        }
+        const topGroups = [...grpCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k]) => ({ key: k, label: dictLabel(k, dict) }));
+        const topSectors = [...secCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k]) => ({ key: k, label: dictLabel(k, dict) }));
+        matrix(body, {
+          title: "Group × Sector Coverage (Selection Scope)",
+          rowLabel: "Group",
+          rows: topGroups,
+          cols: topSectors,
+          values,
+          csvFilename: "graph-pivot-matrix.csv",
+          onCellClick: (gk, sk) => {
+            const cur = store.getState().facets;
+            const gList = cur.group || [];
+            const sList = cur.sector || [];
+            store.setFacetsBatch({
+              group: gList.includes(gk) ? gList.filter((x) => x !== gk) : gList.concat(gk),
+              sector: sList.includes(sk) ? sList.filter((x) => x !== sk) : sList.concat(sk),
+            });
+          },
+        });
+      } else {
+        dataTable(body, {
+          caption: "Matching incidents in Graph Selection Scope",
+          searchable: true,
+          pageSize: 10,
+          rows: scopedRows,
+          initialSort: { key: "date", dir: "desc" },
+          columns: [
+            { key: "date", label: "Date", sortValue: (r) => r.date || "" },
+            {
+              key: "victim",
+              label: "Victim",
+              sortValue: (r) => _pivotVictimText(r, dict),
+              render: (r) => el("span", { class: "pivot-victim-cell" },
+                el("span", { class: `badge grade-${String(r.victim_grade || "claimed").toLowerCase()}`, text: CKG.gradeGlyph(r.victim_grade) }),
+                el("span", { text: ` ${_pivotVictimText(r, dict)}` })
+              ),
+            },
+            { key: "sector", label: "Sector", sortValue: (r) => dictLabel(r.sector, dict), render: (r) => r.sector ? dictLabel(r.sector, dict) : "–" },
+            { key: "country", label: "Country", sortValue: (r) => r.country || "", render: (r) => r.country ? countryName(r.country) : "–" },
+            { key: "victim_grade", label: "Grade", render: (r) => r.victim_grade || "–" },
+          ],
+          onRowClick: (r) => store.setInspector({ kind: "attack", id: r.id, label: _pivotVictimText(r, dict) }),
+        });
       }
-      const topGroups = [...grpCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([key]) => ({ key, label: dictLabel(key, dict) }));
-      const topSectors = [...secCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([key]) => ({ key, label: dictLabel(key, dict) }));
-      matrix(body, {
-        title: "Group × Sector Coverage (Selection Scope)",
-        rowLabel: "Group",
-        rows: topGroups,
-        cols: topSectors,
-        values,
-        csvFilename: "graph-pivot-matrix.csv",
-        onCellClick: (gk, sk) => {
-          store.toggleFacet("group", gk);
-          store.toggleFacet("sector", sk);
-        },
-      });
-    } else {
-      dataTable(body, {
-        caption: "Matching incidents in Graph Selection Scope",
-        searchable: true,
-        pageSize: 10,
-        rows: scopedRows,
-        initialSort: { key: "date", dir: "desc" },
-        columns: [
-          { key: "date", label: "Date", sortValue: (r) => r.date || "" },
-          { key: "victim", label: "Victim", sortValue: (r) => _pivotVictimText(r, dict), render: (r) => _pivotVictimText(r, dict) },
-          { key: "sector", label: "Sector", sortValue: (r) => dictLabel(r.sector, dict), render: (r) => r.sector ? dictLabel(r.sector, dict) : "–" },
-          { key: "country", label: "Country", sortValue: (r) => r.country || "", render: (r) => r.country ? countryName(r.country) : "–" },
-          { key: "victim_grade", label: "Grade", render: (r) => r.victim_grade || "–" },
-        ],
-        onRowClick: (r) => store.setInspector({ kind: "attack", id: r.id, label: _pivotVictimText(r, dict) }),
-      });
-    }
+      return body;
+    });
 
     return el("section", { id: "graph-pivot-shelf", class: "pivot-shelf card", "aria-label": "Coupled Pivot Shelf" },
       el("div", { class: "pivot-head" },
@@ -2569,11 +2812,11 @@
           el("span", { class: "badge mono", text: `${fmt.format(scopedRows.length)} matching ${scopedRows.length === 1 ? "attack" : "attacks"}` }),
           el("span", { class: "card-note", text: scopeMode === "selected" ? `Scope: ${scopeIds.length} selected node${scopeIds.length === 1 ? "" : "s"}` : "Scope: active focal subgraph (Shift-click nodes to narrow)" })
         ),
-        el("div", { class: "pivot-head-actions" }, clearBtn, pinBtn)
+        el("div", { class: "pivot-head-actions" }, clearBtn, csvBtn, pinBtn)
       ),
       lensBar,
       bridgeNotice,
-      body
+      ...lensPanels
     );
   }
 
@@ -2600,6 +2843,8 @@
     layoutCausalLayers,
     layoutForceNeighborhood,
     setSeed,
+    setLayout,
+    setSubMode,
     getSelection,
     setSelection,
     clearSelection,

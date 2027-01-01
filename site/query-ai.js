@@ -215,6 +215,16 @@
     return String(raw || "").trim().replace(/[^A-Za-z0-9._:/\-]/g, "");
   }
 
+  function _stripAnyPrefix(val, prefixes) {
+    let s = String(val || "").trim();
+    for (const pref of prefixes) {
+      if (s.toLowerCase().startsWith(pref)) {
+        return s.slice(pref.length);
+      }
+    }
+    return s;
+  }
+
   function _targetTerm(rel, rawTarget) {
     const t = String(rawTarget || "").trim();
     if (!t) return `?${rel.varName}`;
@@ -225,30 +235,45 @@
     if (!clean) return `?${rel.varName}`;
     if (/^https?:\/\//.test(clean)) return `<${clean}>`;
     if (rel.kind === "sector") {
-      const slug = clean.replace(/^sector\//, "");
+      const slug = _stripAnyPrefix(clean, ["sector/"]);
       return `<${VOCAB_BASE}sector/${slug}>`;
     }
     if (rel.kind === "ai_role") {
-      const slug = clean.replace(/^ai-role\//, "");
+      const slug = _stripAnyPrefix(clean, ["ai-role/"]);
       return `<${VOCAB_BASE}ai-role/${slug}>`;
     }
     if (rel.kind === "entry") {
-      const slug = clean.replace(/^entry-point\//, "");
+      const slug = _stripAnyPrefix(clean, ["entry-point/"]);
       return `<${VOCAB_BASE}entry-point/${slug}>`;
     }
     if (rel.kind === "group") {
-      const slug = clean.replace(/^group\//, "");
+      const slug = _stripAnyPrefix(clean, ["group/"]);
       return `<${ID_BASE}group/${slug}>`;
     }
-    if (rel.kind === "vuln") return `<${ID_BASE}vuln/${clean}>`;
-    if (rel.kind === "package") {
-      const slug = clean.replace(/^pkg\//, "");
-      return `<${ID_BASE}pkg/${slug}>`;
+    if (rel.kind === "vuln") {
+      const slug = _stripAnyPrefix(clean, ["vulnerability/", "vuln/"]);
+      return `<${ID_BASE}vulnerability/${slug}>`;
     }
-    if (rel.kind === "technique") return `<${ID_BASE}technique/${clean}>`;
-    if (rel.kind === "mitigation") return `<${ID_BASE}mitigation/${clean}>`;
-    if (rel.kind === "weakness") return `<${ID_BASE}weakness/${clean}>`;
-    if (rel.kind === "campaign") return `<${ID_BASE}campaign/${clean}>`;
+    if (rel.kind === "package") {
+      const slug = _stripAnyPrefix(clean, ["package/", "pkg/"]);
+      return `<${ID_BASE}package/${slug}>`;
+    }
+    if (rel.kind === "technique") {
+      const slug = _stripAnyPrefix(clean, ["technique/"]);
+      return `<${ID_BASE}technique/${slug}>`;
+    }
+    if (rel.kind === "mitigation") {
+      const slug = _stripAnyPrefix(clean, ["mitigation/"]);
+      return `<${ID_BASE}mitigation/${slug}>`;
+    }
+    if (rel.kind === "weakness") {
+      const slug = _stripAnyPrefix(clean, ["weakness/"]);
+      return `<${ID_BASE}weakness/${slug}>`;
+    }
+    if (rel.kind === "campaign") {
+      const slug = _stripAnyPrefix(clean, ["campaign/"]);
+      return `<${ID_BASE}campaign/${slug}>`;
+    }
     return `<${ID_BASE}${clean}>`;
   }
 
@@ -270,6 +295,21 @@
     for (const clause of p.clauses) {
       const rel = RELATIONS[clause.rel];
       if (!rel) continue;
+      if (rel.attachVar === "group" && rootMeta.id === "Attack" && !definedVars.has("group")) {
+        const bridgeTriple = `${rootVar} <${NS_BASE}attackedBy> ?group`;
+        if (guarded) {
+          claimSeq++;
+          const bcv = `?c${claimSeq}`;
+          const bgv = `?g${claimSeq}`;
+          claimVars.push(bcv);
+          lines.push(`  GRAPH ${bcv} { ${bridgeTriple} }`);
+          lines.push(`  ${bcv} <${NS_BASE}evidenceGrade> ${bgv} .`);
+          lines.push(`  FILTER (${bgv} IN (${gradeFilterExpr}))`);
+        } else {
+          lines.push(`  ${bridgeTriple} .`);
+        }
+        definedVars.add("group");
+      }
       const subjName = rel.attachVar && definedVars.has(rel.attachVar) ? rel.attachVar : rootMeta.varName;
       const subjVar = `?${subjName}`;
       const hasLiteralTarget = Boolean(String(clause.target || "").trim());
@@ -473,6 +513,16 @@
     return out;
   }
 
+  function _assignClauseKeys(clauses) {
+    const counts = new Map();
+    return clauses.map((c) => {
+      if (c.mode === "excluding" || !RELATIONS[c.rel]) return null;
+      const n = (counts.get(c.rel) || 0) + 1;
+      counts.set(c.rel, n);
+      return n === 1 ? c.rel : `${c.rel}_${n}`;
+    });
+  }
+
   function evaluatePattern(pattern, data, opts = {}) {
     const p = _clonePattern(pattern);
     const floor = opts.floor || "claimed";
@@ -481,30 +531,51 @@
     const rows = (data && data.rows) || [];
     const entities = (data && data.entities) || {};
 
+    const clauseKeys = _assignClauseKeys(p.clauses);
+    const unboundDims = [];
+    for (let i = 0; i < p.clauses.length; i++) {
+      const c = p.clauses[i];
+      const key = clauseKeys[i];
+      if (key && !String(c.target || "").trim()) {
+        unboundDims.push({ key, rel: c.rel, label: dictLabel(c.rel) });
+      }
+    }
+
     let resultRows = [];
     let columns = [];
     let totalCount = 0;
 
     if (p.rootClass === "Attack") {
       totalCount = rows.length;
+      const extraCols = [];
+      for (let i = 0; i < p.clauses.length; i++) {
+        const key = clauseKeys[i];
+        if (!key) continue;
+        const c = p.clauses[i];
+        const baseLbl = dictLabel(c.rel);
+        extraCols.push({ key, label: key === c.rel ? baseLbl : `${baseLbl} (${key.split("_").pop()})` });
+      }
       columns = [
         { key: "victim", label: "Victim" },
         { key: "date", label: "Date" },
         { key: "grade", label: "Grade" },
-        ...p.clauses
-          .filter((c) => c.mode !== "excluding" && RELATIONS[c.rel])
-          .map((c) => ({ key: c.rel, label: dictLabel(c.rel) })),
+        ...extraCols,
       ];
       for (const r of rows) {
         if (!_gradePasses(r.victim_grade, floor, showInferred)) continue;
         let ok = true;
         const extras = {};
-        for (const clause of p.clauses) {
+        const multiVals = {};
+        for (let i = 0; i < p.clauses.length; i++) {
+          const clause = p.clauses[i];
           const res = _evalAttackClauseValues(r, clause, entities, floor, showInferred);
           if (clause.mode === "where" && !res.ok) { ok = false; break; }
           if (clause.mode === "excluding" && res.ok) { ok = false; break; }
-          if (clause.mode !== "excluding") {
-            extras[clause.rel] = res.values.map((v) => (clause.rel === "country" ? countryName(v) : dictLabel(v, dict))).join(", ");
+          const key = clauseKeys[i];
+          if (key) {
+            const labels = res.values.map((v) => (clause.rel === "country" ? countryName(v) : dictLabel(v, dict)));
+            extras[key] = labels.join(", ");
+            multiVals[key] = labels;
           }
         }
         if (!ok) continue;
@@ -515,6 +586,7 @@
           date: r.date || "",
           grade: r.victim_grade || "",
           _raw: r,
+          _multiVals: multiVals,
         }, extras));
       }
     } else if (p.rootClass === "Package") {
@@ -529,16 +601,21 @@
       for (const [pid, pm] of pkgs) {
         const vulns = Array.isArray(pm.vulns) ? pm.vulns : [];
         let ok = true;
-        for (const c of p.clauses) {
+        const multiVals = {};
+        for (let i = 0; i < p.clauses.length; i++) {
+          const c = p.clauses[i];
           const target = String(c.target || "").trim();
+          const key = clauseKeys[i];
           if (c.rel === "affectedByVuln") {
             const matched = vulns.filter((v) => _normMatch(v, target, ""));
             if (c.mode === "where" && !matched.length) ok = false;
             if (c.mode === "excluding" && matched.length) ok = false;
+            if (key) multiVals[key] = matched;
           } else if (c.rel === "exploitedBy") {
             const hasExploit = vulns.some((v) => exploitedVulns.has(v));
             if (c.mode === "where" && !hasExploit) ok = false;
             if (c.mode === "excluding" && hasExploit) ok = false;
+            if (key) multiVals[key] = hasExploit ? ["Exploited"] : [];
           }
         }
         if (!ok) continue;
@@ -547,6 +624,7 @@
           name: pm.name || dictLabel(pid, dict),
           ecosystem: pm.ecosystem || "",
           vulns: vulns.join(", "),
+          _multiVals: multiVals,
         });
       }
     } else if (p.rootClass === "AttackerGroup") {
@@ -572,16 +650,31 @@
           ? Object.entries(gm.cves).filter(([, g]) => _gradePasses(g, floor, showInferred)).map(([v]) => v)
           : [];
         let ok = true;
-        for (const c of p.clauses) {
+        const multiVals = {};
+        for (let i = 0; i < p.clauses.length; i++) {
+          const c = p.clauses[i];
           const target = String(c.target || "").trim();
+          const key = clauseKeys[i];
+          let vals = [];
           let matched = false;
-          if (c.rel === "usesTechnique") matched = techs.some((t) => _normMatch(t, target, ""));
-          else if (c.rel === "mitigatedBy") matched = mits.some((m) => _normMatch(m, target, ""));
-          else if (c.rel === "rebrandOf") matched = rebrands.some((r) => _normMatch(r, target, "group/"));
-          else if (c.rel === "exploits") matched = cves.some((v) => _normMatch(v, target, ""));
-          else matched = true;
+          if (c.rel === "usesTechnique") {
+            vals = techs.filter((t) => _normMatch(t, target, ""));
+            matched = vals.length > 0;
+          } else if (c.rel === "mitigatedBy") {
+            vals = mits.filter((m) => _normMatch(m, target, ""));
+            matched = vals.length > 0;
+          } else if (c.rel === "rebrandOf") {
+            vals = rebrands.filter((r) => _normMatch(r, target, "group/")).map((r) => dictLabel(r, dict));
+            matched = vals.length > 0;
+          } else if (c.rel === "exploits") {
+            vals = cves.filter((v) => _normMatch(v, target, ""));
+            matched = vals.length > 0;
+          } else {
+            matched = true;
+          }
           if (c.mode === "where" && !matched) ok = false;
           if (c.mode === "excluding" && matched) ok = false;
+          if (key) multiVals[key] = vals;
         }
         if (!ok) continue;
         resultRows.push({
@@ -590,6 +683,7 @@
           techniques: techs.join(", "),
           mitigations: mits.join(", "),
           rebrandOf: rebrands.map((r) => dictLabel(r, dict)).join(", "),
+          _multiVals: multiVals,
         });
       }
     } else if (p.rootClass === "Vulnerability") {
@@ -605,20 +699,33 @@
         const pkgs = Array.isArray(vm.packages) ? vm.packages : [];
         const exploited = exploitedVulns.has(vid);
         let ok = true;
-        for (const c of p.clauses) {
+        const multiVals = {};
+        for (let i = 0; i < p.clauses.length; i++) {
+          const c = p.clauses[i];
           const target = String(c.target || "").trim();
+          const key = clauseKeys[i];
+          let vals = [];
           let matched = true;
-          if (c.rel === "affectsPackage") matched = pkgs.some((pk) => _normMatch(pk, target, "pkg/"));
-          else if (c.rel === "exploitedBy") matched = exploited;
-          else if (c.rel === "weakness") matched = Array.isArray(vm.cwe) && vm.cwe.some((w) => _normMatch(w, target, ""));
+          if (c.rel === "affectsPackage") {
+            vals = pkgs.filter((pk) => _normMatch(pk, target, "pkg/")).map((pk) => dictLabel(pk, dict));
+            matched = vals.length > 0;
+          } else if (c.rel === "exploitedBy") {
+            matched = exploited;
+            vals = exploited ? ["Yes"] : [];
+          } else if (c.rel === "weakness") {
+            vals = Array.isArray(vm.cwe) ? vm.cwe.filter((w) => _normMatch(w, target, "")) : [];
+            matched = vals.length > 0;
+          }
           if (c.mode === "where" && !matched) ok = false;
           if (c.mode === "excluding" && matched) ok = false;
+          if (key) multiVals[key] = vals;
         }
         if (!ok) continue;
         resultRows.push({
           id: vid,
           packages: pkgs.map((pk) => dictLabel(pk, dict)).join(", "),
           exploited: exploited ? "Yes" : "No",
+          _multiVals: multiVals,
         });
       }
     } else if (p.rootClass === "Technique") {
@@ -632,15 +739,19 @@
       for (const [tid, tm] of techs) {
         const mits = Array.isArray(tm.mitigations) ? tm.mitigations : [];
         let ok = true;
-        for (const c of p.clauses) {
+        const multiVals = {};
+        for (let i = 0; i < p.clauses.length; i++) {
+          const c = p.clauses[i];
+          const key = clauseKeys[i];
           if (c.rel === "mitigatedBy") {
-            const matched = mits.some((m) => _normMatch(m, c.target, ""));
-            if (c.mode === "where" && !matched) ok = false;
-            if (c.mode === "excluding" && matched) ok = false;
+            const matched = mits.filter((m) => _normMatch(m, c.target, ""));
+            if (c.mode === "where" && !matched.length) ok = false;
+            if (c.mode === "excluding" && matched.length) ok = false;
+            if (key) multiVals[key] = matched;
           }
         }
         if (!ok) continue;
-        resultRows.push({ id: tid, name: tm.name || tid, mitigations: mits.join(", ") });
+        resultRows.push({ id: tid, name: tm.name || tid, mitigations: mits.join(", "), _multiVals: multiVals });
       }
     } else if (p.rootClass === "Mitigation") {
       const mits = Object.entries(entities.mitigations || {});
@@ -656,15 +767,19 @@
           .filter(([, tm]) => Array.isArray(tm.mitigations) && tm.mitigations.includes(mid))
           .map(([tid]) => tid);
         let ok = true;
-        for (const c of p.clauses) {
+        const multiVals = {};
+        for (let i = 0; i < p.clauses.length; i++) {
+          const c = p.clauses[i];
+          const key = clauseKeys[i];
           if (c.rel === "mitigates") {
-            const matched = covers.some((t) => _normMatch(t, c.target, ""));
-            if (c.mode === "where" && !matched) ok = false;
-            if (c.mode === "excluding" && matched) ok = false;
+            const matched = covers.filter((t) => _normMatch(t, c.target, ""));
+            if (c.mode === "where" && !matched.length) ok = false;
+            if (c.mode === "excluding" && matched.length) ok = false;
+            if (key) multiVals[key] = matched;
           }
         }
         if (!ok) continue;
-        resultRows.push({ id: mid, name: mm.name || mid, techniques: covers.join(", ") });
+        resultRows.push({ id: mid, name: mm.name || mid, techniques: covers.join(", "), _multiVals: multiVals });
       }
     } else if (p.rootClass === "Campaign") {
       const refCamps = Object.entries((entities && entities.campaigns) || {});
@@ -673,30 +788,111 @@
         : [];
       const allCamps = refCamps.concat(propCamps);
       totalCount = allCamps.length;
+      const extraCols = [];
+      for (let i = 0; i < p.clauses.length; i++) {
+        const key = clauseKeys[i];
+        if (!key) continue;
+        const c = p.clauses[i];
+        const baseLbl = dictLabel(c.rel);
+        extraCols.push({ key, label: key === c.rel ? baseLbl : `${baseLbl} (${key.split("_").pop()})` });
+      }
       columns = [
         { key: "id", label: "Campaign" },
         { key: "name", label: "Name" },
         { key: "grade", label: "Source" },
+        ...extraCols,
       ];
       for (const [cid, cm] of allCamps) {
-        resultRows.push({ id: cid, name: cm.name || dictLabel(cid, dict), grade: cm.inferred ? "inferred" : "attributed" });
+        const cGroups = Array.isArray(cm.groups) ? cm.groups : [];
+        const cTechs = Array.isArray(cm.techniques) ? cm.techniques : [];
+        const cVulns = Array.isArray(cm.vulns)
+          ? cm.vulns
+          : (cm.cves && typeof cm.cves === "object"
+              ? Object.entries(cm.cves).filter(([, g]) => _gradePasses(g, floor, showInferred)).map(([v]) => v)
+              : []);
+        const cAi = Array.isArray(cm.ai_roles) ? cm.ai_roles : [];
+        let ok = true;
+        const extras = {};
+        const multiVals = {};
+        for (let i = 0; i < p.clauses.length; i++) {
+          const c = p.clauses[i];
+          const target = String(c.target || "").trim();
+          const key = clauseKeys[i];
+          let vals = [];
+          let matched = false;
+          if (c.rel === "usesTechnique") {
+            vals = cTechs.filter((t) => _normMatch(t, target, ""));
+            matched = vals.length > 0;
+          } else if (c.rel === "exploits") {
+            vals = cVulns.filter((v) => _normMatch(v, target, ""));
+            matched = vals.length > 0;
+          } else if (c.rel === "aiRole") {
+            vals = cAi.filter((a) => _normMatch(a, target, "ai-role/")).map((a) => dictLabel(a, dict));
+            matched = vals.length > 0;
+          } else if (c.rel === "attackedBy" || c.rel === "partOf") {
+            vals = cGroups.filter((g) => _normMatch(g, target, "group/")).map((g) => dictLabel(g, dict));
+            matched = vals.length > 0;
+          } else {
+            matched = true;
+          }
+          if (c.mode === "where" && !matched) ok = false;
+          if (c.mode === "excluding" && matched) ok = false;
+          if (key) {
+            extras[key] = vals.join(", ");
+            multiVals[key] = vals;
+          }
+        }
+        if (!ok) continue;
+        resultRows.push(Object.assign({
+          id: cid,
+          name: cm.name || dictLabel(cid, dict),
+          grade: cm.inferred ? "inferred" : "attributed",
+          _multiVals: multiVals,
+        }, extras));
       }
     }
 
     if (p.groupBy) {
-      const dimClause = p.clauses.find((c) => c.mode !== "excluding" && RELATIONS[c.rel]);
-      const dimKey = dimClause ? dimClause.rel : (columns[1] ? columns[1].key : columns[0].key);
-      const counts = new Map();
+      const dims = unboundDims.length
+        ? unboundDims
+        : [{ key: (columns[1] ? columns[1].key : columns[0].key), label: (columns[1] ? columns[1].label : "Group") }];
+      const comboSets = new Map(); // sig -> { valuesObj, ids: Set }
       for (const row of resultRows) {
-        const rawVal = row[dimKey] || "(none)";
-        counts.set(rawVal, (counts.get(rawVal) || 0) + 1);
+        const dimArrays = dims.map((d) => {
+          const mv = row._multiVals && Array.isArray(row._multiVals[d.key]) ? row._multiVals[d.key] : null;
+          if (mv && mv.length) return [...new Set(mv)];
+          const fallback = row[d.key];
+          if (fallback != null && String(fallback) !== "") return [String(fallback)];
+          return ["(none)"];
+        });
+        // Cartesian product across projected unbound variables to mirror SPARQL bindings.
+        let combos = [{}];
+        for (let i = 0; i < dims.length; i++) {
+          const d = dims[i];
+          const vals = dimArrays[i];
+          const next = [];
+          for (const base of combos) {
+            for (const v of vals) {
+              next.push(Object.assign({}, base, { [d.key]: v }));
+            }
+          }
+          combos = next;
+        }
+        for (const combo of combos) {
+          const sig = dims.map((d) => String(combo[d.key])).join("\u001f");
+          if (!comboSets.has(sig)) comboSets.set(sig, { combo, ids: new Set() });
+          comboSets.get(sig).ids.add(row.id);
+        }
       }
-      const groupedRows = [...counts.entries()]
-        .map(([value, count]) => ({ id: value, value, count }))
+      const groupedRows = [...comboSets.entries()]
+        .map(([sig, entry]) => {
+          const displayVal = dims.map((d) => entry.combo[d.key]).join(" · ");
+          return Object.assign({ id: sig, value: displayVal, count: entry.ids.size }, entry.combo);
+        })
         .sort((a, b) => b.count - a.count || String(a.value).localeCompare(String(b.value)));
       return {
         columns: [
-          { key: "value", label: dimClause ? dictLabel(dimClause.rel) : "Group" },
+          ...dims.map((d) => ({ key: d.key, label: d.label })),
           { key: "count", label: "COUNT(DISTINCT)", numeric: true },
         ],
         rows: groupedRows,
@@ -739,7 +935,7 @@
 
   function _resolveSparqlUrl(cfg) {
     const raw = (cfg && cfg.sparql) || "/sparql";
-    return String(raw).trim() || "/sparql";
+    return CKG.safeEndpointUrl(String(raw).trim()) || "/sparql";
   }
 
   function _sparqlHandoffUrl(cfg, sparql) {
@@ -1080,11 +1276,12 @@
 
   function resolveMcpUrl(cfg) {
     const raw = cfg && cfg.sparql ? String(cfg.sparql).trim() : "";
-    if (raw && /^https?:\/\//i.test(raw)) {
-      const cleaned = raw.replace(/\/sparql\/?$/i, "/mcp");
-      if (cleaned !== raw) return cleaned;
+    const checked = raw ? CKG.safeEndpointUrl(raw) : null;
+    if (checked && /^https?:\/\//i.test(checked)) {
+      const cleaned = checked.replace(/\/sparql\/?$/i, "/mcp");
+      if (cleaned !== checked) return safeUrl(cleaned) || DEFAULT_MCP_URL;
       try {
-        return new URL(raw).origin + "/mcp";
+        return safeUrl(new URL(checked).origin + "/mcp") || DEFAULT_MCP_URL;
       } catch {
         return DEFAULT_MCP_URL;
       }
@@ -1093,15 +1290,15 @@
   }
 
   function resolveSpaceOrigin(cfg) {
-    const ask = cfg && cfg.ask;
-    if (typeof ask === "string" && /^https?:\/\//i.test(ask)) {
+    const ask = cfg && typeof cfg.ask === "string" ? CKG.safeEndpointUrl(cfg.ask) : null;
+    if (ask && /^https?:\/\//i.test(ask)) {
       try { return new URL(ask).origin; } catch { /* ignore */ }
     }
-    const sparql = cfg && cfg.sparql;
-    if (typeof sparql === "string" && /^https?:\/\//i.test(sparql)) {
+    const sparql = cfg && typeof cfg.sparql === "string" ? CKG.safeEndpointUrl(cfg.sparql) : null;
+    if (sparql && /^https?:\/\//i.test(sparql)) {
       try { return new URL(sparql).origin; } catch { /* ignore */ }
     }
-    if (typeof ask === "string" && ask.startsWith("/")) return "";
+    if (ask && ask.startsWith("/")) return "";
     return DEFAULT_SPACE_ORIGIN;
   }
 
@@ -1153,6 +1350,22 @@
     if (!Array.isArray(rawList)) return [];
     const out = [];
     for (const item of rawList) {
+      if (typeof item === "string") {
+        const s = item.trim();
+        if (!s) continue;
+        const safe = safeUrl(s);
+        if (safe) {
+          out.push({ title: s, url: safe });
+        } else if (
+          /^(https?:|javascript:|data:|vbscript:|file:|\/\/)/i.test(s)
+          || /\.(onion|i2p)(\/|$|\?|#)/i.test(s)
+        ) {
+          continue;
+        } else {
+          out.push({ title: s, url: null, token: true });
+        }
+        continue;
+      }
       if (!item || typeof item !== "object") continue;
       const safe = safeUrl(item.url || item.href || "");
       if (!safe) continue;
@@ -1168,6 +1381,10 @@
     if (!cfg || !cfg.ask) {
       return { ok: false, error: "Live Ask agent is not enabled on this static host." };
     }
+    const askUrl = CKG.safeEndpointUrl(String(cfg.ask));
+    if (!askUrl) {
+      return { ok: false, error: "Unsafe Ask endpoint URL rejected." };
+    }
     const q = String(question || "").trim().slice(0, 1000);
     if (!q) return { ok: false, error: "Enter a question first." };
     const fn = fetchFn || (typeof fetch === "function" ? fetch : null);
@@ -1178,7 +1395,7 @@
     if (tok) headers["X-HF-Token"] = tok;
 
     try {
-      const res = await fn(String(cfg.ask), {
+      const res = await fn(askUrl, {
         method: "POST",
         headers,
         body: JSON.stringify({ question: q }),
@@ -1314,7 +1531,9 @@
           ? el("ul", { class: "ask-citations" },
               result.citations.map((c) =>
                 el("li", null,
-                  el("a", { href: c.url, target: "_blank", rel: "noopener noreferrer", text: c.title })
+                  c.url
+                    ? el("a", { href: c.url, target: "_blank", rel: "noopener noreferrer", text: c.title })
+                    : el("span", { class: "badge badge-subtle mono", text: c.title })
                 )
               )
             )
@@ -1456,26 +1675,39 @@
 
   let _editingPinId = null;
 
-  function _pinFilteredRows(pin, allRows) {
+  function _pinFilteredRows(pin, allRows, data) {
     const scope = (pin && pin.scope && typeof pin.scope === "object") ? pin.scope : null;
-    if (!scope) return allRows;
-    const temp = CKG.createStore(allRows);
-    if (scope.floor) temp.setFloor(scope.floor);
-    if (scope.showInferred != null) temp.setShowInferred(Boolean(scope.showInferred));
-    if (scope.from || scope.to) temp.setDateRange(scope.from || null, scope.to || null);
-    if (scope.facets && typeof scope.facets === "object") {
-      for (const k of CKG.FACET_KEYS) {
-        if (Array.isArray(scope.facets[k]) && scope.facets[k].length) {
-          temp.setFacet(k, scope.facets[k]);
+    let scopedRows = allRows;
+    if (scope) {
+      const temp = CKG.createStore(allRows);
+      if (scope.floor) temp.setFloor(scope.floor);
+      if (scope.showInferred != null) temp.setShowInferred(Boolean(scope.showInferred));
+      if (scope.from || scope.to) temp.setDateRange(scope.from || null, scope.to || null);
+      if (scope.facets && typeof scope.facets === "object") {
+        for (const k of CKG.FACET_KEYS) {
+          if (Array.isArray(scope.facets[k]) && scope.facets[k].length) {
+            temp.setFacet(k, scope.facets[k]);
+          }
         }
       }
+      if (scope.flags && typeof scope.flags === "object") {
+        for (const fk of CKG.FLAG_KEYS) {
+          if (scope.flags[fk]) temp.setFlag(fk, true);
+        }
+      }
+      scopedRows = temp.filterRows();
     }
-    if (scope.flags && typeof scope.flags === "object") {
-      for (const fk of CKG.FLAG_KEYS) {
-        if (scope.flags[fk]) temp.setFlag(fk, true);
+    if (pin && pin.mode === "graph" && CKG.Network && typeof CKG.Network.resolveSelectionRows === "function") {
+      const selIds = (Array.isArray(pin.selectedIds) && pin.selectedIds.length)
+        ? pin.selectedIds
+        : (Array.isArray(pin.seedIds) && pin.seedIds.length ? pin.seedIds : null);
+      if (selIds && selIds.length) {
+        const showInf = Boolean(scope && scope.showInferred);
+        const idx = CKG.Network.buildGraphIndex(data || { rows: scopedRows }, { rows: scopedRows, showInferred: showInf });
+        return CKG.Network.resolveSelectionRows(selIds, idx, scopedRows, showInf).rows;
       }
     }
-    return temp.filterRows();
+    return scopedRows;
   }
 
   function _buildMonthlySeriesForPin(rows) {
@@ -1536,7 +1768,10 @@
       Viz.monthlyTimeline(host, {
         months: _buildMonthlySeriesForPin(rows),
         lastDate: meta && meta.last_date,
-        onMonthClick: (ym) => store.setDateRange(`${ym}-01`, `${ym}-31`),
+        onMonthClick: (ym) => {
+          const end = CKG.monthEndDate(ym);
+          if (end) store.setDateRange(`${ym}-01`, end);
+        },
       });
     } else if (lens === "matrix") {
       const secCounts = new Map();
@@ -1559,8 +1794,13 @@
         cols: topSectors,
         values,
         onCellClick: (gk, sk) => {
-          store.toggleFacet("group", gk);
-          store.toggleFacet("sector", sk);
+          const cur = store.getState().facets;
+          const gList = cur.group || [];
+          const sList = cur.sector || [];
+          store.setFacetsBatch({
+            group: gList.includes(gk) ? gList.filter((x) => x !== gk) : gList.concat(gk),
+            sector: sList.includes(sk) ? sList.filter((x) => x !== sk) : sList.concat(sk),
+          });
         },
       });
     } else if (lens === "incidents") {
@@ -1572,7 +1812,15 @@
         initialSort: { key: "date", dir: "desc" },
         columns: [
           { key: "date", label: "Date", sortValue: (r) => r.date || "" },
-          { key: "victim", label: "Victim", sortValue: (r) => _victimDisplay(r, dict), render: (r) => _victimDisplay(r, dict) },
+          {
+            key: "victim",
+            label: "Victim",
+            sortValue: (r) => _victimDisplay(r, dict),
+            render: (r) => el("span", { class: "pin-victim-cell" },
+              el("span", { class: `badge grade-${String(r.victim_grade || "claimed").toLowerCase()}`, text: CKG.gradeGlyph(r.victim_grade) }),
+              el("span", { text: ` ${_victimDisplay(r, dict)}` })
+            ),
+          },
           { key: "sector", label: "Sector", sortValue: (r) => dictLabel(r.sector, dict), render: (r) => r.sector ? dictLabel(r.sector, dict) : "–" },
           { key: "victim_grade", label: "Grade", render: (r) => r.victim_grade || "–" },
         ],
@@ -1617,23 +1865,40 @@
 
   function _restorePinScope(pin, store) {
     const scope = (pin && pin.scope && typeof pin.scope === "object") ? pin.scope : null;
+    // Always reset pre-existing facets, flags, and date range before applying saved scope.
+    const nextFacets = Object.fromEntries(CKG.FACET_KEYS.map((k) => [k, []]));
+    if (scope && scope.facets && typeof scope.facets === "object") {
+      for (const k of CKG.FACET_KEYS) {
+        nextFacets[k] = Array.isArray(scope.facets[k]) ? [...scope.facets[k]] : [];
+      }
+    }
+    store.setFacetsBatch(nextFacets);
+    for (const fk of CKG.FLAG_KEYS) {
+      store.setFlag(fk, Boolean(scope && scope.flags && scope.flags[fk]));
+    }
     if (scope) {
       if (scope.floor) store.setFloor(scope.floor);
       if (scope.showInferred != null) store.setShowInferred(Boolean(scope.showInferred));
       store.setDateRange(scope.from || null, scope.to || null);
-      if (scope.facets && typeof scope.facets === "object") {
-        for (const k of CKG.FACET_KEYS) {
-          store.setFacet(k, Array.isArray(scope.facets[k]) ? scope.facets[k] : []);
-        }
-      }
-      if (scope.flags && typeof scope.flags === "object") {
-        for (const fk of CKG.FLAG_KEYS) {
-          store.setFlag(fk, Boolean(scope.flags[fk]));
-        }
-      }
+    } else {
+      store.setDateRange(null, null);
     }
     if (pin && pin.pattern) {
       _builderState = _clonePattern(pin.pattern);
+    }
+    if (pin && pin.mode === "graph" && CKG.Network) {
+      if (Array.isArray(pin.seedIds) && pin.seedIds.length && typeof CKG.Network.setSeed === "function") {
+        CKG.Network.setSeed(pin.seedIds);
+      }
+      if (Array.isArray(pin.selectedIds) && typeof CKG.Network.setSelection === "function") {
+        CKG.Network.setSelection(pin.selectedIds);
+      }
+      if (pin.layout && typeof CKG.Network.setLayout === "function") {
+        CKG.Network.setLayout(pin.layout);
+      }
+      if (pin.subMode && typeof CKG.Network.setSubMode === "function") {
+        CKG.Network.setSubMode(pin.subMode);
+      }
     }
     const targetMode = (pin && pin.mode) || "pulse";
     const targetSub = (pin && (pin.subview || pin.subMode)) || null;
@@ -1719,7 +1984,7 @@
     }
 
     const cards = pins.map((pin) => {
-      const pinRows = _pinFilteredRows(pin, allRows);
+      const pinRows = _pinFilteredRows(pin, allRows, data);
       const isSpan2 = Number(pin.span) === 2;
       const isEditing = _editingPinId === pin.id;
 
@@ -1906,18 +2171,24 @@
     );
 
     const subtabs = _buildSubtabs(activeId, ctx.store);
-    const subpanel = el("div", {
-      id: `qa-subpanel-${activeId}`,
-      role: "tabpanel",
-      class: "qa-subpanel",
-      "aria-labelledby": `qa-subtab-${activeId}`,
+    const subpanels = SUBVIEWS.map((sv) => {
+      const isActive = sv.id === activeId;
+      const panelEl = el("div", {
+        id: `qa-subpanel-${sv.id}`,
+        role: "tabpanel",
+        class: "qa-subpanel",
+        "aria-labelledby": `qa-subtab-${sv.id}`,
+        hidden: !isActive,
+      });
+      if (isActive) {
+        if (sv.id === "ask") _renderAskView(panelEl, ctx);
+        else if (sv.id === "pinboard") _renderPinboardView(panelEl, ctx);
+        else _renderBuilderView(panelEl, ctx);
+      }
+      return panelEl;
     });
 
-    if (activeId === "ask") _renderAskView(subpanel, ctx);
-    else if (activeId === "pinboard") _renderPinboardView(subpanel, ctx);
-    else _renderBuilderView(subpanel, ctx);
-
-    container.replaceChildren(header, subtabs, subpanel);
+    container.replaceChildren(header, subtabs, ...subpanels);
 
     if (activeId === "ask" && st.subview === "ask" && _scrolledAskFor !== ctx.store) {
       _scrolledAskFor = ctx.store;
