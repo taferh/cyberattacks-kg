@@ -34,3 +34,39 @@ Converters: `attack-stix` (MITRE ATT&CK bundle: groups, techniques, software, mi
 named in descriptions), `misp-threat-actor` (MISP galaxy), `kev` (CISA KEV), `cvelist` (CVE List records),
 `epss` (FIRST EPSS scores), `rlive-groups` and `rlive-press` (ransomware.live's free API), `hhs-breach`,
 `leaksite` (leak-site tracker listings; graded `claimed`, links to leak sites are never stored).
+
+## Model Context Protocol (MCP)
+
+`cyberattacks-kg` exposes a read-only MCP Endpoint (stateless Streamable HTTP and local `stdio`, ADR 0049) with tools for entity search, provenance-graded dossiers, path finding, attack aggregations, conflict inspection, schema discovery, and validated read-only `query_sparql`.
+
+### Remote Streamable HTTP (`/mcp`)
+
+Point any MCP client at your deployed Space URL (`https://<space-host>/mcp`):
+
+```json
+{
+  "mcpServers": {
+    "cyberattacks-kg": {
+      "url": "https://<space-host>/mcp"
+    }
+  }
+}
+```
+
+### Local `stdio`
+
+Run against downloaded dataset views (`--data-dir`) or a live SPARQL endpoint (`--endpoint`):
+
+```json
+{
+  "mcpServers": {
+    "cyberattacks-kg": {
+      "command": "cyberkg-mcp",
+      "args": ["--data-dir", "path/to/views"]
+    }
+  }
+}
+```
+
+Without console script installation, run `python -m cyberkg.mcp_server --endpoint http://localhost:7001`.
+

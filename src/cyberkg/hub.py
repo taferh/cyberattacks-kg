@@ -96,7 +96,8 @@ def _space_readme(dataset: str) -> bytes:
         "license: mit\n"
         "short_description: Cyberattacks since 2020 as a knowledge graph, with evidence\n"
         "---\n\n"
-        "Public views, read-only SPARQL at `/sparql` and a graph agent for invited users, over the\n"
+        "Public views, read-only SPARQL at `/sparql`, a read-only Streamable HTTP MCP Endpoint at `/mcp`,\n"
+        "and a graph agent for invited users, over the\n"
         f"publication-filtered graph in [{dataset}](https://huggingface.co/datasets/{dataset}).\n"
         "Code and methods: https://github.com/taferh/cyberattacks-kg\n"
     ).encode("utf-8")

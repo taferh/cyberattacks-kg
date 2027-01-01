@@ -5,6 +5,8 @@
 - `/` and other paths: the prepared views (static files in $CYBERKG_SITE), for everyone.
 - `/sparql`: read-only SPARQL over the publication-filtered graph, for everyone, with a timeout, a cap on the
   size of the result and a per-address rate limit. QLever's access token is never forwarded, so no update can run.
+- `/mcp`: read-only stateless Streamable HTTP MCP Endpoint (`POST`/`OPTIONS`; `405` on `GET`/`DELETE`),
+  backed by QLever with CORS, `Origin` validation, protocol-version checks, and per-address rate limiting.
 - `/api/ask`: the live graph agent (setup 3) for invited users, logged in with Hugging Face, or for anyone who
   sends their own Hugging Face token (header `X-HF-Token`), which pays for their own model calls. Daily limits
   per user and for the Space, and every question is logged with its answer and tool calls.
@@ -33,7 +35,7 @@ from datetime import date, datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import agent, tools
+from . import agent, mcp_server, tools
 
 ENV = os.environ.get
 QLEVER = ENV("CYBERKG_QLEVER", "http://127.0.0.1:7001")
@@ -53,6 +55,12 @@ CORS_SPARQL = {
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Accept, Content-Type",
 }
+CORS_MCP = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Accept, Content-Type, Mcp-Session-Id, MCP-Protocol-Version",
+    "Access-Control-Expose-Headers": "Mcp-Session-Id",
+}
 MAX_QUESTION = 1000
 SECRET = (ENV("CYBERKG_SESSION_SECRET") or ENV("OAUTH_CLIENT_SECRET") or secrets.token_hex(32)).encode()
 
@@ -66,6 +74,15 @@ def read_only(query: str) -> bool:
         return False
     stripped = re.sub(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|<[^>\s]*>|#[^\n]*', " ", query)
     return not _UPDATE.search(stripped)
+
+
+def _valid_origin(origin: str) -> bool:
+    """Return True if Origin is a well-formed http/https origin with a non-empty netloc."""
+    text = origin.strip()
+    if not text or text.lower() == "null":
+        return False
+    parsed = urllib.parse.urlsplit(text)
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc)
 
 
 # ---------------------------------------------------------------- limits and logs
@@ -233,6 +250,10 @@ class Handler(BaseHTTPRequestHandler):
         url = urllib.parse.urlsplit(self.path)
         if url.path == "/sparql":
             return self.send(204, b"", "text/plain", CORS_SPARQL)
+        if url.path == "/mcp":
+            if not self._check_mcp_origin():
+                return
+            return self.send(204, b"", "text/plain", CORS_MCP)
         return self.send(404, {"error": "not found"})
 
     def do_GET(self):
@@ -241,6 +262,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if url.path == "/sparql":
             return self.sparql(urllib.parse.parse_qs(url.query).get("query", [""])[0])
+        if url.path == "/mcp":
+            if not self._check_mcp_origin():
+                return
+            return self.send(405, {"error": "method not allowed"}, headers={"Allow": "POST, OPTIONS", **CORS_MCP})
         if url.path == "/api/me":
             u = self.user()
             return self.send(200, {"user": u, "invited": bool(u and u.lower() in INVITED),
@@ -253,6 +278,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(302, b"", headers={"Location": "/", "Set-Cookie": "session=; Max-Age=0; Path=/"})
         return self.static(url.path)
 
+    def do_DELETE(self):
+        url = urllib.parse.urlsplit(self.path)
+        if url.path == "/mcp":
+            if not self._check_mcp_origin():
+                return
+            return self.send(405, {"error": "method not allowed"}, headers={"Allow": "POST, OPTIONS", **CORS_MCP})
+        return self.send(404, {"error": "not found"})
+
     def do_POST(self):
         url = urllib.parse.urlsplit(self.path)
         if url.path == "/sparql":
@@ -261,6 +294,8 @@ class Handler(BaseHTTPRequestHandler):
             q = raw.decode("utf-8", "replace") if "sparql-query" in ctype else \
                 urllib.parse.parse_qs(raw.decode("utf-8", "replace")).get("query", [""])[0]
             return self.sparql(q)
+        if url.path == "/mcp":
+            return self.mcp()
         if url.path == "/api/ask":
             return self.ask()
         return self.send(404, {"error": "not found"})
@@ -308,6 +343,36 @@ class Handler(BaseHTTPRequestHandler):
         if len(data) > SPARQL_MAX_BYTES:
             return self.send(413, {"error": "result too large; add LIMIT"}, headers=CORS_SPARQL)
         return self.send(200, data, ctype, CORS_SPARQL)
+
+    def _check_mcp_origin(self) -> bool:
+        origin = self.headers.get("Origin")
+        if origin is not None and not _valid_origin(origin):
+            self.send(403, {"jsonrpc": "2.0", "id": None, "error": {"code": -32000, "message": "Invalid Origin header"}},
+                      "application/json", CORS_MCP)
+            return False
+        return True
+
+    def mcp(self):
+        if not self._check_mcp_origin():
+            return
+        if not self.limits.sparql_ok(self.addr()):
+            return self.send(429, {"jsonrpc": "2.0", "id": None,
+                                   "error": {"code": -32000, "message": f"at most {SPARQL_PER_MINUTE} queries a minute"}},
+                             "application/json", CORS_MCP)
+        proto = self.headers.get("MCP-Protocol-Version")
+        if proto is not None and proto.strip() not in mcp_server.SUPPORTED_VERSIONS:
+            return self.send(400, {"jsonrpc": "2.0", "id": None,
+                                   "error": {"code": -32022, "message": f"Unsupported MCP-Protocol-Version: {proto}"}},
+                             "application/json", CORS_MCP)
+        try:
+            msg = json.loads(self.body(200_000).decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return self.send(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}},
+                             "application/json", CORS_MCP)
+        resp = mcp_server.MCPServer(mcp_server.QleverAdapter(self.execute)).handle(msg)
+        if resp is None:
+            return self.send(202, b"", "text/plain", CORS_MCP)
+        return self.send(200, resp, "application/json", CORS_MCP)
 
     def ask(self):
         try:
