@@ -7,37 +7,64 @@
 // neighbours shown per kind of link (4 when a node has many kinds), and how many a "+N more" node adds per click:
 // the canvas stays in the tens of nodes, where node-link pictures still read well (Yoghourdjian et al. 2020)
 const GV = { PER_LINK: 7, PER_LINK_BUSY: 4, MORE_STEP: 10 };
+const GV_LOD = { OVERVIEW_MAX: 0.65, DETAIL_MIN: 1.35 };
+const GV_FAM_LABEL = { threat: "Threats", exposure: "Exposure", defence: "Defence", behaviour: "Behaviour", context: "Context" };
 const gvId = (kind, key) => kind + "|" + key;
 const gvShort = (s, n = 24) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 class GraphView {
   constructor(box, { onSelect = () => {}, onSelectEdge = () => {}, height = 600, label = "The knowledge graph" } = {}) {
     Object.assign(this, { box, onSelect, onSelectEdge, W: 1000, H: height, nodes: new Map(), links: new Map(), selected: null, selectedEdge: null,
-      view: { x: 0, y: 0, k: 1 }, mode: "explore", history: [] });
-    this.svg = el("svg:svg", { class: "gv", viewBox: `0 0 ${this.W} ${this.H}`, role: "group", "aria-label": label });
+      view: { x: 0, y: 0, k: 1 }, mode: "explore", history: [], _animRaf: null, _lod: "medium", _miniBounds: null, _miniCollapsed: false });
+    this.svg = el("svg:svg", { class: "gv lod-medium", viewBox: `0 0 ${this.W} ${this.H}`, role: "group", "aria-label": label, "data-lod": "medium" });
     this.gLinks = el("svg:g", { class: "gv-links" });
     this.gNodes = el("svg:g", { class: "gv-nodes" });
-    this.root = el("svg:g", {}, this.gLinks, this.gNodes);
+    this.gClusters = el("svg:g", { class: "gv-clusters", "aria-hidden": "true" });
+    this.root = el("svg:g", {}, this.gLinks, this.gNodes, this.gClusters);
     const arrow = (id, cls) => el("svg:marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" },
       el("svg:path", { d: "M0,1L9,5L0,9z", class: cls }));
     this.svg.append(el("svg:defs", {}, arrow("gv-arrow", "gv-arrow"), arrow("gv-arrow-on", "gv-arrow on")), this.root);
-    box.replaceChildren(this.svg);
+
+    this.hudEl = el("div", { class: "gv-zoom-hud", "aria-live": "polite", text: "100% · Titles" });
+    this.miniEdges = el("svg:g", { class: "gv-mini-edges" });
+    this.miniNodes = el("svg:g", { class: "gv-mini-nodes" });
+    this.miniVp = el("svg:rect", { class: "gv-mini-vp", x: 0, y: 0, width: 160, height: 100 });
+    this.miniSvg = el("svg:svg", { class: "gv-mini-svg", viewBox: "0 0 160 100", role: "img", "aria-label": "Viewport radar" },
+      this.miniEdges, this.miniNodes, this.miniVp);
+    const miniFitBtn = el("button", { type: "button", class: "gv-mini-btn", title: "Fit graph to screen", "aria-label": "Fit graph to screen", text: "Fit",
+      onclick: (e) => { e.stopPropagation(); this.fit({ animate: true }); } });
+    const miniToggleBtn = el("button", { type: "button", class: "gv-mini-btn", title: "Hide minimap", "aria-label": "Toggle minimap", text: "−",
+      onclick: (e) => {
+        e.stopPropagation();
+        this._miniCollapsed = !this._miniCollapsed;
+        this.miniWrap.classList.toggle("collapsed", this._miniCollapsed);
+        miniToggleBtn.textContent = this._miniCollapsed ? "+" : "−";
+        miniToggleBtn.setAttribute("title", this._miniCollapsed ? "Show minimap" : "Hide minimap");
+      } });
+    this.miniWrap = el("div", { class: "gv-minimap empty", role: "region", "aria-label": "Graph minimap" },
+      el("div", { class: "gv-mini-head" }, el("span", { class: "gv-mini-title", text: "Map" }), el("span", { class: "gv-mini-actions" }, miniFitBtn, miniToggleBtn)),
+      this.miniSvg);
+
+    box.replaceChildren(this.svg, this.hudEl, this.miniWrap);
     this._panZoom();
+    this._initMinimapEvents();
     // draw in the frame's own pixels, so nothing is letterboxed
-    const size = () => { const w = Math.round(box.clientWidth) || 1000; if (w !== this.W) { this.W = w; this.svg.setAttribute("viewBox", `0 0 ${this.W} ${this.H}`); } };
+    const size = () => { const w = Math.round(box.clientWidth) || 1000; if (w !== this.W) { this.W = w; this.svg.setAttribute("viewBox", `0 0 ${this.W} ${this.H}`); this._updateMinimapViewport(); } };
     size();
-    if (window.ResizeObserver) new ResizeObserver(size).observe(box);
+    if (typeof ResizeObserver === "function") new ResizeObserver(size).observe(box);
   }
 
   // ------------------------------------------------------------ what is shown
 
   clear() {
+    this._cancelAnim();
     this.nodes.clear(); this.links.clear(); this.selected = null; this.selectedEdge = null;
-    this.gLinks.replaceChildren(); this.gNodes.replaceChildren();
+    this.gLinks.replaceChildren(); this.gNodes.replaceChildren(); this.gClusters.replaceChildren();
     this.view = { x: 0, y: 0, k: 1 }; this._transform();
+    this._updateMinimap();
   }
   snapshot() {
-    return { nodes: [...this.nodes.values()].map((n) => ({ ...n, g: null, labelEl: null, items: n.items && n.items.slice() })),
+    return { nodes: [...this.nodes.values()].map((n) => ({ ...n, g: null, labelEl: null, metaEl: null, actEl: null, actTxt: null, items: n.items && n.items.slice() })),
       links: [...this.links.values()].map((l) => ({ ...l, g: null, hit: null, line: null, text: null })), selected: this.selected, selectedEdge: this.selectedEdge, mode: this.mode };
   }
   remember() { this.history.push(this.snapshot()); if (this.history.length > 30) this.history.shift(); }
@@ -154,6 +181,7 @@ class GraphView {
       l.g.classList.toggle("dim", !!this.selected && !on);
       l.line.setAttribute("marker-end", l.more ? "" : on ? "url(#gv-arrow-on)" : "url(#gv-arrow)");
     }
+    this._updateMinimap();
     if (!quiet) { const n = this.nodes.get(this.selected); this.onSelect(n ? n.kind : null, n ? n.key : null, n); }
   }
 
@@ -181,24 +209,72 @@ class GraphView {
     if (!quiet) this.onSelectEdge(link, this.nodes.get(link.a), this.nodes.get(link.b));
   }
 
-  fit() {
+  _cancelAnim() {
+    if (this._animRaf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(this._animRaf);
+    this._animRaf = null;
+  }
+  _reducedMotion() {
+    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  _animateTo(target, duration = 260) {
+    this._cancelAnim();
+    const goal = { x: target.x, y: target.y, k: Math.max(0.25, Math.min(3.2, target.k)) };
+    if (!duration || duration <= 0 || this._reducedMotion() || typeof requestAnimationFrame !== "function") {
+      this.view = goal;
+      this._transform();
+      return;
+    }
+    const start = { ...this.view };
+    const now = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
+    const t0 = now();
+    const step = (ts) => {
+      const elapsed = Math.max(0, (ts != null ? ts : now()) - t0);
+      const t = Math.min(1, elapsed / duration);
+      const e = 1 - Math.pow(1 - t, 3);
+      this.view = {
+        x: start.x + (goal.x - start.x) * e,
+        y: start.y + (goal.y - start.y) * e,
+        k: start.k + (goal.k - start.k) * e,
+      };
+      this._transform();
+      if (t < 1) this._animRaf = requestAnimationFrame(step);
+      else this._animRaf = null;
+    };
+    this._animRaf = requestAnimationFrame(step);
+  }
+  fit({ animate = true } = {}) {
     const ns = [...this.nodes.values()];
     if (!ns.length) return;
     const xs = ns.map((n) => n.x), ys = ns.map((n) => n.y), pad = 70;
     const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
-    const k = Math.min(1.6, this.W / (x1 - x0), this.H / (y1 - y0));
-    this.view = { k, x: this.W / 2 - k * (x0 + x1) / 2, y: this.H / 2 - k * (y0 + y1) / 2 };
-    this._transform();
+    const spanX = Math.max(120, x1 - x0), spanY = Math.max(120, y1 - y0);
+    const k = Math.max(0.25, Math.min(1.6, this.W / spanX, this.H / spanY));
+    const target = { k, x: this.W / 2 - k * (x0 + x1) / 2, y: this.H / 2 - k * (y0 + y1) / 2 };
+    this._animateTo(target, animate ? 260 : 0);
+  }
+  resetView() { this.fit({ animate: true }); }
+  focusNode(id, { k = 1.45, animate = true } = {}) {
+    const n = this.nodes.get(id);
+    if (!n) return false;
+    const tk = Math.max(this.view.k, Math.min(3.2, k));
+    this.select(id);
+    this._animateTo({ k: tk, x: this.W / 2 - n.x * tk, y: this.H / 2 - n.y * tk }, animate ? 320 : 0);
+    if (n.g && n.g.classList) {
+      n.g.classList.add("pulse");
+      if (typeof setTimeout === "function") setTimeout(() => { n.g && n.g.classList.remove("pulse"); }, 700);
+    }
+    return true;
   }
   _inView() {
     const { x, y, k } = this.view;
     return [...this.nodes.values()].every((n) => n.x * k + x > 20 && n.x * k + x < this.W - 20 && n.y * k + y > 20 && n.y * k + y < this.H - 20);
   }
-  zoom(f) {
-    const k = Math.max(0.25, Math.min(3, this.view.k * f));
-    this.view.x = this.W / 2 - (this.W / 2 - this.view.x) * (k / this.view.k);
-    this.view.y = this.H / 2 - (this.H / 2 - this.view.y) * (k / this.view.k);
-    this.view.k = k; this._transform();
+  zoom(f, anchor = null, { animate = true } = {}) {
+    const k = Math.max(0.25, Math.min(3.2, this.view.k * f));
+    const a = anchor || { sx: this.W / 2, sy: this.H / 2 };
+    const ratio = k / this.view.k;
+    const target = { k, x: a.sx - (a.sx - this.view.x) * ratio, y: a.sy - (a.sy - this.view.y) * ratio };
+    this._animateTo(target, animate ? 180 : 0);
   }
   release() {
     if (this.mode === "paths") return;
@@ -269,7 +345,11 @@ class GraphView {
       this.gLinks.append(l.g);
     }
     for (const n of this.nodes.values()) {
-      if (n.g) { n.labelEl && (n.labelEl.textContent = gvShort(n.label, 26)); continue; }
+      if (n.g) {
+        if (n.labelEl) n.labelEl.textContent = gvShort(n.label, 26);
+        if (n.actTxt) n.actTxt.textContent = n.expanded ? "Dossier ↗" : "+ Expand";
+        continue;
+      }
       const fam = n.kind === "more" ? "more" : KG.FAMILY[n.kind];
       const g = el("svg:g", { class: `gv-node fam-${fam}`, tabindex: "0", role: "button",
         "aria-label": n.kind === "more" ? n.label : `${KG.KINDS[n.kind].label}: ${n.label}` });
@@ -279,13 +359,33 @@ class GraphView {
         el("svg:text", { class: "glyph", "text-anchor": "middle", dy: "0.35em", "font-size": glyph.length > 2 ? 8 : 10, text: glyph }));
       n.labelEl = el("svg:text", { class: "label", "text-anchor": "middle", y: (n.kind === "more" ? 11 : n.r) + 14, text: gvShort(n.label, 26) });
       g.append(n.labelEl);
+      if (n.kind !== "more") {
+        const vuln = n.kind === "vuln" && KG.ent && KG.ent.vulns && KG.ent.vulns[n.key];
+        const metaText = vuln && vuln.cvss != null ? `CVE · CVSS ${vuln.cvss}` : `${KG.KINDS[n.kind].label} · ${fmt.format(n.deg)} links`;
+        n.metaEl = el("svg:text", { class: "meta-sub", "text-anchor": "middle", y: n.r + 25, text: gvShort(metaText, 28) });
+        n.actTxt = el("svg:text", { class: "node-act-txt", "text-anchor": "middle", dy: "0.35em", text: n.expanded ? "Dossier ↗" : "+ Expand" });
+        n.actEl = el("svg:g", { class: "node-act", transform: `translate(0,${n.r + 36})` },
+          el("svg:rect", { class: "node-act-bg", x: -34, y: -8, width: 68, height: 16, rx: 8 }),
+          n.actTxt);
+        n.actEl.addEventListener("pointerdown", (e) => { e.stopPropagation(); hideTip(); });
+        n.actEl.addEventListener("click", (e) => {
+          e.stopPropagation();
+          hideTip();
+          if (!n.expanded) this.expand(n.id);
+          else if (typeof WS !== "undefined" && WS.openDossier) WS.openDossier(n.kind, n.key);
+        });
+        g.append(n.metaEl, n.actEl);
+      }
       hover(g, n.kind === "more" ? "Click to show more" : `${fmt.format(n.deg)} links · double-click to show them`,
         n.kind === "more" ? n.label : `${KG.KINDS[n.kind].label}: ${n.label}`);
       this._nodeEvents(g, n);
       n.g = g;
       this.gNodes.append(g);
     }
-    for (const n of this.nodes.values()) n.g.classList.toggle("open", n.expanded);
+    for (const n of this.nodes.values()) {
+      n.g.classList.toggle("open", n.expanded);
+      if (n.actTxt) n.actTxt.textContent = n.expanded ? "Dossier ↗" : "+ Expand";
+    }
     if (this.selectedEdge && this.links.has(this.selectedEdge)) this.selectEdge(this.selectedEdge, true);
     else this.select(this.selected, true);
     this._draw();
@@ -302,6 +402,8 @@ class GraphView {
       l.text.setAttribute("x", (a.x + b.x) / 2); l.text.setAttribute("y", (a.y + b.y) / 2 - 4);
     }
     for (const n of this.nodes.values()) n.g.setAttribute("transform", `translate(${n.x.toFixed(1)},${n.y.toFixed(1)})`);
+    this._updateMinimap();
+    if (this._lod === "overview") this._renderClusters();
   }
 
   // ------------------------------------------------------------ layout: d3-force (ADR 0037)
@@ -320,7 +422,7 @@ class GraphView {
       .force("y", d3.forceY(() => this.H / 2).strength(0.045))
       .alphaDecay(0.03)
       .on("tick", () => this._draw())
-      .on("end", () => { if (!this.dragging) { if (this.refit || !this._inView()) this.fit(); this.refit = false; } })
+      .on("end", () => { if (!this.dragging) { if (this.refit || !this._inView()) this.fit({ animate: true }); this.refit = false; } })
       .stop();
     return this.sim;
   }
@@ -336,19 +438,147 @@ class GraphView {
     sim.force("link").links([...this.links.values()].filter((l) => this.nodes.has(l.a) && this.nodes.has(l.b)).map((l) => ({ source: l.a, target: l.b, l })));
     sim.force("x").x(this.W / 2); sim.force("y").y(this.H / 2);
     sim.alpha(Math.max(sim.alpha(), a));
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (this._reducedMotion()) {
       sim.stop();
       while (sim.alpha() > sim.alphaMin()) sim.tick();
-      this._draw(); this.fit(); this.refit = false;
+      this._draw(); this.fit({ animate: false }); this.refit = false;
     } else {
       if (settle) {
         sim.stop();
         for (let i = 0; i < 60 && sim.alpha() > sim.alphaMin(); i++) sim.tick();
         this._draw();
-        if (this.refit) { this.fit(); this.refit = false; }
+        if (this.refit) { this.fit({ animate: false }); this.refit = false; }
       }
       sim.restart();
     }
+  }
+
+  // ------------------------------------------------------------ semantic zoom & minimap
+
+  _updateLod() {
+    const k = this.view.k;
+    const lod = k < GV_LOD.OVERVIEW_MAX ? "overview" : k >= GV_LOD.DETAIL_MIN ? "detail" : "medium";
+    this._lod = lod;
+    this.svg.setAttribute("data-lod", lod);
+    this.svg.classList.toggle("lod-overview", lod === "overview");
+    this.svg.classList.toggle("lod-medium", lod === "medium");
+    this.svg.classList.toggle("lod-detail", lod === "detail");
+    const lbl = lod === "overview" ? "Clusters" : lod === "detail" ? "Details" : "Titles";
+    if (this.hudEl) this.hudEl.textContent = `${Math.round(k * 100)}% · ${lbl}`;
+    if (lod === "overview") this._renderClusters();
+    else this.gClusters.replaceChildren();
+  }
+  _renderClusters() {
+    const groups = new Map();
+    for (const n of this.nodes.values()) {
+      if (n.kind === "more") continue;
+      const fam = KG.FAMILY[n.kind] || "context";
+      let g = groups.get(fam);
+      if (!g) { g = { sx: 0, sy: 0, count: 0 }; groups.set(fam, g); }
+      g.sx += n.x; g.sy += n.y; g.count++;
+    }
+    const inv = Math.min(2.6, Math.max(1, 1 / Math.max(0.25, this.view.k)));
+    const pills = [];
+    for (const [fam, g] of groups) {
+      if (!g.count) continue;
+      const cx = g.sx / g.count, cy = g.sy / g.count;
+      const text = `${GV_FAM_LABEL[fam] || fam} (${g.count})`;
+      const pw = Math.max(76, text.length * 7.2 + 16);
+      pills.push(el("svg:g", { class: `gv-cluster fam-${fam}`, transform: `translate(${cx.toFixed(1)},${cy.toFixed(1)}) scale(${inv.toFixed(2)})` },
+        el("svg:rect", { x: -pw / 2, y: -12, width: pw, height: 24, rx: 12 }),
+        el("svg:text", { "text-anchor": "middle", dy: "0.35em", text })));
+    }
+    this.gClusters.replaceChildren(...pills);
+  }
+  _updateMinimap() {
+    if (!this.miniWrap || !this.miniNodes || !this.miniEdges) return;
+    const ns = [...this.nodes.values()];
+    if (!ns.length) {
+      this.miniWrap.classList.add("empty");
+      this.miniEdges.replaceChildren();
+      this.miniNodes.replaceChildren();
+      this._miniBounds = null;
+      return;
+    }
+    this.miniWrap.classList.remove("empty");
+    const wx0 = -this.view.x / this.view.k, wy0 = -this.view.y / this.view.k;
+    const wx1 = wx0 + this.W / this.view.k, wy1 = wy0 + this.H / this.view.k;
+    let minX = Math.min(...ns.map((n) => n.x), wx0) - 60;
+    let maxX = Math.max(...ns.map((n) => n.x), wx1) + 60;
+    let minY = Math.min(...ns.map((n) => n.y), wy0) - 60;
+    let maxY = Math.max(...ns.map((n) => n.y), wy1) + 60;
+    const spanX = Math.max(120, maxX - minX), spanY = Math.max(120, maxY - minY);
+    const mw = 160, mh = 100, pad = 6;
+    const s = Math.min((mw - pad * 2) / spanX, (mh - pad * 2) / spanY);
+    const ox = (mw - spanX * s) / 2, oy = (mh - spanY * s) / 2;
+    this._miniBounds = { minX, minY, s, ox, oy };
+    const mx = (x) => ox + (x - minX) * s;
+    const my = (y) => oy + (y - minY) * s;
+    const edgeEls = [];
+    for (const l of this.links.values()) {
+      const a = this.nodes.get(l.a), b = this.nodes.get(l.b);
+      if (!a || !b) continue;
+      edgeEls.push(el("svg:line", { x1: mx(a.x).toFixed(1), y1: my(a.y).toFixed(1), x2: mx(b.x).toFixed(1), y2: my(b.y).toFixed(1) }));
+    }
+    this.miniEdges.replaceChildren(...edgeEls);
+    const dotEls = ns.map((n) => {
+      const fam = n.kind === "more" ? "more" : KG.FAMILY[n.kind];
+      return el("svg:circle", {
+        class: `gv-mini-dot fam-${fam}` + (n.id === this.selected ? " sel" : ""),
+        cx: mx(n.x).toFixed(1), cy: my(n.y).toFixed(1), r: n.id === this.selected ? 3.5 : n.kind === "more" ? 1.8 : 2.6,
+      });
+    });
+    this.miniNodes.replaceChildren(...dotEls);
+    this._updateMinimapViewport();
+  }
+  _updateMinimapViewport() {
+    if (!this._miniBounds || !this.miniVp) return;
+    const { minX, minY, s, ox, oy } = this._miniBounds;
+    const wx0 = -this.view.x / this.view.k, wy0 = -this.view.y / this.view.k;
+    const ww = this.W / this.view.k, wh = this.H / this.view.k;
+    let x = ox + (wx0 - minX) * s;
+    let y = oy + (wy0 - minY) * s;
+    let w = Math.max(8, ww * s);
+    let h = Math.max(6, wh * s);
+    x = Math.max(0, Math.min(160 - w, x));
+    y = Math.max(0, Math.min(100 - h, y));
+    w = Math.min(160, w);
+    h = Math.min(100, h);
+    this.miniVp.setAttribute("x", x.toFixed(1));
+    this.miniVp.setAttribute("y", y.toFixed(1));
+    this.miniVp.setAttribute("width", w.toFixed(1));
+    this.miniVp.setAttribute("height", h.toFixed(1));
+  }
+  _initMinimapEvents() {
+    if (!this.miniSvg) return;
+    const panToEvent = (e) => {
+      if (!this._miniBounds) return;
+      const rect = typeof this.miniSvg.getBoundingClientRect === "function"
+        ? this.miniSvg.getBoundingClientRect()
+        : { left: 0, top: 0, width: 160, height: 100 };
+      const rw = rect.width || 160, rh = rect.height || 100;
+      const mx = ((e.clientX || 0) - rect.left) * (160 / rw);
+      const my = ((e.clientY || 0) - rect.top) * (100 / rh);
+      const { minX, minY, s, ox, oy } = this._miniBounds;
+      const wx = minX + (mx - ox) / s;
+      const wy = minY + (my - oy) / s;
+      this.view.x = this.W / 2 - wx * this.view.k;
+      this.view.y = this.H / 2 - wy * this.view.k;
+      this._transform();
+    };
+    this.miniSvg.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      this._cancelAnim();
+      if (this.miniSvg.setPointerCapture && e.pointerId != null) this.miniSvg.setPointerCapture(e.pointerId);
+      panToEvent(e);
+      const move = (ev) => panToEvent(ev);
+      const up = () => {
+        this.miniSvg.removeEventListener("pointermove", move);
+        this.miniSvg.removeEventListener("pointerup", up);
+      };
+      this.miniSvg.addEventListener("pointermove", move);
+      this.miniSvg.addEventListener("pointerup", up);
+    });
   }
 
   // ------------------------------------------------------------ interaction
@@ -358,11 +588,15 @@ class GraphView {
     const x = (evt.clientX - m.e) / m.a, y = (evt.clientY - m.f) / m.d;
     return { x: (x - this.view.x) / this.view.k, y: (y - this.view.y) / this.view.k, sx: x, sy: y };
   }
-  _transform() { this.root.setAttribute("transform", `translate(${this.view.x},${this.view.y}) scale(${this.view.k})`); }
+  _transform() {
+    this.root.setAttribute("transform", `translate(${this.view.x},${this.view.y}) scale(${this.view.k})`);
+    this._updateLod();
+    this._updateMinimapViewport();
+  }
   _nodeEvents(g, n) {
     let moved = false;
     g.addEventListener("pointerdown", (e) => {
-      e.stopPropagation(); hideTip();
+      e.stopPropagation(); hideTip(); this._cancelAnim();
       moved = false; this.dragging = n;
       g.setPointerCapture(e.pointerId);
       const start = this._point(e), ox = n.x, oy = n.y;
@@ -396,6 +630,7 @@ class GraphView {
   _panZoom() {
     this.svg.addEventListener("pointerdown", (e) => {
       if (e.target.closest(".gv-node, .gv-link:not(.more)")) return;
+      this._cancelAnim();
       const s = this._point(e), v = { ...this.view };
       this.svg.setPointerCapture(e.pointerId);
       this.svg.classList.add("panning");
@@ -403,8 +638,13 @@ class GraphView {
       const up = () => { this.svg.removeEventListener("pointermove", move); this.svg.removeEventListener("pointerup", up); this.svg.classList.remove("panning"); };
       this.svg.addEventListener("pointermove", move); this.svg.addEventListener("pointerup", up);
     });
-    // zoom with ctrl/⌘ + wheel or a pinch; a plain wheel scrolls the page as usual
-    this.svg.addEventListener("wheel", (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); this.zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false });
+    // zoom with ctrl/⌘ + wheel or a pinch anchored to the cursor; a plain wheel scrolls the page as usual
+    this.svg.addEventListener("wheel", (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const p = this._point(e);
+      this.zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, { sx: p.sx, sy: p.sy }, { animate: false });
+    }, { passive: false });
     this.svg.addEventListener("click", (e) => { if (!e.target.closest(".gv-node, .gv-link:not(.more)")) this.select(null); });
   }
 }

@@ -937,3 +937,69 @@ tr.why-proof-row td { background: color-mix(in srgb, var(--surface-1) 88%, var(-
   .ws-pf-controls, .ws-frontier-grid { grid-template-columns: 1fr; }
   .ws-pf-field-row { grid-template-columns: 1fr; }
 }
+
+/* Free Graph Navigation, Semantic Zoom LOD & Corner Minimap */
+.gv-free-host { position: relative; }
+svg.gv.lod-overview .gv-node:not(.sel):not(.open) .label { display: none; }
+svg.gv.lod-overview .gv-rel { display: none; }
+.gv-node .meta-sub, .gv-node .node-act { display: none; }
+svg.gv.lod-detail .gv-node:not(.dim) .meta-sub {
+  display: inline; font-size: 9px; fill: var(--text-secondary);
+  paint-order: stroke; stroke: var(--page); stroke-width: 2.5px; pointer-events: none;
+}
+svg.gv.lod-detail .gv-node:not(.dim):not(.fam-more) .node-act { display: inline; cursor: pointer; }
+.gv-node .node-act-bg { fill: var(--surface-1); stroke: var(--axis); stroke-width: 1; }
+.gv-node .node-act:hover .node-act-bg { stroke: var(--series-1); fill: #232323; }
+.gv-node .node-act-txt { font-size: 8.5px; font-weight: 600; fill: var(--text-primary); pointer-events: none; }
+
+.gv-cluster rect { fill: color-mix(in srgb, var(--surface-1) 92%, transparent); stroke: var(--axis); stroke-width: 1.5; }
+.gv-cluster.fam-threat rect { stroke: var(--fam-threat); }
+.gv-cluster.fam-exposure rect { stroke: var(--fam-exposure); }
+.gv-cluster.fam-defence rect { stroke: var(--fam-defence); }
+.gv-cluster.fam-behaviour rect { stroke: var(--fam-behaviour); }
+.gv-cluster.fam-context rect { stroke: var(--fam-context-line); }
+.gv-cluster text { font-size: 12px; font-weight: 600; fill: var(--text-primary); }
+
+@keyframes gv-pulse-ring {
+  0% { stroke-opacity: 1; stroke-width: 4; }
+  100% { stroke-opacity: 0.25; stroke-width: 2; }
+}
+.gv-node.pulse .ring { stroke: var(--series-1); stroke-width: 3; stroke-dasharray: none; animation: gv-pulse-ring 0.7s ease-out; }
+
+.gv-zoom-hud {
+  position: absolute; left: 10px; bottom: 10px;
+  padding: 3px 8px; border-radius: 999px;
+  font-size: 11px; color: var(--text-secondary);
+  background: color-mix(in srgb, var(--surface-1) 88%, transparent);
+  border: 1px solid var(--border); pointer-events: none;
+}
+
+.gv-minimap {
+  position: absolute; right: 10px; bottom: 10px; width: 168px;
+  background: color-mix(in srgb, var(--surface-1) 92%, transparent);
+  border: 1px solid var(--axis); border-radius: 8px; padding: 4px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+.gv-minimap.empty { display: none; }
+.gv-minimap.collapsed { width: auto; }
+.gv-minimap.collapsed .gv-mini-svg { display: none; }
+.gv-mini-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 1px 2px 3px; font-size: 10px; color: var(--text-secondary); }
+.gv-mini-title { font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
+.gv-mini-actions { display: inline-flex; gap: 3px; }
+.gv-mini-btn {
+  font: inherit; font-size: 10px; line-height: 1; color: var(--text-primary);
+  background: var(--page); border: 1px solid var(--border); border-radius: 4px;
+  padding: 2px 5px; cursor: pointer;
+}
+.gv-mini-btn:hover { border-color: var(--series-1); }
+.gv-mini-svg { display: block; width: 160px; height: 100px; background: var(--page); border-radius: 5px; cursor: crosshair; touch-action: none; }
+.gv-mini-edges line { stroke: #3a3a3a; stroke-width: 0.9; }
+.gv-mini-dot { fill: var(--axis); }
+.gv-mini-dot.fam-threat { fill: var(--fam-threat); }
+.gv-mini-dot.fam-exposure { fill: var(--fam-exposure); }
+.gv-mini-dot.fam-defence { fill: var(--fam-defence); }
+.gv-mini-dot.fam-behaviour { fill: var(--fam-behaviour); }
+.gv-mini-dot.fam-context { fill: var(--fam-context-line); }
+.gv-mini-dot.sel { stroke: #ffffff; stroke-width: 1.5; }
+.gv-mini-vp { fill: color-mix(in srgb, var(--series-1) 14%, transparent); stroke: var(--series-1); stroke-width: 1.3; pointer-events: none; }
+

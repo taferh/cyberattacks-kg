@@ -1603,7 +1603,7 @@ function buildFindConnection(rows) {
 
 // ------------------------------------------------------------------ Picker, Toolbar, Action Strip & Panels
 
-function kgPicker(placeholder, onPick, { onlyKind = null, suggestions = null } = {}) {
+function kgPicker(placeholder, onPick, { onlyKind = null, suggestions = null, prioritize = null } = {}) {
   const input = el("input", { type: "search", placeholder, autocomplete: "off", role: "combobox", "aria-expanded": "false", "aria-label": placeholder });
   const list = el("ul", { class: "kg-pick", role: "listbox", hidden: "" });
   let items = [], at = -1;
@@ -1623,7 +1623,8 @@ function kgPicker(placeholder, onPick, { onlyKind = null, suggestions = null } =
     const q = (raw || "").trim();
     if (q.length < 2) return suggestions ? suggestions() : [];
     const found = KG.search(q, onlyKind ? 40 : 12);
-    return onlyKind ? found.filter((x) => x.kind === onlyKind).slice(0, 12) : found.slice(0, 12);
+    const filtered = onlyKind ? found.filter((x) => x.kind === onlyKind).slice(0, 12) : found.slice(0, 12);
+    return prioritize ? prioritize(filtered) : filtered;
   };
   const openList = () => {
     items = queryItems(input.value);
@@ -1686,18 +1687,40 @@ function renderGraphTools() {
     }));
 
   if (KG_UI.mode === "free") {
-    const start = kgPicker("Start from: a group, CVE, sector, technique, AI role, product…", (x) => { PATH.from = x; GVIEW.focus(x.kind, x.key); });
+    const start = kgPicker("Search to focus or jump to a node on canvas…", (x) => {
+      PATH.from = x;
+      const id = gvId(x.kind, x.key);
+      if (GVIEW && GVIEW.nodes.has(id)) GVIEW.focusNode(id);
+      else GVIEW.focus(x.kind, x.key);
+    }, {
+      suggestions: () => {
+        if (!GVIEW) return [];
+        return [...GVIEW.nodes.values()]
+          .filter((n) => n.kind !== "more")
+          .slice(0, 12)
+          .map((n) => ({ kind: n.kind, key: n.key, meta: "On canvas · jump" }));
+      },
+      prioritize: (items) => {
+        if (!GVIEW) return items;
+        const on = [], off = [];
+        for (const x of items) {
+          if (GVIEW.nodes.has(gvId(x.kind, x.key))) on.push({ ...x, meta: "On canvas · jump" });
+          else off.push(x);
+        }
+        return on.concat(off);
+      },
+    });
     const to = kgPicker("…and connect it to (optional)", (x) => { PATH.to = x; connect(); });
     if (PATH.from) start.input.value = KG.name(PATH.from.kind, PATH.from.key);
     if (PATH.to) to.input.value = KG.name(PATH.to.kind, PATH.to.key);
     PATH.inputs = { start: start.input, to: to.input };
     const btn = (text, title, f) => el("button", { type: "button", class: "toggle", text, title, "aria-label": title, onclick: f });
     $("gv-tools").replaceChildren(
-      el("div", { class: "gv-tools-row" }, modeToggle, el("span", { class: "note", text: "Free-form ego graph: double-click to expand, drag to pin." })),
+      el("div", { class: "gv-tools-row" }, modeToggle, el("span", { class: "note", text: "Drag to pan, Ctrl/⌘+scroll to zoom (clusters → titles → details), double-click to expand." })),
       el("div", { class: "gv-tools-row gv-free-controls" }, start.box, to.box,
         el("span", { class: "gv-buttons" },
           btn("Back", "Undo the last step", () => { GVIEW.undo(); drawList(); }),
-          btn("Fit", "Fit the picture to the frame", () => GVIEW.fit()),
+          btn("Reset view", "Fit graph to screen and reset camera", () => GVIEW.resetView()),
           btn("+", "Zoom in", () => GVIEW.zoom(1.25)),
           btn("−", "Zoom out", () => GVIEW.zoom(0.8)),
           btn("Release", "Let pinned nodes move again", () => GVIEW.release()))));

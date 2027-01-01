@@ -1067,3 +1067,199 @@ globalThis.fetch = async (url) => {
     assert "WORKSPACE_SMOKE_OK" in r.stdout
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_graphview_navigation_semantic_zoom_minimap_and_focus_node(tmp_path):
+    """Verify Free Graph (GraphView) cursor-anchored zoom, semantic zoom 3-tier LOD (Clusters / Titles / Details),
+    inline zoomed-in + Expand action pill, minimap dots + viewport rect sync, and Search-to-Focus without canvas reset."""
+    harness = r"""
+"use strict";
+class ClassList {
+  constructor(el) { this._el = el; this._set = new Set(); }
+  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
+  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
+  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
+  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
+  toggle(c, force) {
+    const on = force === undefined ? !this._set.has(c) : Boolean(force);
+    if (on) this._set.add(c); else this._set.delete(c);
+    this._syncToAttr();
+    return on;
+  }
+  contains(c) { return this._set.has(c); }
+}
+class FakeNode {
+  constructor(tag, ns = null) {
+    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
+    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
+    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
+    this.clientWidth = 1000;
+  }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
+  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
+  get className() { return this._attrs.class || ""; }
+  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
+  setAttribute(k, v) {
+    this._attrs[k] = String(v);
+    if (k === "class") this.classList._syncFromAttr(String(v));
+  }
+  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (n == null || n === false) continue;
+      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
+      child.parentNode = this;
+      this.children.push(child);
+    }
+  }
+  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
+  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+  removeEventListener(ev, fn) { if (this.listeners[ev]) this.listeners[ev] = this.listeners[ev].filter((f) => f !== fn); }
+  setPointerCapture() {}
+  getScreenCTM() { return { a: 1, d: 1, e: 0, f: 0 }; }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 160, height: 100 }; }
+  dispatch(ev, evtObj = {}) {
+    const e = Object.assign({ type: ev, target: this, currentTarget: this, clientX: 0, clientY: 0, pointerId: 1, stopPropagation() {}, preventDefault() {} }, evtObj);
+    for (const fn of this.listeners[ev] || []) fn(e);
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    const out = [];
+    const match = (n) => {
+      if (sel.startsWith(".")) return sel.slice(1).split(".").filter(Boolean).every((c) => n.classList.contains(c));
+      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
+      return n.tagName.toLowerCase() === sel.toLowerCase();
+    };
+    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
+    walk(this);
+    return out;
+  }
+  closest() { return null; }
+}
+globalThis.Node = FakeNode;
+const TIP = new FakeNode("div");
+globalThis.document = {
+  createElement: (t) => new FakeNode(t),
+  createElementNS: (ns, t) => new FakeNode(t, ns),
+  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
+  getElementById: (id) => (id === "tip" ? TIP : null),
+  querySelector: () => null,
+  addEventListener: () => {},
+  body: new FakeNode("body"),
+};
+globalThis.window = globalThis;
+globalThis.matchMedia = () => ({ matches: true });
+const fakeForce = () => {
+  const f = () => {};
+  for (const m of ["id", "distance", "strength", "distanceMax", "iterations", "links", "x", "y"]) f[m] = () => f;
+  return f;
+};
+globalThis.d3 = {
+  forceSimulation: () => {
+    const forces = new Map();
+    const sim = { _alpha: 0 };
+    sim.force = (k, fn) => (fn === undefined ? forces.get(k) || fakeForce() : (forces.set(k, fn), sim));
+    for (const m of ["alphaDecay", "on", "stop", "nodes", "tick", "restart"]) sim[m] = () => sim;
+    sim.alpha = (v) => (v === undefined ? sim._alpha : sim);
+    sim.alphaMin = () => 0.001;
+    return sim;
+  },
+  forceLink: fakeForce, forceManyBody: fakeForce, forceCollide: fakeForce, forceX: fakeForce, forceY: fakeForce,
+};
+"""
+    scripts = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "graph.js", "graphview.js"))
+    driver = r"""
+(() => {
+  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
+  const ent = {
+    groups: {
+      "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-2024-1": "attributed" }, techniques: ["technique/t1190"] },
+      "group/beta": { name: "BetaCrypt", cves: { "vuln/cve-2024-1": "claimed" }, techniques: [] },
+    },
+    vulns: { "vuln/cve-2024-1": { cve: "CVE-2024-1", cvss: 9.8, vendor: "Acme", product: "Edge" } },
+    techniques: { "technique/t1190": { name: "Exploit Public-Facing Application", tactics: ["initial-access"], mitigations: ["mitigation/m1051"] } },
+    mitigations: { "mitigation/m1051": { id: "M1051", name: "Update Software" } },
+    campaigns: {}, weaknesses: {}, categories: {}, software: {},
+  };
+  const rows = [
+    { id: "attack/1", date: "2026-01-10", victim: "HealthOne", named: true, victim_grade: "confirmed", group_grade: "attributed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: ["vuln/cve-2024-1"], vulns_inferred: [], techniques: ["technique/t1190"], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+  ];
+  KG.build(ent, rows, null);
+
+  const host = new FakeNode("div");
+  const gv = new GraphView(host, { height: 600 });
+  gv.focus("group", "group/alpha");
+  assert(gv.nodes.size >= 3, "Expected focus graph with >= 3 nodes, got " + gv.nodes.size);
+
+  // 1. Cursor-anchored zoom keeps world point beneath (300, 200) invariant
+  const ax = 300, ay = 200;
+  gv.view = { x: 40, y: -25, k: 1.0 };
+  gv._transform();
+  const wxBefore = (ax - gv.view.x) / gv.view.k;
+  const wyBefore = (ay - gv.view.y) / gv.view.k;
+  gv.zoom(1.5, { sx: ax, sy: ay }, { animate: false });
+  const wxAfter = (ax - gv.view.x) / gv.view.k;
+  const wyAfter = (ay - gv.view.y) / gv.view.k;
+  assert(Math.abs(wxAfter - wxBefore) < 1e-6 && Math.abs(wyAfter - wyBefore) < 1e-6, "Cursor-anchored zoom shifted world point");
+
+  // 2. Semantic Zoom 3-tier LOD: overview (<0.65), medium (1.0), detail (>=1.35)
+  gv.view.k = 0.5;
+  gv._transform();
+  assert(gv.svg.getAttribute("data-lod") === "overview", "Expected overview LOD at k=0.5");
+  assert(gv.svg.classList.contains("lod-overview"), "Expected lod-overview class");
+  assert(gv.hudEl.textContent.includes("Clusters"), "HUD should read Clusters in overview: " + gv.hudEl.textContent);
+  assert(gv.gClusters.querySelectorAll(".gv-cluster").length >= 2, "Expected family cluster pills in overview mode");
+
+  gv.view.k = 1.0;
+  gv._transform();
+  assert(gv.svg.getAttribute("data-lod") === "medium", "Expected medium LOD at k=1.0");
+  assert(gv.hudEl.textContent.includes("Titles"), "HUD should read Titles in medium: " + gv.hudEl.textContent);
+  assert(gv.gClusters.children.length === 0, "Cluster pills cleared in medium mode");
+
+  gv.view.k = 1.6;
+  gv._transform();
+  assert(gv.svg.getAttribute("data-lod") === "detail", "Expected detail LOD at k=1.6");
+  assert(gv.hudEl.textContent.includes("Details"), "HUD should read Details in detail: " + gv.hudEl.textContent);
+
+  // Clicking zoomed-in inline "+ Expand" pill expands an unexpanded node
+  const cveId = gvId("vuln", "vuln/cve-2024-1");
+  const cveNode = gv.nodes.get(cveId);
+  assert(cveNode && !cveNode.expanded, "CVE node starts unexpanded");
+  const actPill = cveNode.g.querySelector(".node-act");
+  assert(actPill, "Node has zoomed-in action pill");
+  const beforeCount = gv.nodes.size;
+  actPill.dispatch("click");
+  assert(cveNode.expanded === true && gv.nodes.size > beforeCount, "Clicking + Expand pill expanded CVE neighbors");
+
+  // 3. Minimap sync & resetView
+  assert(!gv.miniWrap.classList.contains("empty"), "Minimap visible when graph has nodes");
+  const miniDots = gv.miniNodes.querySelectorAll(".gv-mini-dot");
+  assert(miniDots.length === gv.nodes.size, "Minimap dots match visible nodes");
+  const vpBefore = gv.miniVp.getAttribute("x") + "," + gv.miniVp.getAttribute("width");
+  gv.view.x += 220; gv.view.k = 1.9; gv._transform();
+  const vpAfter = gv.miniVp.getAttribute("x") + "," + gv.miniVp.getAttribute("width");
+  assert(vpBefore !== vpAfter, "Minimap viewport rect updates on pan/zoom");
+  gv.resetView();
+  assert(gv._inView(), "resetView frames all nodes inside viewport");
+
+  // 4. Search-to-Focus centers an existing node without wiping canvas
+  const keptCount = gv.nodes.size;
+  const ok = gv.focusNode(cveId, { animate: false });
+  assert(ok === true, "focusNode returned true for existing node");
+  assert(gv.nodes.size === keptCount, "focusNode preserved existing nodes on canvas");
+  assert(gv.selected === cveId, "focusNode selected target node");
+  const sx = cveNode.x * gv.view.k + gv.view.x;
+  const sy = cveNode.y * gv.view.k + gv.view.y;
+  assert(Math.abs(sx - gv.W / 2) < 1e-4 && Math.abs(sy - gv.H / 2) < 1e-4, "focusNode centered node at viewport center");
+
+  console.log("GRAPHVIEW_NAV_OK");
+})();
+"""
+    bundle = tmp_path / "graphview_nav_smoke.js"
+    bundle.write_text(harness + "\n" + scripts + "\n" + driver, encoding="utf-8")
+    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
+    assert r.returncode == 0, f"GraphView nav smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
+    assert "GRAPHVIEW_NAV_OK" in r.stdout
+
+
+
