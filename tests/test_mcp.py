@@ -940,11 +940,26 @@ def test_qlever_adapter_parity_and_mcp_server_error_handling():
 
 def test_mcp_adapters_protocol_and_reexports(tmp_path: Path):
     import inspect
+    import os
+    import subprocess
     import sys
 
     import cyberkg.mcp_adapters as adapters
 
-    assert "rdflib" not in sys.modules
+    env = dict(os.environ)
+    src_dir = str(Path(__file__).resolve().parents[1] / "src")
+    env["PYTHONPATH"] = src_dir + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, cyberkg.mcp_adapters, cyberkg.mcp_server; assert 'rdflib' not in sys.modules",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, f"rdflib imported transitively: {proc.stderr}"
     assert getattr(adapters.GraphBackend, "_is_protocol", False) is True
 
     expected_methods = {
@@ -981,7 +996,6 @@ def test_mcp_adapters_protocol_and_reexports(tmp_path: Path):
     assert mcp.QleverAdapter is adapters.QleverAdapter
     assert mcp.DEFAULT_MIN_GRADE is adapters.DEFAULT_MIN_GRADE
     assert mcp.GRADE_ORDER is adapters.GRADE_ORDER
-    assert "rdflib" not in sys.modules
 
 
 def test_dataset_adapter_remote_https_streaming_and_memoization(tmp_path: Path):
