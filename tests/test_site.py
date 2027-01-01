@@ -1953,6 +1953,672 @@ def test_ticket20_cycle4_inspector_dossier_and_pivots(tmp_path):
     assert "T20_CYCLE4_OK" in out
 
 
+# ------------------------------------------------------------------ Ticket #21 Cycle 1: Defend Patch & Supply Chain
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket21_cycle1_patch_and_supply_chain(tmp_path):
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    p_pi = html.find('src="pulse-inspector.js"')
+    p_def = html.find('src="defend.js"')
+    assert p_pi != -1 and p_def != -1 and p_def > p_pi, "index.html must load defend.js right after pulse-inspector.js"
+
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pi_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    defend_js = (SITE / "defend.js").read_text(encoding="utf-8")
+
+    script = core_js + "\n" + viz_js + "\n" + pi_js + "\n" + defend_js + r"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+
+const csvDownloads = [];
+window.CKG.Viz.downloadCsv = (filename, csvText) => { csvDownloads.push({ filename, csvText }); };
+
+const data = {
+  meta: { attacks: 4, last_date: "2026-12-10", claim_shards: 64 },
+  dict: {
+    "sector/healthcare": { name: "Healthcare" },
+    "sector/finance": { name: "Finance" },
+    "group/lockbit": { name: "LockBit" },
+    "group/akira": { name: "Akira" },
+  },
+  rows: [
+    {
+      id: "attack/p-1", date: "2026-11-10", date_kind: "attack",
+      victim: "Mercy Regional", named: true, sector: "sector/healthcare", country: "US", size: "large",
+      groups: ["group/lockbit"], types: ["encryption"], entry: ["vuln"],
+      vulns: ["CVE-2026-0001"], vulns_inferred: ["CVE-2026-0002"],
+      later_reported: [], disputed: [], victim_grade: "confirmed", group_grade: "attributed", sources: 2,
+    },
+    {
+      id: "attack/p-2", date: "2026-11-15", date_kind: "listed",
+      victim: "ANON_SECRET_VICTIM", named: false, sector: "sector/finance", country: "DE", size: "medium",
+      groups: ["group/akira"], types: ["data-theft"], entry: ["vuln"],
+      vulns: ["CVE-2026-0001"], vulns_inferred: [],
+      later_reported: [], disputed: [], victim_grade: "claimed", group_grade: "claimed", sources: 1,
+    },
+    {
+      id: "attack/p-3", date: "2026-11-20", date_kind: "listed",
+      victim: "Beta Systems", named: true, sector: "sector/finance", country: "GB", size: "small",
+      groups: ["group/lockbit"], types: ["encryption"], entry: ["vuln"],
+      vulns: [], vulns_inferred: ["CVE-2026-0002"],
+      later_reported: [], disputed: [], victim_grade: "confirmed", group_grade: "attributed", sources: 2,
+    },
+    {
+      id: "attack/p-4", date: "2026-11-25", date_kind: "attack",
+      victim: "Speculative Co", named: true, sector: "sector/healthcare", country: "FR", size: "small",
+      groups: ["group/akira"], types: ["encryption"], entry: ["vuln"],
+      vulns: ["CVE-2026-0001"], vulns_inferred: [],
+      later_reported: [], disputed: [], victim_grade: "speculative", group_grade: "speculative", sources: 1,
+    },
+  ],
+  entities: {
+    categories: { "cat/vpn": "VPN Appliance", "cat/file-transfer": "File Transfer" },
+    groups: {
+      "group/lockbit": { name: "LockBit", cves: { "CVE-2026-0001": "confirmed", "CVE-2026-0002": "attributed" } },
+      "group/akira": { name: "Akira", cves: { "CVE-2026-0001": "claimed" } },
+    },
+    vulns: {
+      "CVE-2026-0001": {
+        cve: "CVE-2026-0001", name: "Edge VPN Auth Bypass", vendor: "EdgeCorp", product: "VPNOS",
+        category: "cat/vpn", published: "2026-11-01", kev: "2026-11-06", ransomware: true,
+        epss: 0.96, cvss: 9.8, severity: "CRITICAL", automatable: true,
+        packages: ["pkg/npm/edge-vpn"],
+      },
+      "CVE-2026-0002": {
+        cve: "CVE-2026-0002", name: "MFT Upload RCE", vendor: "TransferCo", product: "FastMove",
+        category: "cat/file-transfer", published: "2026-09-01", kev: "2026-09-20", ransomware: false,
+        epss: 0.42, cvss: 8.8, severity: "HIGH", automatable: false,
+      },
+      "CVE-2026-0099": {
+        cve: "CVE-2026-0099", name: "Watchlist High EPSS", vendor: "NetBox", product: "Gateway",
+        category: "cat/vpn", published: "2026-10-01", kev: null, ransomware: false,
+        epss: 0.88, cvss: 9.1, severity: "CRITICAL", automatable: true,
+      },
+      "CVE-2026-0098": {
+        cve: "CVE-2026-0098", name: "Watchlist Medium High EPSS", vendor: "MailCo", product: "Relay",
+        category: "cat/file-transfer", published: "2026-06-01", kev: null, ransomware: false,
+        epss: 0.55, cvss: 7.5, severity: "HIGH", automatable: false,
+      },
+      "CVE-2026-0050": {
+        cve: "CVE-2026-0050", name: "Low EPSS Not KEV", vendor: "Foo", product: "Bar",
+        category: "cat/vpn", published: "2026-01-01", kev: null, ransomware: false,
+        epss: 0.12, cvss: 5.3, severity: "MEDIUM", automatable: false,
+      },
+    },
+    packages: {
+      "pkg/npm/edge-vpn": {
+        name: "edge-vpn", purl: "pkg:npm/edge-vpn@1.0.0", ecosystem: "npm",
+        advisories: ["GHSA-1111"], malicious: true, vulns: ["CVE-2026-0001"],
+      },
+      "pkg/pypi/py-evil": {
+        name: "=HYPERLINK(\"bad\")", purl: "pkg:pypi/py-evil@0.2.0", ecosystem: "PyPI",
+        advisories: ["PYSEC-2026-1"], malicious: false, vulns: ["CVE-2026-0002"],
+      },
+    },
+  },
+};
+
+const store = window.CKG.createStore(data.rows);
+const ctx = { store, getData: () => data, cfg: { data: "data/" } };
+const panel = env.doc.getElementById("panel-defend");
+
+const render = () => window.CKG.Defend.render(panel, ctx);
+store.setMode("defend", "patch");
+render();
+
+// 1. Sub-tab bar active on Patch & Supply Chain
+const activeTab = panel.querySelector('.defend-subtab[aria-selected="true"]');
+assert.ok(activeTab && activeTab.dataset.subview === "patch", "patch sub-tab selected by default");
+
+// 2. Priority CVE triage: CVE-2026-0001 ranks first (2 stated attacks, 2 active exploiting groups, KEV, ransomware)
+const cveRows = panel.querySelectorAll('.cve-triage-table tbody tr[data-cve]');
+assert.ok(cveRows.length >= 2, "shows priority CVE rows");
+assert.strictEqual(cveRows[0].dataset.cve, "CVE-2026-0001", "highest-priority CVE ranks first");
+assert.ok(cveRows[0].textContent.includes("KEV"), "KEV badge rendered");
+assert.ok(cveRows[0].textContent.includes("Ransomware"), "Ransomware flag rendered");
+assert.ok(cveRows[0].textContent.includes("Automatable"), "Automatable badge rendered");
+assert.ok(cveRows[0].textContent.includes("96.0%") || cveRows[0].textContent.includes("96%"), "EPSS % rendered");
+assert.ok(cveRows[0].textContent.includes("5d"), "pub-to-KEV speed 2026-11-01 -> 2026-11-06 = 5d");
+assert.strictEqual(cveRows[0].dataset.stated, "2", "stated count excludes speculative under default claimed floor");
+
+// showInferred=false: inferred column MUST NOT be shown and CVE-2026-0002 stated MUST stay 0
+assert.strictEqual(panel.querySelector('[data-col="inferred"]'), null, "inferred column hidden when showInferred=false");
+const row2Hidden = panel.querySelector('tr[data-cve="CVE-2026-0002"]');
+assert.ok(row2Hidden, "CVE-2026-0002 still listed from entities.vulns");
+assert.strictEqual(row2Hidden.dataset.stated, "0", "inferred attacks never added to stated count");
+
+// showInferred=true: separate inferred column appears without polluting stated count
+store.setShowInferred(true);
+render();
+assert.ok(panel.querySelector('[data-col="inferred"]'), "inferred column shown when showInferred=true");
+const row2Inf = panel.querySelector('tr[data-cve="CVE-2026-0002"]');
+assert.strictEqual(row2Inf.dataset.stated, "0", "stated stays 0 even with showInferred=true");
+assert.strictEqual(row2Inf.dataset.inferred, "2", "separate inferred count = 2 (p-1 and p-3)");
+
+// Tightening Evidence Floor to confirmed updates stated counts dynamically
+store.setFloor("confirmed");
+render();
+const row1Conf = panel.querySelector('tr[data-cve="CVE-2026-0001"]');
+assert.strictEqual(row1Conf.dataset.stated, "1", "confirmed floor leaves only p-1 for CVE-2026-0001");
+store.setFloor("claimed");
+render();
+
+// 3. Inline 3-hop Causal Proof drawer expansion + Inspector & Graph deep links
+const whyBtn = panel.querySelector('tr[data-cve="CVE-2026-0001"] .proof-toggle-btn');
+assert.ok(whyBtn, "Why? (3 hops) button exists");
+assert.strictEqual(whyBtn.getAttribute("aria-expanded"), "false");
+whyBtn.click();
+const drawer = panel.querySelector('.proof-drawer[data-cve="CVE-2026-0001"]');
+assert.ok(drawer, "clicking Why? expands inline proof drawer");
+assert.ok(drawer.textContent.includes("LockBit") && drawer.textContent.includes("VPN Appliance") && drawer.textContent.includes("edge-vpn"), "3-hop chain mentions group, category, package");
+assert.ok(!drawer.textContent.includes("ANON_SECRET_VICTIM"), "proof drawer strictly redacts anonymous victims");
+assert.ok(drawer.textContent.includes("Mercy Regional"), "named attack visible in proof drawer");
+
+drawer.querySelector('[data-action="open-inspector"]').click();
+assert.deepStrictEqual(store.getState().inspectorTarget.id, "CVE-2026-0001");
+assert.strictEqual(store.getState().inspectorTarget.kind, "vuln");
+
+drawer.querySelector('[data-action="trace-path"]').click();
+assert.strictEqual(store.getState().mode, "graph");
+assert.strictEqual(store.getState().subview, "paths");
+assert.strictEqual(store.getState().extra.pathFrom, "CVE-2026-0001");
+
+// Switch back to defend/patch for remaining checks
+store.setMode("defend", "patch");
+render();
+
+// 4. Proactive High-EPSS Non-KEV Watchlist (CQ4)
+const watchRows = panel.querySelectorAll('.watchlist-table tbody tr[data-cve]');
+assert.strictEqual(watchRows.length, 2, "only non-KEV CVEs with epss >= 0.5 appear");
+assert.strictEqual(watchRows[0].dataset.cve, "CVE-2026-0099", "sorted by EPSS descending");
+assert.strictEqual(watchRows[1].dataset.cve, "CVE-2026-0098");
+
+// 5. Category exposure & exploitation speed facetBars (CQ2, CQ3)
+const catCard = panel.querySelector('[data-section="category-exposure"]');
+const speedCard = panel.querySelector('[data-section="exploitation-speed"]');
+assert.ok(catCard && catCard.textContent.includes("VPN Appliance"), "category exposure rendered");
+assert.ok(catCard.querySelector(".viz-table-fallback"), "category exposure has table fallback");
+assert.ok(speedCard && speedCard.textContent.includes("0–7d") && speedCard.textContent.includes("8–30d"), "speed buckets rendered");
+assert.ok(speedCard.querySelector(".viz-table-fallback"), "exploitation speed has table fallback");
+
+// 6. OSV Open-Source Package Exposure (CQ10): ecosystem pills, malicious badge, search, CSV formula-safe export
+const pkgSec = panel.querySelector('[data-section="osv-packages"]');
+assert.ok(pkgSec, "OSV packages section rendered");
+assert.ok(pkgSec.textContent.includes("Malicious"), "explicit non-color Malicious Package badge rendered");
+pkgSec.querySelector('.eco-pill[data-eco="PyPI"]').click();
+const pypiRows = pkgSec.querySelectorAll("tbody tr");
+assert.strictEqual(pypiRows.length, 1, "ecosystem filter narrows to PyPI");
+assert.ok(pypiRows[0].textContent.includes("py-evil"));
+pkgSec.querySelector('.eco-pill[data-eco="all"]').click();
+assert.strictEqual(pkgSec.querySelectorAll("tbody tr").length, 2, "All shows both packages");
+
+// Formula-safe CSV export for packages
+pkgSec.querySelector(".pkg-export-csv").click();
+assert.ok(csvDownloads.length >= 1, "CSV export triggered");
+const pkgCsv = csvDownloads[csvDownloads.length - 1].csvText;
+assert.ok(pkgCsv.includes("'=HYPERLINK"), "formula-injection neutralized in package CSV");
+
+// Clicking linked CVE opens Inspector
+pkgSec.querySelector('button[data-open-vuln="CVE-2026-0001"]').click();
+assert.strictEqual(store.getState().inspectorTarget.kind, "vuln");
+assert.strictEqual(store.getState().inspectorTarget.id, "CVE-2026-0001");
+
+console.log("T21_CYCLE1_OK");
+"""
+    out = _run_node(script, tmp_path, "t21_cycle1.js")
+    assert "T21_CYCLE1_OK" in out
+
+
+# ------------------------------------------------------------------ Ticket #21 Cycle 2: Actors, Lineage & Mitigations
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket21_cycle2_actors_lineage_and_mitigations(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pi_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    defend_js = (SITE / "defend.js").read_text(encoding="utf-8")
+
+    script = core_js + "\n" + viz_js + "\n" + pi_js + "\n" + defend_js + r"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+
+const csvDownloads = [];
+window.CKG.Viz.downloadCsv = (filename, csvText) => { csvDownloads.push({ filename, csvText }); };
+
+const data = {
+  meta: { attacks: 5, last_date: "2026-12-10", claim_shards: 64 },
+  dict: {
+    "group/lockbit": { name: "LockBit" },
+    "group/abcd": { name: "ABCD" },
+    "group/akira": { name: "Akira" },
+    "entry/credentials": { name: "Stolen Credentials" },
+    "entry/vuln": { name: "Vulnerability" },
+  },
+  rows: [
+    {
+      id: "attack/a-1", date: "2026-12-01", date_kind: "attack",
+      victim: "Corp 1", named: true, sector: "sector/healthcare", country: "US", size: "large",
+      groups: ["group/lockbit"], techniques: ["T1486", "T1078"], entry: ["entry/vuln"],
+      vulns: ["CVE-2026-0001"], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "confirmed", group_grade: "attributed", sources: 2,
+    },
+    {
+      id: "attack/a-2", date: "2026-11-15", date_kind: "attack",
+      victim: "Corp 2", named: true, sector: "sector/finance", country: "DE", size: "medium",
+      groups: ["group/lockbit"], techniques: ["T1486"], entry: ["entry/credentials"],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "claimed", group_grade: "claimed", sources: 1,
+    },
+    {
+      id: "attack/a-3", date: "2026-08-01", date_kind: "attack",
+      victim: "Corp 3", named: true, sector: "sector/finance", country: "GB", size: "small",
+      groups: ["group/lockbit"], techniques: ["T1486"], entry: ["entry/credentials"],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "claimed", group_grade: "claimed", sources: 1,
+    },
+    {
+      id: "attack/a-4", date: "2026-11-20", date_kind: "listed",
+      victim: "Corp 4", named: true, sector: "sector/energy", country: "FR", size: "medium",
+      groups: ["group/akira"], techniques: [], entry: ["entry/credentials"],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "claimed", group_grade: "claimed", sources: 1,
+    },
+    {
+      id: "attack/a-5", date: "2026-12-05", date_kind: "attack",
+      victim: "Spec Corp", named: true, sector: "sector/energy", country: "US", size: "small",
+      groups: ["group/akira"], techniques: ["T1078"], entry: ["entry/vuln"],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "speculative", group_grade: "speculative", sources: 1,
+    },
+  ],
+  campaigns: [
+    { id: "camp/wave-1", name: "Proposed MOVEit Wave", attacks: ["attack/a-1", "attack/a-2"], grade: "inferred", rules: ["rule/cve-burst"] },
+  ],
+  entities: {
+    groups: {
+      "group/lockbit": {
+        name: "LockBit", state: "RU", rebrand_of: ["group/abcd"],
+        techniques: ["T1486", "T1078", "T1133"], software: ["S0002"],
+      },
+      "group/abcd": { name: "ABCD", state: "RU", techniques: ["T1486"] },
+      "group/akira": { name: "Akira", state: "Unknown", techniques: ["T1078"] },
+    },
+    techniques: {
+      "T1486": { id: "T1486", name: "Data Encrypted for Impact", tactics: ["impact"], mitigations: ["M1053"] },
+      "T1078": { id: "T1078", name: "Valid Accounts", tactics: ["initial-access"], mitigations: ["M1032"] },
+      "T1133": { id: "T1133", name: "External Remote Services", tactics: ["initial-access"], mitigations: ["M1032", "M1053"] },
+    },
+    mitigations: {
+      "M1053": { id: "M1053", name: "Data Backup" },
+      "M1032": { id: "M1032", name: "Multi-factor Authentication" },
+    },
+    campaigns: {
+      "camp/mitre-c1": {
+        id: "C0029", name: "MOVEit Transfer Campaign", first: "2023-05-27", last: "2023-06-15",
+        groups: ["group/lockbit"], techniques: ["T1486"], cves: { "CVE-2026-0001": "attributed" },
+      },
+    },
+  },
+};
+
+const store = window.CKG.createStore(data.rows);
+const ctx = { store, getData: () => data, cfg: { data: "data/" } };
+const panel = env.doc.getElementById("panel-defend");
+const render = () => window.CKG.Defend.render(panel, ctx);
+
+store.setMode("defend", "actors");
+render();
+
+// 1. Sub-tab selected
+assert.strictEqual(panel.querySelector('.defend-subtab[aria-selected="true"]').dataset.subview, "actors");
+
+// 2. Active Attacker-Group Leaderboard (CQ6, CQ8, CQ11)
+const groupRows = panel.querySelectorAll('.actors-table tbody tr[data-group]');
+assert.strictEqual(groupRows.length, 2, "only active groups in filtered scope shown (LockBit, Akira)");
+assert.strictEqual(groupRows[0].dataset.group, "group/lockbit", "LockBit leads with 3 attacks");
+assert.strictEqual(groupRows[0].dataset.attacks, "3");
+assert.ok(groupRows[0].textContent.includes("RU"), "suspected state rendered");
+assert.ok(groupRows[0].textContent.includes("+100%"), "90d surge: 2 recent vs 1 prior = +100%");
+assert.ok(groupRows[0].textContent.includes("Stolen Credentials") && groupRows[0].textContent.includes("Vulnerability"), "entry methods breakdown shown");
+
+// rebrand_of lineage badge clickable to predecessor dossier
+const rebrandBtn = groupRows[0].querySelector('button[data-open-group="group/abcd"]');
+assert.ok(rebrandBtn, "rebrand_of lineage button present");
+rebrandBtn.click();
+assert.strictEqual(store.getState().inspectorTarget.kind, "group");
+assert.strictEqual(store.getState().inspectorTarget.id, "group/abcd");
+
+// Group CSV export
+panel.querySelector(".actors-export-csv").click();
+assert.ok(csvDownloads.length >= 1 && csvDownloads[csvDownloads.length - 1].csvText.includes("LockBit"), "group CSV exported");
+
+// CQ11 Entry Points summary card
+const entryCard = panel.querySelector('[data-section="entry-points"]');
+assert.ok(entryCard && entryCard.textContent.includes("Stolen Credentials"), "CQ11 entry points breakdown rendered");
+
+// 3. Ranked ATT&CK Mitigations (CQ7) with caveat note
+const mitSec = panel.querySelector('[data-section="ranked-mitigations"]');
+assert.ok(mitSec, "ranked mitigations section rendered");
+assert.ok(mitSec.textContent.toLowerCase().includes("mapping") && mitSec.textContent.toLowerCase().includes("full protection"), "caveat note present");
+const mitRows = mitSec.querySelectorAll('tbody tr[data-mitigation]');
+assert.strictEqual(mitRows.length, 2);
+mitRows[0].querySelector('button[data-open-mitigation]').click();
+assert.strictEqual(store.getState().inspectorTarget.kind, "mitigation");
+
+// 4. Ordered Technique x Mitigation Matrix preserving unscored != 0
+const matSec = panel.querySelector('[data-section="tech-mit-matrix"]');
+assert.ok(matSec, "technique x mitigation matrix rendered");
+const rowLabels = [...matSec.querySelectorAll('.viz-matrix tbody th.viz-matrix-row')].map((th) => th.textContent);
+assert.ok(rowLabels[0].includes("T1486"), "T1486 (3 attacks) ordered first");
+const cellMappedValue = matSec.querySelector('.viz-matrix-cell[data-row="T1486"][data-col="M1053"]');
+const cellUnscored = matSec.querySelector('.viz-matrix-cell[data-row="T1486"][data-col="M1032"]');
+const cellMappedZero = matSec.querySelector('.viz-matrix-cell[data-row="T1133"][data-col="M1053"]');
+assert.ok(cellMappedValue && cellMappedValue.dataset.state === "value" && cellMappedValue.textContent === "3", "mapped active cell shows 3");
+assert.ok(cellUnscored && cellUnscored.dataset.state === "unscored" && cellUnscored.textContent === "–", "unmapped cell is unscored (–)");
+assert.ok(cellMappedZero && cellMappedZero.dataset.state === "zero" && cellMappedZero.textContent === "0", "mapped cell with 0 direct attacks is zero, NOT unscored");
+cellMappedValue.click();
+assert.strictEqual(store.getState().inspectorTarget.kind, "technique");
+assert.strictEqual(store.getState().inspectorTarget.id, "T1486");
+
+// 5. Campaign Waves separation: MITRE Reference vs Inferred campaigns.json
+const refCamp = panel.querySelector('.campaign-ref');
+const infCamp = panel.querySelector('.campaign-inferred');
+assert.ok(refCamp && infCamp, "strictly separated campaign sections");
+assert.ok(refCamp.textContent.includes("MOVEit Transfer Campaign") && refCamp.textContent.includes("C0029"), "MITRE ref campaign shown");
+assert.ok(!refCamp.textContent.includes("Proposed MOVEit Wave"), "inferred wave must NEVER mix into MITRE ref section");
+assert.strictEqual(infCamp.hasAttribute("open"), false, "inferred waves collapsed when showInferred=false");
+
+store.setShowInferred(true);
+render();
+const infCampOpen = panel.querySelector('.campaign-inferred');
+assert.strictEqual(infCampOpen.hasAttribute("open"), true, "inferred waves expanded when showInferred=true");
+assert.ok(infCampOpen.textContent.includes("Proposed MOVEit Wave") && infCampOpen.textContent.includes("rule/cve-burst"), "inferred wave shows rule and name");
+assert.ok(infCampOpen.textContent.toLowerCase().includes("inferred"), "inferred wave explicitly badged");
+refCamp.querySelector('button[data-open-campaign="camp/mitre-c1"]').click();
+assert.strictEqual(store.getState().inspectorTarget.kind, "campaign");
+assert.strictEqual(store.getState().inspectorTarget.id, "camp/mitre-c1");
+
+console.log("T21_CYCLE2_OK");
+"""
+    out = _run_node(script, tmp_path, "t21_cycle2.js")
+    assert "T21_CYCLE2_OK" in out
+
+
+# ------------------------------------------------------------------ Ticket #21 Cycle 3: AI & Autonomy (CQ14)
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket21_cycle3_ai_and_autonomy(tmp_path):
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pi_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    defend_js = (SITE / "defend.js").read_text(encoding="utf-8")
+
+    script = core_js + "\n" + viz_js + "\n" + pi_js + "\n" + defend_js + r"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+
+const csvDownloads = [];
+window.CKG.Viz.downloadCsv = (filename, csvText) => { csvDownloads.push({ filename, csvText }); };
+
+const data = {
+  meta: { attacks: 5, last_date: "2026-12-10", claim_shards: 64 },
+  dict: {
+    "sector/ai-research": { name: "AI Research" },
+    "sector/finance": { name: "Finance" },
+    "group/ghost": { name: "Ghost" },
+  },
+  rows: [
+    {
+      id: "attack/ai-1", date: "2026-11-01", date_kind: "attack",
+      victim: "Synth Labs", named: true, sector: "sector/ai-research", country: "US", size: "large",
+      groups: ["group/ghost"], types: ["exfiltration"], entry: [],
+      ai_roles: ["ai-role/weapon", "ai-role/surface"],
+      human_role: "human-role/autonomous", ai_agents: "agent-count/swarm", swarm: ["parallel", "self-coordinating"],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "confirmed", ai_grade: "attributed", sources: 2,
+    },
+    {
+      id: "attack/ai-2", date: "2026-11-10", date_kind: "listed",
+      victim: "SECRET_ANON_AI_VICTIM", named: false, sector: "sector/finance", country: "DE", size: "medium",
+      groups: [], types: ["unauthorized-action"], entry: [],
+      ai_roles: ["unsanctioned-agent"],
+      human_role: "human-role/on-the-loop", ai_agents: "agent-count/single", swarm: [],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "claimed", ai_grade: "claimed", sources: 1,
+    },
+    {
+      id: "attack/ai-3", date: "2026-11-20", date_kind: "attack",
+      victim: "ModelCorp", named: true, sector: "sector/ai-research", country: "GB", size: "medium",
+      groups: [], types: ["model-theft"], entry: [],
+      ai_roles: ["ai-role/target"],
+      human_role: "human-role/in-the-loop", ai_agents: 5, swarm: ["parallel"],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "attributed", ai_grade: "confirmed", sources: 2,
+    },
+    {
+      id: "attack/ai-4", date: "2026-11-25", date_kind: "attack",
+      victim: "No AI Mentioned Co", named: true, sector: "sector/finance", country: "US", size: "small",
+      groups: [], types: ["encryption"], entry: [],
+      ai_roles: [], human_role: null, ai_agents: null, swarm: [],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "confirmed", ai_grade: null, sources: 1,
+    },
+    {
+      id: "attack/ai-5", date: "2026-12-01", date_kind: "attack",
+      victim: "Spec AI", named: true, sector: "sector/ai-research", country: "FR", size: "small",
+      groups: [], types: ["phishing"], entry: [],
+      ai_roles: ["ai-role/weapon"],
+      human_role: "human-role/autonomous", ai_agents: "agent-count/swarm", swarm: [],
+      vulns: [], vulns_inferred: [], later_reported: [], disputed: [],
+      victim_grade: "speculative", ai_grade: "speculative", sources: 1,
+    },
+  ],
+  entities: {},
+};
+
+const store = window.CKG.createStore(data.rows);
+const ctx = { store, getData: () => data, cfg: { data: "data/" } };
+const panel = env.doc.getElementById("panel-defend");
+const render = () => window.CKG.Defend.render(panel, ctx);
+
+store.setMode("defend", "ai");
+render();
+
+assert.strictEqual(panel.querySelector('.defend-subtab[aria-selected="true"]').dataset.subview, "ai");
+
+// 1. 4 distinct ADR 0044 AI role cards (excluding speculative ai-5 under claimed floor)
+const roleCards = panel.querySelectorAll('.ai-role-grid .ai-role-card');
+assert.strictEqual(roleCards.length, 4, "must render exactly 4 distinct ADR 0044 AI role cards");
+const countFor = (role) => panel.querySelector(`.ai-role-card[data-ai-role="${role}"]`).dataset.count;
+assert.strictEqual(countFor("ai-role/weapon"), "1", "weapon = 1 (ai-1; ai-5 is speculative)");
+assert.strictEqual(countFor("ai-role/unsanctioned-agent"), "1", "unsanctioned-agent = 1 (ai-2 normalized)");
+assert.strictEqual(countFor("ai-role/target"), "1", "target = 1 (ai-3)");
+assert.strictEqual(countFor("ai-role/surface"), "1", "surface = 1 (ai-1)");
+
+// 2. Explicit unknown-is-not-zero epistemic caveat
+assert.ok(panel.textContent.includes("Reports not mentioning AI mean unknown, not zero AI involvement."), "epistemic caveat displayed");
+
+// 3. Breakdowns for human_role, ai_agents, and swarm signs
+const humanSec = panel.querySelector('[data-section="ai-human-role"]');
+const agentsSec = panel.querySelector('[data-section="ai-agent-bands"]');
+const swarmSec = panel.querySelector('[data-section="ai-swarm-signs"]');
+assert.ok(humanSec && humanSec.textContent.includes("Autonomous") && humanSec.textContent.includes("On the loop") && humanSec.textContent.includes("In the loop"), "human_role breakdown rendered");
+assert.ok(agentsSec && agentsSec.textContent.includes("Swarm") && agentsSec.textContent.includes("Single"), "ai_agents bands rendered");
+assert.ok(swarmSec && swarmSec.textContent.includes("Parallel") && swarmSec.textContent.includes("Self Coordinating"), "swarm signs rendered");
+
+// 4. Incident Evidence Cards: redacted anonymous victim + clickable into Inspector
+const cards = panel.querySelectorAll('.ai-evidence-card');
+assert.strictEqual(cards.length, 3, "3 AI-involved incidents under claimed floor (ai-1, ai-2, ai-3)");
+assert.ok(!panel.textContent.includes("SECRET_ANON_AI_VICTIM"), "anonymous victim strictly redacted");
+assert.ok(panel.textContent.includes("Anonymous victim"), "redacted placeholder shown");
+
+// Role card filtering narrows evidence cards
+panel.querySelector('.ai-role-card[data-ai-role="ai-role/target"]').click();
+const targetCards = panel.querySelectorAll('.ai-evidence-card');
+assert.strictEqual(targetCards.length, 1, "clicking target role card filters evidence cards to ai-3");
+assert.ok(targetCards[0].textContent.includes("ModelCorp"));
+
+// Click card to open Inspector Dossier
+targetCards[0].click();
+assert.strictEqual(store.getState().inspectorTarget.kind, "attack");
+assert.strictEqual(store.getState().inspectorTarget.id, "attack/ai-3");
+
+// CSV export redacts anonymous victims
+panel.querySelector('.ai-role-card[data-ai-role="ai-role/target"]').click(); // clear filter
+panel.querySelector(".ai-export-csv").click();
+assert.ok(csvDownloads.length >= 1, "AI CSV exported");
+assert.ok(!csvDownloads[csvDownloads.length - 1].csvText.includes("SECRET_ANON_AI_VICTIM"), "CSV redacts anonymous victim");
+
+console.log("T21_CYCLE3_OK");
+"""
+    out = _run_node(script, tmp_path, "t21_cycle3.js")
+    assert "T21_CYCLE3_OK" in out
+
+
+# ------------------------------------------------------------------ Ticket #21 Cycle 4: Impact, Leak-Site Reality & Sub-tab Keyboard Nav
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket21_cycle4_impact_leak_site_and_keyboard_nav(tmp_path):
+    css = (SITE / "style.css").read_text(encoding="utf-8")
+    for cls in (".defend-subtabs", ".proof-drawer", ".cve-badge-kev", ".campaign-split", ".ai-role-grid", ".impact-stats"):
+        assert cls in css, f"style.css missing {cls} styles"
+    tiny_fonts = [m.group(0) for m in re.finditer(r"font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)px", css) if float(m.group(1)) < 12]
+    assert not tiny_fonts, f"font-size below 12px found: {tiny_fonts}"
+
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pi_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    defend_js = (SITE / "defend.js").read_text(encoding="utf-8")
+
+    script = core_js + "\n" + viz_js + "\n" + pi_js + "\n" + defend_js + r"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+
+const data = {
+  meta: { attacks: 5, last_date: "2026-12-10", claim_shards: 64 },
+  dict: {
+    "group/lockbit": { name: "LockBit" },
+    "group/akira": { name: "Akira" },
+  },
+  rows: [
+    {
+      id: "attack/imp-1", date: "2026-09-01", date_kind: "listed", disclosed: "2026-09-16",
+      victim: "Clinic One", named: true, sector: "sector/healthcare", country: "US", size: "large",
+      groups: ["group/lockbit"], types: ["data-theft"], entry: [],
+      records: 10000, downtime_days: 4, ransom_usd: 500000, ransom_paid_usd: 100000,
+      later_reported: ["attack/reg-1"], source_kinds: ["leak-site"],
+      vulns: [], vulns_inferred: [], disputed: [], victim_grade: "claimed", sources: 1,
+    },
+    {
+      id: "attack/reg-1", date: "2026-10-01", date_kind: "disclosed", disclosed: "2026-10-01",
+      victim: "Clinic One", named: true, sector: "sector/healthcare", country: "US", size: "large",
+      groups: [], types: ["data-theft"], entry: [],
+      records: 20000, downtime_days: 10, ransom_usd: 1500000, ransom_paid_usd: null,
+      later_reported: [], source_kinds: ["regulator"],
+      vulns: [], vulns_inferred: [], disputed: [], victim_grade: "confirmed", sources: 1,
+    },
+    {
+      id: "attack/imp-2", date: "2026-10-10", date_kind: "listed", disclosed: null,
+      victim: null, named: false, sector: "sector/manufacturing", country: "DE", size: "medium",
+      groups: ["group/akira"], types: ["encryption"], entry: [],
+      records: null, downtime_days: null, ransom_usd: null, ransom_paid_usd: null,
+      later_reported: [], source_kinds: ["leak-site"],
+      vulns: [], vulns_inferred: [], disputed: [], victim_grade: "claimed", sources: 1,
+    },
+    {
+      id: "attack/imp-3", date: "2026-11-01", date_kind: "attack", disclosed: "2026-11-06",
+      victim: "Bank Three", named: true, sector: "sector/finance", country: "US", size: "large",
+      groups: ["group/lockbit"], types: ["encryption"], entry: [],
+      records: 50000, downtime_days: 2, ransom_usd: 2000000, ransom_paid_usd: 0,
+      later_reported: [], source_kinds: ["news"],
+      vulns: [], vulns_inferred: [], disputed: [], victim_grade: "confirmed", sources: 2,
+    },
+    {
+      id: "attack/imp-4", date: "2026-11-15", date_kind: "listed", disclosed: null,
+      victim: null, named: false, sector: "sector/healthcare", country: "US", size: "small",
+      groups: ["group/lockbit"], types: ["data-theft"], entry: [],
+      records: null, downtime_days: null, ransom_usd: null, ransom_paid_usd: null,
+      later_reported: ["attack/reg-2"], source_kinds: ["leak-site"],
+      vulns: [], vulns_inferred: [], disputed: [], victim_grade: "claimed", sources: 1,
+    },
+  ],
+  entities: {},
+};
+
+const store = window.CKG.createStore(data.rows);
+const ctx = { store, getData: () => data, cfg: { data: "data/" } };
+const panel = env.doc.getElementById("panel-defend");
+const render = () => window.CKG.Defend.render(panel, ctx);
+store.subscribe(() => render());
+
+store.setMode("defend", "impact");
+
+// 1. Sub-tab selected
+assert.strictEqual(panel.querySelector('.defend-subtab[aria-selected="true"]').dataset.subview, "impact");
+
+// 2. Empirical impact summaries (reported count, completeness %, median, max) & distributions
+for (const metric of ["records", "downtime_days", "ransom_usd", "ransom_paid_usd", "disclosure_lag"]) {
+  const sec = panel.querySelector(`[data-metric="${metric}"]`);
+  assert.ok(sec, `impact metric card rendered for ${metric}`);
+  assert.ok(sec.querySelector(".impact-stats"), `stats strip rendered for ${metric}`);
+  assert.ok(sec.querySelector(".viz-bars"), `distribution bars rendered for ${metric}`);
+  assert.ok(sec.querySelector(".viz-table-fallback"), `table fallback rendered for ${metric}`);
+}
+
+const recSec = panel.querySelector('[data-metric="records"]');
+assert.strictEqual(recSec.dataset.reported, "3", "records reported on 3 of 5 rows");
+assert.ok(recSec.textContent.includes("60%"), "completeness 3/5 = 60%");
+assert.ok(recSec.textContent.includes("20,000"), "median records = 20,000");
+assert.ok(recSec.textContent.includes("50,000"), "max records = 50,000");
+
+const lagSec = panel.querySelector('[data-metric="disclosure_lag"]');
+assert.strictEqual(lagSec.dataset.reported, "3", "disclosure lag computable for imp-1 (15d), reg-1 (0d), imp-3 (5d)");
+assert.ok(lagSec.textContent.includes("5d"), "median disclosure lag = 5d");
+
+// 3. Leak-Site-to-Regulator Confirmation (CQ13, later_reported)
+const leakSec = panel.querySelector('[data-section="leak-confirmation"]');
+assert.ok(leakSec, "leak-site confirmation section rendered");
+assert.strictEqual(leakSec.dataset.leakTotal, "3", "3 leak-site rows (imp-1, imp-2, imp-4)");
+assert.strictEqual(leakSec.dataset.leakConfirmed, "2", "2 confirmed via later_reported (imp-1, imp-4)");
+assert.ok(leakSec.textContent.includes("67%"), "confirmation rate 2/3 = 67%");
+assert.ok(leakSec.textContent.includes("later_reported"), "names later_reported rule caveat");
+assert.ok(leakSec.textContent.toLowerCase().includes("inferred"), "marks later_reported as inferred");
+assert.ok(leakSec.textContent.toLowerCase().includes("us healthcare") || leakSec.textContent.toLowerCase().includes("hhs"), "US healthcare reporting-bias caveat displayed");
+assert.ok(leakSec.textContent.includes("LockBit"), "confirming group breakdown lists LockBit");
+assert.ok(leakSec.querySelector('[data-section="confirm-delay"]'), "confirmation delay distribution rendered");
+// imp-1 listed 2026-09-01 -> reg-1 2026-10-01 = 30d bucket (8–30d)
+assert.ok(leakSec.querySelector('[data-section="confirm-delay"]').textContent.includes("8–30d"), "confirmation delay 30d bucketed into 8–30d");
+
+// 4. Manual-activation APG keyboard switching on Defend sub-tabs
+const tImpact = panel.querySelector('#defend-subtab-impact');
+const tPatch = panel.querySelector('#defend-subtab-patch');
+tImpact.focus();
+tImpact.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+assert.strictEqual(env.doc.activeElement, tPatch, "ArrowRight wraps focus from impact to patch");
+assert.strictEqual(store.getState().subview, "impact", "manual activation: focus move does NOT switch subview");
+tPatch.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+assert.strictEqual(store.getState().subview, "patch", "Enter activates Patch & Supply Chain");
+
+// Wrap ArrowLeft from patch (first) to impact (last) and activate with Space
+const tPatchNow = panel.querySelector('#defend-subtab-patch');
+const tImpactNow = panel.querySelector('#defend-subtab-impact');
+tPatchNow.focus();
+tPatchNow.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+assert.strictEqual(env.doc.activeElement, tImpactNow, "ArrowLeft wraps focus from patch to impact");
+tImpactNow.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+assert.strictEqual(store.getState().subview, "impact", "Space activates Impact & Leak-Site Reality");
+
+console.log("T21_CYCLE4_OK");
+"""
+    out = _run_node(script, tmp_path, "t21_cycle4.js")
+    assert "T21_CYCLE4_OK" in out
+
+
+
+
+
+
 
 
 

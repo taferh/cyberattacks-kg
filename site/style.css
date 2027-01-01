@@ -1857,6 +1857,462 @@ table.data tbody tr.is-clickable {
   gap: 12px;
 }
 
+/* ------------------------------------------------------------------ Defend Workbench (CQ1–CQ14) */
+
+.defend-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 10px;
+}
+
+.defend-subtab {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.defend-subtab:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.defend-subtab[aria-selected="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.defend-subtab-label {
+  font-size: var(--text-sm);
+}
+
+.defend-subtab-cqs {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.defend-subpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.defend-cell-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.defend-align-end {
+  align-items: flex-end;
+}
+
+.defend-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.defend-inferred-cell {
+  border-left: 1px dashed var(--grade-inferred);
+}
+
+.defend-entry-summary {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.defend-caveat-banner {
+  padding: 10px 14px;
+  border-left: 3px solid var(--grade-inferred);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  border-radius: var(--radius-sm);
+}
+
+.defend-caveat-banner strong {
+  color: var(--text-primary);
+}
+
+/* CVE severity & status badges */
+
+.cve-badge-kev {
+  border-color: var(--grade-confirmed);
+  color: var(--grade-confirmed);
+}
+
+.cve-badge-ransomware {
+  border-color: var(--fam-conflict);
+  color: var(--fam-conflict);
+  background: var(--fam-conflict-soft);
+}
+
+.cve-badge-auto {
+  border-color: var(--fam-vuln);
+  color: var(--fam-vuln);
+}
+
+.cve-badge-critical {
+  border-color: var(--fam-conflict);
+  color: var(--fam-conflict);
+  font-weight: 600;
+}
+
+.cve-badge-high {
+  border-color: var(--fam-group);
+  color: var(--fam-group);
+  font-weight: 600;
+}
+
+.cve-badge-medium {
+  border-color: var(--grade-claimed);
+  color: var(--grade-claimed);
+}
+
+.cve-badge-low {
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.cve-badge-malicious {
+  font-weight: 600;
+}
+
+/* Inline 3-hop Causal Proof Drawer */
+
+.proof-drawer-row > td {
+  padding: 0;
+  background: transparent;
+}
+
+.proof-drawer {
+  padding: 14px 16px;
+  background: var(--bg-elevated);
+  border-left: 3px solid var(--accent);
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.proof-drawer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+
+.proof-hops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.proof-hop {
+  flex: 1 1 200px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.proof-hop-label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.proof-hop-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.proof-arrow {
+  align-self: center;
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: var(--text-md);
+}
+
+.proof-entity-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.proof-inferred-btn {
+  border-style: dashed;
+  border-color: var(--grade-inferred);
+}
+
+.proof-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Ecosystem filter pills */
+
+.eco-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.eco-pill {
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.eco-pill:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.eco-pill.is-selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* Campaigns split */
+
+.campaign-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.campaign-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.campaign-item {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.campaign-item.is-inferred {
+  border-style: dashed;
+  border-color: var(--grade-inferred);
+}
+
+.campaign-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.campaign-inferred-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: var(--text-sm);
+}
+
+.lineage-badge {
+  border-color: var(--fam-group);
+}
+
+/* AI & Autonomy (CQ14) */
+
+.ai-role-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ai-role-card {
+  text-align: left;
+  cursor: pointer;
+  border: 1px solid var(--border-default);
+  background: var(--bg-panel);
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.ai-role-card:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+}
+
+.ai-role-card.is-selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.ai-role-card-title {
+  font-size: var(--text-md);
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.ai-role-badge {
+  font-weight: 600;
+}
+
+.ai-role-weapon {
+  border-color: var(--fam-conflict);
+  color: var(--fam-conflict);
+}
+
+.ai-role-unsanctioned-agent {
+  border-color: var(--fam-group);
+  color: var(--fam-group);
+}
+
+.ai-role-target {
+  border-color: var(--fam-vuln);
+  color: var(--fam-vuln);
+}
+
+.ai-role-surface {
+  border-color: var(--fam-technique);
+  color: var(--fam-technique);
+}
+
+.ai-evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.ai-evidence-card {
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.ai-evidence-card:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+}
+
+.ai-evidence-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ai-evidence-title {
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+
+/* Impact & Leak-Site Reality (CQ12, CQ13) */
+
+.impact-stats {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.impact-stat {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.impact-stat dt {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.impact-stat dd {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.leak-confirmation-card {
+  border-top: 2px solid var(--grade-inferred);
+}
+
+@media (max-width: 960px) {
+  .ai-role-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .campaign-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .ai-role-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .defend-subtab {
+    flex: 1 1 100%;
+  }
+  .proof-arrow {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
