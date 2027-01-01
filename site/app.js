@@ -1361,6 +1361,36 @@ function renderAskTab() {
         el("a", { class: "ws-btn ws-btn-sm primary", href: "explore.html#ws=builder", text: "Open Visual Query Builder →" })),
       ...items);
   }
+
+  // Model Context Protocol (MCP) onboarding card
+  const mcpCard = $("mcp-card");
+  if (mcpCard) {
+    const rawSparql = CFG.sparql || "";
+    const mcpUrl = /\/sparql\/?$/.test(rawSparql)
+      ? rawSparql.replace(/\/sparql\/?$/, "/mcp")
+      : "https://htafer-cyberattack-graph.hf.space/mcp";
+    const displayMcpUrl = mcpUrl.startsWith("/") && typeof location !== "undefined" && location.origin
+      ? location.origin + mcpUrl
+      : mcpUrl;
+    const httpCfg = JSON.stringify({ mcpServers: { "cyberattacks-kg": { url: displayMcpUrl } } }, null, 2);
+    const stdioCfg = JSON.stringify({ mcpServers: { "cyberattacks-kg": { command: "cyberkg-mcp" } } }, null, 2);
+    const makeSnippet = (title, code) => {
+      const copy = el("button", { type: "button", class: "toggle", text: "Copy JSON" });
+      copy.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(code); copy.textContent = "Copied"; } catch { copy.textContent = "Copy manually"; }
+      });
+      return el("div", { class: "sparql-example" },
+        el("div", { class: "sparql-ex-head" }, el("strong", { text: title }), el("div", { class: "sparql-ex-actions" }, copy)),
+        el("pre", { text: code }));
+    };
+    mcpCard.replaceChildren(
+      el("div", { class: "head" },
+        el("div", {}, el("h3", { text: "Connect AI agents via MCP" }),
+          el("p", { class: "sub", text: `Model Context Protocol endpoint (${displayMcpUrl}) with read-only search, provenance, and SPARQL tools.` })),
+        el("a", { class: "ws-btn ws-btn-sm", href: "explore.html#ws=dashboard", text: "Open My Dashboard →" })),
+      makeSnippet("Remote Streamable HTTP (/mcp)", httpCfg),
+      makeSnippet("Zero-config local stdio (cyberkg-mcp)", stdioCfg));
+  }
 }
 
 // ------------------------------------------------------------------ attack claim provenance drawer

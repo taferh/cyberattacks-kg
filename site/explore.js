@@ -1963,6 +1963,24 @@ function _nodesToScope(nodes) {
   return { mode: "entities", entities: ents };
 }
 
+function _narrowDockScope(pairs) {
+  const cur = (LENS_STATE.scope && LENS_STATE.scope.mode === "entities" && Array.isArray(LENS_STATE.scope.entities))
+    ? LENS_STATE.scope.entities.slice()
+    : [];
+  const replaceKinds = new Set(pairs.map(([k]) => k));
+  const next = cur.filter((e) => !replaceKinds.has(e.kind));
+  const seen = new Set(next.map((e) => `${e.kind}|${e.key}`));
+  for (const [kind, key] of pairs) {
+    if (!kind || key == null || key === "") continue;
+    const id = `${kind}|${key}`;
+    if (!seen.has(id)) {
+      seen.add(id);
+      next.push({ kind, key });
+    }
+  }
+  renderLensDock({ mode: "entities", entities: next });
+}
+
 function renderLensDock(scopeOverride) {
   if (typeof Charts === "undefined") return null;
   const dock = $("gv-lens-dock");
@@ -1997,12 +2015,17 @@ function renderLensDock(scopeOverride) {
     onLensChange: (l) => { LENS_STATE.lens = l; LENS_STATE.pinFeedback = ""; },
     onDimChange: (d) => { LENS_STATE.dim = d; LENS_STATE.pinFeedback = ""; },
     onMatrixChange: (md) => { LENS_STATE.matrixDims = md; LENS_STATE.pinFeedback = ""; },
-    onCountryClick: (code) => {
+    onCountryClick: (code) => _narrowDockScope([["country", code]]),
+    onBarClick: (dim, key) => _narrowDockScope([[dim, key]]),
+    onCellClick: (rDim, rKey, cDim, cKey) => _narrowDockScope([[rDim, rKey], [cDim, cKey]]),
+    onRemoveEntity: (idx) => {
       const cur = (LENS_STATE.scope && LENS_STATE.scope.mode === "entities" && Array.isArray(LENS_STATE.scope.entities))
-        ? LENS_STATE.scope.entities.filter((e) => e.kind !== "country")
+        ? LENS_STATE.scope.entities.slice()
         : [];
-      renderLensDock({ mode: "entities", entities: [...cur, { kind: "country", key: code }] });
+      cur.splice(idx, 1);
+      renderLensDock({ mode: "entities", entities: cur });
     },
+    onClearScope: () => renderLensDock({ mode: "entities", entities: [] }),
     onPin: canPin ? (spec) => {
       const ok = WS.pinWidget({
         scope: JSON.parse(JSON.stringify(spec.scope || scope)),
@@ -2773,6 +2796,17 @@ function fromHash() {
   }
 }
 
+function openEntityScopeInGraph(scope) {
+  const ents = (scope && scope.mode === "entities" && Array.isArray(scope.entities))
+    ? scope.entities.filter((e) => e && e.kind && e.key)
+    : [];
+  if (typeof WS !== "undefined") WS.setTab("canvas", { updateHash: true });
+  if (ents.length && ents[0].kind !== "attack" && typeof routeToEntity === "function") {
+    routeToEntity(ents[0].kind, ents[0].key);
+  }
+  renderLensDock({ mode: "entities", entities: ents.map((e) => ({ kind: e.kind, key: e.key })) });
+}
+
 async function main() {
   document.body.classList.add("loading");
   try {
@@ -2808,7 +2842,7 @@ async function main() {
   setupFilters();
   const initialSel = topSelection();
   D.ent = KG.build(D.ent, initialSel, D.entClaims).ent;
-  if (typeof WS !== "undefined") WS.init(D, topSelection);
+  if (typeof WS !== "undefined") WS.init(D, topSelection, { onOpenEntityScope: openEntityScopeInGraph });
   drawClaims();
   update();
   fromHash();

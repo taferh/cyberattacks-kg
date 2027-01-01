@@ -131,7 +131,7 @@ function roundRight(x, y, w, h, r) { r = Math.min(r, w, h / 2); return `M${x},${
 function roundTop(x, y, w, h, r) { r = Math.min(r, w / 2, h); return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; }
 
 // heatmap: sequential, one hue, with a scale legend
-function heatmap(body, rowKeys, colKeys, value, rowLabel, colLabel) {
+function heatmap(body, rowKeys, colKeys, value, rowLabel, colLabel, onCellClick) {
   if (!rowKeys.length || !colKeys.length) return empty(body);
   const W = Math.max(body.clientWidth || 900, 320), left = 170, top = 70, ch = 22;
   const cw = Math.min(56, (W - left - 8) / colKeys.length), H = top + rowKeys.length * ch + 4;
@@ -147,6 +147,11 @@ function heatmap(body, rowKeys, colKeys, value, rowLabel, colLabel) {
       g.append(el("svg:rect", { class: "cell", x: left + j * cw, y: top + i * ch, width: cw, height: ch, rx: 3,
         style: `fill: ${v ? `var(--seq-${step(v)})` : "var(--grid)"}` }));
       hover(g, fmt.format(v) + " attacks", `${rowLabel(r)} · ${colLabel(c)}`);
+      if (onCellClick) {
+        g.style.cursor = "pointer";
+        g.addEventListener("click", () => onCellClick(r, c));
+        g.addEventListener("keydown", (e) => { if (e.key === "Enter") onCellClick(r, c); });
+      }
       svg.append(g);
     });
   });

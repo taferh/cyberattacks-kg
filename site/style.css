@@ -59,6 +59,14 @@ footer { color: var(--text-secondary); font-size: 13px; padding-top: 32px; paddi
   font: inherit; font-size: 12.5px; color: var(--text-primary); background: var(--surface-1);
   border: 1px solid var(--axis); border-radius: 6px; padding: 3px 7px; }
 .filters select { max-width: 156px; }
+.filters.filters-inline { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 32px; min-height: 44px; }
+.filters.filters-inline label { flex-direction: row; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+.filters.filters-inline select { max-width: 180px; }
+.filters.filters-inline button[type="reset"] { margin-left: auto; }
+@media (max-width: 680px) {
+  .filters.filters-inline { padding: 6px 16px; gap: 6px 10px; }
+  .filters.filters-inline button[type="reset"] { margin-left: 0; }
+}
 .more-filters-btn { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .more-filters-btn[aria-expanded="true"], .more-filters-btn.has-active { border-color: var(--series-1); }
 .filter-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 5px;
@@ -1067,6 +1075,7 @@ svg.gv.lod-overview .gv-badge { display: none; }
 .lens-chip {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 11.5px;
@@ -1074,6 +1083,18 @@ svg.gv.lod-overview .gv-badge { display: none; }
   background: var(--surface-1);
   border: 1px solid var(--axis);
 }
+.lens-chip-rm {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+.lens-chip-rm:hover, .lens-chip-rm:focus-visible { color: var(--series-1); outline: none; }
+.lens-clear-btn { font-size: 11.5px; padding: 2px 8px; }
 .lens-indirect-note {
   display: inline-flex;
   align-items: center;
@@ -1188,11 +1209,35 @@ svg.gv.lod-overview .gv-badge { display: none; }
 }
 .ws-dash-controls {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding-left: 6px;
   border-left: 1px solid var(--grid);
 }
+.ws-dash-rename-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+}
+.ws-dash-rename-input {
+  flex: 1 1 180px;
+  min-width: 140px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  background: var(--page);
+  border: 1px solid var(--axis);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.ws-dash-portal-btn { white-space: nowrap; }
 .ws-dash-controls .ws-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;

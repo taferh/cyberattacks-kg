@@ -3109,3 +3109,598 @@ def test_ci_workflow_and_pages_predeploy_gate():
         assert gated in pages_jobs, f"pages.yml missing {gated} job"
         assert re.search(r"^    needs:\s*check\b", pages_jobs[gated], re.M), f"pages.yml {gated} must declare needs: check"
 
+
+def test_explore_compact_inline_filter_bar():
+    """Explorer sticky top filter bar uses a compact horizontal inline layout without affecting index.html."""
+    explore_html = (SITE / "explore.html").read_text(encoding="utf-8")
+    index_html = (SITE / "index.html").read_text(encoding="utf-8")
+    css = (SITE / "style.css").read_text(encoding="utf-8")
+
+    m = re.search(r'<form\b[^>]*\bid="filters"[^>]*>', explore_html)
+    assert m, "explore.html missing #filters form"
+    cls_m = re.search(r'\bclass="([^"]*)"', m.group(0))
+    assert cls_m and "filters-inline" in cls_m.group(1).split(), f"explore.html #filters must have class filters-inline: {m.group(0)}"
+
+    idx_m = re.search(r'<form\b[^>]*\bid="filters"[^>]*>', index_html)
+    assert idx_m and "filters-inline" not in idx_m.group(0), "index.html #filters must remain untouched"
+
+    inline_rule = re.search(r"\.filters\.filters-inline\s*\{([^}]*)\}", css)
+    assert inline_rule and re.search(r"flex-direction\s*:\s*row\b", inline_rule.group(1)), "style.css missing .filters.filters-inline { flex-direction: row }"
+
+    label_rule = re.search(r"\.filters\.filters-inline\s+label\s*\{([^}]*)\}", css)
+    assert label_rule and re.search(r"flex-direction\s*:\s*row\b", label_rule.group(1)), "style.css missing .filters.filters-inline label { flex-direction: row }"
+
+
+def test_charts_drilldown_removable_chips_and_csv_export_dom_smoke(tmp_path):
+    """Bidirectional Lens drill-down (bar/cell clicks), removable scope chips, Clear scope, and RFC 4180 CSV export."""
+    harness = r"""
+"use strict";
+class ClassList {
+  constructor(el) { this._el = el; this._set = new Set(); }
+  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
+  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
+  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
+  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
+  toggle(c, force) {
+    const on = force === undefined ? !this._set.has(c) : Boolean(force);
+    if (on) this._set.add(c); else this._set.delete(c);
+    this._syncToAttr();
+    return on;
+  }
+  contains(c) { return this._set.has(c); }
+}
+class FakeNode {
+  constructor(tag, ns = null) {
+    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
+    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
+    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
+    this.value = ""; this.disabled = false; this.clientWidth = 800; this.selected = false;
+  }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
+  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
+  get className() { return this._attrs.class || ""; }
+  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
+  setAttribute(k, v) {
+    this._attrs[k] = String(v);
+    if (k === "class") this.classList._syncFromAttr(String(v));
+    if (k === "hidden") this.hidden = true;
+    if (k === "disabled") this.disabled = true;
+    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
+  }
+  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
+  removeAttribute(k) { delete this._attrs[k]; if (k === "disabled") this.disabled = false; }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (n == null || n === false) continue;
+      if (Array.isArray(n)) { this.append(...n); continue; }
+      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
+      child.parentNode = this;
+      this.children.push(child);
+    }
+  }
+  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
+  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+  dispatch(ev, evtObj = {}) {
+    if (ev === "click" && this.disabled) return;
+    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
+    for (const fn of this.listeners[ev] || []) fn(e);
+  }
+  click() {
+    if (this.tagName.toLowerCase() === "a" && this._attrs.download) {
+      DOWNLOADS.push({ download: this._attrs.download, href: this._attrs.href });
+    }
+    this.dispatch("click");
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    const out = [];
+    const match = (n) => {
+      if (sel.startsWith("[role=") && sel.endsWith("]")) {
+        const want = sel.slice(6, -1).replace(/^"|"$/g, "");
+        return n.getAttribute("role") === want;
+      }
+      if (sel.startsWith(".")) return sel.slice(1).split(".").filter(Boolean).every((c) => n.classList.contains(c));
+      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
+      const attrM = sel.match(/^(\w+)\[data-([a-z]+)\]$/);
+      if (attrM) return n.tagName.toLowerCase() === attrM[1] && (`data-${attrM[2]}` in n._attrs);
+      return n.tagName.toLowerCase() === sel.toLowerCase();
+    };
+    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
+    walk(this);
+    return out;
+  }
+  closest(sel) {
+    let cur = this;
+    while (cur) {
+      if (sel.startsWith(".") && cur.classList.contains(sel.slice(1))) return cur;
+      cur = cur.parentNode;
+    }
+    return null;
+  }
+  focus() {}
+  scrollIntoView() {}
+  getBBox() { return { x: 10, y: 10, width: 40, height: 30 }; }
+}
+globalThis.Node = FakeNode;
+const BLOBS = [];
+const DOWNLOADS = [];
+globalThis.Blob = class FakeBlob {
+  constructor(parts, opts) { this.text = parts.join(""); this.type = (opts && opts.type) || ""; }
+};
+const _origURL = globalThis.URL;
+globalThis.URL = Object.assign(function(...args) { return new _origURL(...args); }, {
+  createObjectURL: (blob) => { BLOBS.push(blob); return "blob:test/" + (BLOBS.length - 1); },
+  revokeObjectURL: () => {},
+});
+const ELEMENTS = new Map();
+function makeEl(id, tag = "div") {
+  const n = new FakeNode(tag);
+  n.setAttribute("id", id);
+  ELEMENTS.set(id, n);
+  return n;
+}
+const wsTabs = makeEl("ws-tabs");
+for (const [key, lbl] of [["dossiers", "1"], ["paths", "2"], ["builder", "3"], ["canvas", "4"], ["dashboard", "5 · My Dashboard"]]) {
+  const b = new FakeNode("button");
+  b.setAttribute("id", "tab-ws-" + key);
+  b.setAttribute("role", "tab");
+  b.dataset.ws = key;
+  b.textContent = lbl;
+  wsTabs.append(b);
+  ELEMENTS.set("tab-ws-" + key, b);
+  makeEl("panel-ws-" + key, "div");
+}
+for (const id of [
+  "gv-tools", "gv-action-strip", "gv", "gv-panel", "gv-legend", "gv-lens-dock", "gv-list",
+  "tip", "detail", "detail-body", "detail-close", "pop", "meta", "builder", "view", "query", "model", "claims",
+  "f-from", "f-to", "f-region", "f-grade",
+]) {
+  const n = makeEl(id);
+  if (id === "gv-list" || id === "query") n.append(new FakeNode("div"));
+}
+const fakeBody = new FakeNode("body");
+globalThis.document = {
+  createElement: (t) => new FakeNode(t),
+  createElementNS: (ns, t) => new FakeNode(t, ns),
+  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
+  getElementById: (id) => ELEMENTS.get(id) || null,
+  querySelector: (sel) => sel === ".kg-section" ? new FakeNode("section") : ELEMENTS.get(sel.replace(/^#/, "")) || null,
+  addEventListener: () => {},
+  body: fakeBody,
+};
+globalThis.window = globalThis;
+globalThis.location = { search: "", hash: "", pathname: "/explore.html", href: "https://example.test/explore.html", origin: "https://example.test" };
+globalThis.history = { replaceState: (_s, _t, u) => { if (u) globalThis.location.hash = u.includes("#") ? u.slice(u.indexOf("#")) : ""; } };
+globalThis.matchMedia = () => ({ matches: true });
+globalThis.innerWidth = 1280;
+globalThis.CYBERKG_NOW = "2026-04-15T12:00:00Z";
+globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
+const fakeForce = () => {
+  const f = () => {};
+  for (const m of ["id", "distance", "strength", "distanceMax", "iterations", "links", "x", "y"]) f[m] = () => f;
+  return f;
+};
+globalThis.d3 = {
+  forceSimulation: () => {
+    const forces = new Map();
+    const sim = {
+      force: (k, fn) => (fn !== undefined ? (forces.set(k, fn), sim) : (forces.get(k) || fakeForce())),
+      alphaDecay: () => sim, on: () => sim, stop: () => sim, restart: () => sim,
+      nodes: () => sim, alpha: () => 0, alphaMin: () => 0.01, tick: () => {},
+    };
+    return sim;
+  },
+  forceLink: fakeForce, forceManyBody: fakeForce, forceCollide: fakeForce, forceX: fakeForce, forceY: fakeForce,
+};
+"""
+    scripts = [(SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js", "graphview.js", "actiongraph.js", "workspace.js")]
+    explore_src = (SITE / "explore.js").read_text(encoding="utf-8")
+    scripts.append(explore_src.rstrip()[:-len("main();")])
+
+    driver = r"""
+(async () => {
+  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
+  Charts.setWorld({
+    viewBox: "0 0 1000 500",
+    countries: { US: "M10,10L20,10L20,20Z", DE: "M30,10L40,10L40,20Z" },
+    other: [],
+  });
+  D = {
+    lo: 2022, hi: 2022,
+    meta: { attacks: 2, first_date: "2022-01-10", last_date: "2022-05-10", generated: "2022-05-15T00:00:00Z", id_base: "https://example.org/id/", vocab_base: "https://example.org/vocab/" },
+    dict: {
+      "sector/healthcare": { name: "Healthcare" },
+      "sector/finance": { name: "Finance, \"Banking\"" },
+      "group/alpha": { name: "AlphaLock" },
+      "group/beta": { name: "BetaSpider" },
+    },
+    ent: {
+      groups: {
+        "group/alpha": { name: "AlphaLock", cves: {}, techniques: [] },
+        "group/beta": { name: "BetaSpider", cves: {}, techniques: [] },
+      },
+      vulns: {}, techniques: {}, mitigations: {}, categories: {}, weaknesses: {}, software: {}, campaigns: {}, packages: {},
+    },
+    rows: [
+      { id: "attack/1", date: "2022-02-10", victim: "Health, \"One\"", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+      { id: "attack/2", date: "2022-05-10", victim: "FinCorp", named: true, victim_grade: "claimed", sector: "sector/finance", country: "DE", groups: ["group/beta"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+    ],
+    victims: new Map(),
+  };
+  S.from = 2022; S.to = 2022; S.grade = "claimed"; S.region = "";
+  KG.build(D.ent, topSelection(), null);
+  WS.init(D, topSelection);
+
+  const host = new FakeNode("div");
+
+  // 1. Clicking a bar in Top Breakdown invokes onBarClick(dim, key)
+  let barHit = null;
+  Charts.renderLensCard(host, {
+    scope: { mode: "entities", entities: [] }, lens: "bars", dim: "sector", rows: D.rows, meta: D.meta,
+    onBarClick: (dim, key) => { barHit = [dim, key]; },
+  });
+  const barMarks = host.querySelectorAll("g");
+  assert(barMarks.length >= 2, "expected bar <g> marks");
+  barMarks[0].dispatch("click");
+  assert(barHit && barHit[0] === "sector" && (barHit[1] === "sector/healthcare" || barHit[1] === "sector/finance"),
+    "onBarClick not fired with (dim, key), got " + JSON.stringify(barHit));
+
+  // 2. Clicking a cell in Coverage Matrix invokes onCellClick(rDim, rKey, cDim, cKey)
+  let cellHit = null;
+  Charts.renderLensCard(host, {
+    scope: { mode: "entities", entities: [] }, lens: "matrix", matrixDims: ["group", "sector"], rows: D.rows, meta: D.meta,
+    onCellClick: (rDim, rKey, cDim, cKey) => { cellHit = [rDim, rKey, cDim, cKey]; },
+  });
+  const cellMarks = host.querySelectorAll("g");
+  assert(cellMarks.length >= 4, "expected matrix cell <g> marks");
+  cellMarks[0].dispatch("click");
+  assert(cellHit && cellHit[0] === "group" && cellHit[2] === "sector" && cellHit[1] && cellHit[3],
+    "onCellClick not fired with (rDim, rKey, cDim, cKey), got " + JSON.stringify(cellHit));
+
+  // 3. Direct heatmap 7th argument onCellClick(rKey, cKey)
+  let hmHit = null;
+  const hmHost = new FakeNode("div");
+  heatmap(hmHost, ["r1"], ["c1"], () => 3, (k) => k, (k) => k, (r, c) => { hmHit = [r, c]; });
+  hmHost.querySelectorAll("g")[0].dispatch("click");
+  assert(hmHit && hmHit[0] === "r1" && hmHit[1] === "c1", "heatmap onCellClick failed: " + JSON.stringify(hmHit));
+
+  // 4. Removable scope chips + Clear scope button
+  let removedIdx = -1;
+  let cleared = false;
+  Charts.renderLensCard(host, {
+    scope: { mode: "entities", entities: [{ kind: "group", key: "group/alpha" }, { kind: "sector", key: "sector/healthcare" }] },
+    lens: "table", rows: D.rows, meta: D.meta,
+    onRemoveEntity: (i) => { removedIdx = i; },
+    onClearScope: () => { cleared = true; },
+  });
+  const rmBtns = host.querySelectorAll(".lens-chip-rm");
+  assert(rmBtns.length === 2, "expected 2 removable chip buttons, got " + rmBtns.length);
+  rmBtns[1].dispatch("click");
+  assert(removedIdx === 1, "onRemoveEntity should receive index 1, got " + removedIdx);
+  const clearBtn = host.querySelector(".lens-clear-btn");
+  assert(clearBtn && clearBtn.textContent.includes("Clear scope"), "expected Clear scope button");
+  clearBtn.dispatch("click");
+  assert(cleared === true, "onClearScope should have fired");
+
+  // 5. No Clear scope button when scope has 0 entities
+  Charts.renderLensCard(host, {
+    scope: { mode: "entities", entities: [] }, lens: "table", rows: D.rows, meta: D.meta,
+    onClearScope: () => {},
+  });
+  assert(!host.querySelector(".lens-clear-btn"), "Clear scope must not render when entities empty");
+
+  // 6. Charts.toCsv matches active lens and escapes RFC 4180 commas/quotes
+  assert(typeof Charts.toCsv === "function", "Charts.toCsv must be exported");
+  const proj = Charts.projectScope({ mode: "entities", entities: [] }, D.rows, D.meta);
+  const csvMap = Charts.toCsv(proj, { lens: "map", meta: D.meta });
+  assert(csvMap.startsWith("Country,Attacks\n"), "map CSV header: " + csvMap);
+  const csvTrend = Charts.toCsv(proj, { lens: "trend", meta: D.meta, fromYear: 2022, toYear: 2022 });
+  assert(csvTrend.startsWith("Month,Attacks\n") && csvTrend.includes("2022-02,1"), "trend CSV: " + csvTrend);
+  const csvBars = Charts.toCsv(proj, { lens: "bars", dim: "sector", meta: D.meta });
+  assert(csvBars.startsWith("Sector,Attacks\n") && csvBars.includes('"Finance, ""Banking""' + '",1'), "bars CSV escaping failed: " + csvBars);
+  const csvMatrix = Charts.toCsv(proj, { lens: "matrix", matrixDims: ["group", "sector"], meta: D.meta });
+  assert(csvMatrix.includes("AlphaLock") && csvMatrix.includes('"Finance, ""Banking""' + '"'), "matrix CSV escaping failed: " + csvMatrix);
+  const csvTable = Charts.toCsv(proj, { lens: "table", meta: D.meta });
+  assert(csvTable.startsWith("Date,Victim,Group,Sector,Country,Evidence\n") && csvTable.includes('"Health, ""One""' + '"'), "table CSV escaping failed: " + csvTable);
+
+  // Clicking CSV button triggers download
+  const csvBtn = host.querySelector(".lens-csv-btn");
+  assert(csvBtn && csvBtn.textContent.trim() === "CSV", "expected CSV button in renderLensCard");
+  csvBtn.dispatch("click");
+  assert(BLOBS.length === 1 && BLOBS[0].text === csvTable, "CSV button download content mismatch");
+  assert(DOWNLOADS.length === 1 && DOWNLOADS[0].download.endsWith(".csv"), "CSV download filename must end in .csv");
+
+  // 7. explore.js renderLensDock wires onBarClick, onCellClick, onRemoveEntity, onClearScope
+  renderLensDock({ mode: "entities", entities: [] });
+  const dock = $("gv-lens-dock");
+  dock.querySelectorAll(".lens-pill").find((b) => b.dataset.lens === "bars").dispatch("click");
+  const dDim = dock.querySelector(".lens-dim-sel");
+  dDim.value = "sector"; dDim.dispatch("change");
+  dock.querySelectorAll("g")[0].dispatch("click");
+  assert(LENS_STATE.scope.entities.some((e) => e.kind === "sector"), "dock bar click narrowed scope to sector");
+  // Clicking matrix cell adds group + sector without duplicating sector
+  renderLensDock({ mode: "entities", entities: [] });
+  dock.querySelectorAll(".lens-pill").find((b) => b.dataset.lens === "matrix").dispatch("click");
+  const mSels = dock.querySelectorAll(".lens-dim-sel");
+  mSels[0].value = "group"; mSels[0].dispatch("change");
+  mSels[1].value = "sector"; mSels[1].dispatch("change");
+  dock.querySelectorAll("g")[0].dispatch("click");
+  assert(LENS_STATE.scope.entities.length === 2, "dock matrix cell click sets 2 entities, got " + JSON.stringify(LENS_STATE.scope.entities));
+  // Remove one chip
+  dock.querySelectorAll(".lens-chip-rm")[0].dispatch("click");
+  assert(LENS_STATE.scope.entities.length === 1, "removing chip leaves 1 entity, got " + JSON.stringify(LENS_STATE.scope.entities));
+  // Clear scope
+  dock.querySelector(".lens-clear-btn").dispatch("click");
+  assert(LENS_STATE.scope.entities.length === 0, "Clear scope resets to 0 entities");
+
+  console.log("LENS_DRILLDOWN_CSV_OK");
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+    bundle = tmp_path / "lens_drilldown_csv.js"
+    bundle.write_text(harness + "\n" + "\n".join(scripts) + "\n" + driver, encoding="utf-8")
+    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
+    assert r.returncode == 0, f"Cycle 2 DOM smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
+    assert "LENS_DRILLDOWN_CSV_OK" in r.stdout
+
+
+def test_custom_dashboard_rename_and_portals_dom_smoke(tmp_path):
+    """5 · My Dashboard supports inline widget renaming (synced to URL hash) and Open in Graph / Edit Query portals."""
+    harness = r"""
+"use strict";
+class ClassList {
+  constructor(el) { this._el = el; this._set = new Set(); }
+  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
+  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
+  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
+  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
+  toggle(c, force) {
+    const on = force === undefined ? !this._set.has(c) : Boolean(force);
+    if (on) this._set.add(c); else this._set.delete(c);
+    this._syncToAttr();
+    return on;
+  }
+  contains(c) { return this._set.has(c); }
+}
+class FakeNode {
+  constructor(tag, ns = null) {
+    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
+    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
+    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
+    this.value = ""; this.disabled = false; this.clientWidth = 800; this.selected = false;
+  }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
+  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
+  get className() { return this._attrs.class || ""; }
+  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
+  setAttribute(k, v) {
+    this._attrs[k] = String(v);
+    if (k === "class") this.classList._syncFromAttr(String(v));
+    if (k === "hidden") this.hidden = true;
+    if (k === "disabled") this.disabled = true;
+    if (k === "value") this.value = String(v);
+    if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v);
+  }
+  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
+  removeAttribute(k) { delete this._attrs[k]; if (k === "disabled") this.disabled = false; }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (n == null || n === false) continue;
+      if (Array.isArray(n)) { this.append(...n); continue; }
+      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
+      child.parentNode = this;
+      this.children.push(child);
+    }
+  }
+  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
+  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+  dispatch(ev, evtObj = {}) {
+    if (ev === "click" && this.disabled) return;
+    const e = Object.assign({ type: ev, target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} }, evtObj);
+    for (const fn of this.listeners[ev] || []) fn(e);
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    const out = [];
+    const match = (n) => {
+      const attrExact = sel.match(/^\[([a-zA-Z0-9_-]+)="([^"]*)"\]$/);
+      if (attrExact) return n.getAttribute(attrExact[1]) === attrExact[2];
+      if (sel.startsWith("[role=") && sel.endsWith("]")) {
+        const want = sel.slice(6, -1).replace(/^"|"$/g, "");
+        return n.getAttribute("role") === want;
+      }
+      if (sel.startsWith(".")) return sel.slice(1).split(".").filter(Boolean).every((c) => n.classList.contains(c));
+      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
+      return n.tagName.toLowerCase() === sel.toLowerCase();
+    };
+    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
+    walk(this);
+    return out;
+  }
+  focus() {}
+  select() {}
+  scrollIntoView() {}
+  getBBox() { return { x: 10, y: 10, width: 40, height: 30 }; }
+}
+globalThis.Node = FakeNode;
+const ELEMENTS = new Map();
+function makeEl(id, tag = "div") {
+  const n = new FakeNode(tag);
+  n.setAttribute("id", id);
+  ELEMENTS.set(id, n);
+  return n;
+}
+const wsTabs = makeEl("ws-tabs");
+for (const [key, lbl] of [["dossiers", "1"], ["paths", "2"], ["builder", "3"], ["canvas", "4"], ["dashboard", "5 · My Dashboard"]]) {
+  const b = new FakeNode("button");
+  b.setAttribute("id", "tab-ws-" + key);
+  b.setAttribute("role", "tab");
+  b.dataset.ws = key;
+  b.textContent = lbl;
+  wsTabs.append(b);
+  ELEMENTS.set("tab-ws-" + key, b);
+  makeEl("panel-ws-" + key, "div");
+}
+for (const id of [
+  "gv-tools", "gv-action-strip", "gv", "gv-panel", "gv-legend", "gv-lens-dock", "gv-list",
+  "tip", "detail", "detail-body", "detail-close", "pop", "meta", "builder", "view", "query", "model", "claims",
+  "f-from", "f-to", "f-region", "f-grade",
+]) {
+  const n = makeEl(id);
+  if (id === "gv-list" || id === "query") n.append(new FakeNode("div"));
+}
+globalThis.document = {
+  createElement: (t) => new FakeNode(t),
+  createElementNS: (ns, t) => new FakeNode(t, ns),
+  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
+  getElementById: (id) => ELEMENTS.get(id) || null,
+  querySelector: (sel) => sel === ".kg-section" ? new FakeNode("section") : ELEMENTS.get(sel.replace(/^#/, "")) || null,
+  addEventListener: () => {},
+  body: new FakeNode("body"),
+};
+globalThis.window = globalThis;
+globalThis.location = { search: "", hash: "", pathname: "/explore.html", href: "https://example.test/explore.html", origin: "https://example.test" };
+globalThis.history = { replaceState: (_s, _t, u) => { if (u) globalThis.location.hash = u.includes("#") ? u.slice(u.indexOf("#")) : ""; } };
+globalThis.matchMedia = () => ({ matches: true });
+globalThis.innerWidth = 1280;
+globalThis.CYBERKG_NOW = "2026-04-15T12:00:00Z";
+globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
+const fakeForce = () => {
+  const f = () => {};
+  for (const m of ["id", "distance", "strength", "distanceMax", "iterations", "links", "x", "y"]) f[m] = () => f;
+  return f;
+};
+globalThis.d3 = {
+  forceSimulation: () => {
+    const forces = new Map();
+    const sim = {
+      force: (k, fn) => (fn !== undefined ? (forces.set(k, fn), sim) : (forces.get(k) || fakeForce())),
+      alphaDecay: () => sim, on: () => sim, stop: () => sim, restart: () => sim,
+      nodes: () => sim, alpha: () => 0, alphaMin: () => 0.01, tick: () => {},
+    };
+    return sim;
+  },
+  forceLink: fakeForce, forceManyBody: fakeForce, forceCollide: fakeForce, forceX: fakeForce, forceY: fakeForce,
+};
+"""
+    scripts = [(SITE / f).read_text(encoding="utf-8") for f in ("common.js", "charts.js", "graph.js", "graphview.js", "actiongraph.js", "workspace.js")]
+    explore_src = (SITE / "explore.js").read_text(encoding="utf-8")
+    scripts.append(explore_src.rstrip()[:-len("main();")])
+
+    driver = r"""
+(async () => {
+  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
+  D = {
+    lo: 2022, hi: 2022,
+    meta: { attacks: 2, first_date: "2022-01-10", last_date: "2022-05-10", generated: "2022-05-15T00:00:00Z", id_base: "https://example.org/id/", vocab_base: "https://example.org/vocab/" },
+    dict: {
+      "sector/healthcare": { name: "Healthcare" },
+      "group/alpha": { name: "AlphaLock" },
+    },
+    ent: {
+      groups: { "group/alpha": { name: "AlphaLock", cves: {}, techniques: [] } },
+      vulns: {}, techniques: {}, mitigations: {}, categories: {}, weaknesses: {}, software: {}, campaigns: {}, packages: {},
+    },
+    rows: [
+      { id: "attack/1", date: "2022-02-10", victim: "HealthOne", named: true, victim_grade: "confirmed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: [], vulns_inferred: [], techniques: [], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+    ],
+    victims: new Map(),
+  };
+  S.from = 2022; S.to = 2022; S.grade = "claimed"; S.region = "";
+  KG.build(D.ent, topSelection(), null);
+  WS.init(D, topSelection, {
+    onOpenEntityScope: (scope) => openEntityScopeInGraph(scope),
+  });
+
+  const qbSpec = {
+    rootKind: "attack", minGrade: "confirmed", sparqlMode: "named-graphs", aggMode: "rows",
+    clauses: [],
+  };
+  WS.setWidgets([
+    { title: "Original Title", scope: { mode: "entities", entities: [{ kind: "group", key: "group/alpha" }] }, lens: "bars", wd: 1 },
+    { title: "Saved QB View", scope: { mode: "qb", qb: qbSpec }, lens: "table", wd: 1 },
+    { title: "Global Trend", scope: { mode: "entities", entities: [] }, lens: "trend", wd: 1 },
+  ]);
+  WS.setTab("dashboard", { updateHash: true });
+  const dash = $("panel-ws-dashboard");
+  const widgets = dash.querySelectorAll(".ws-dash-widget");
+  assert(widgets.length === 3, "expected 3 dashboard widgets");
+
+  // 1. Inline Rename: open editor -> Cancel preserves title -> reopen -> Save updates title and hash
+  const renameBtn0 = widgets[0].querySelector('[aria-label="Rename widget"]');
+  assert(renameBtn0 && renameBtn0.textContent.trim() === "✎", "expected ✎ Rename widget button");
+  renameBtn0.dispatch("click");
+  let w0 = dash.querySelectorAll(".ws-dash-widget")[0];
+  let rInput = w0.querySelector(".ws-dash-rename-input");
+  assert(rInput && rInput.value === "Original Title", "rename input should prefill current title");
+  rInput.value = "Discarded";
+  w0.querySelector(".ws-dash-rename-cancel").dispatch("click");
+  assert(WS.getWidgets()[0].title === "Original Title", "Cancel must not mutate widget title");
+
+  dash.querySelectorAll(".ws-dash-widget")[0].querySelector('[aria-label="Rename widget"]').dispatch("click");
+  w0 = dash.querySelectorAll(".ws-dash-widget")[0];
+  rInput = w0.querySelector(".ws-dash-rename-input");
+  rInput.value = "AlphaLock Focus";
+  w0.querySelector(".ws-dash-rename-save").dispatch("click");
+  assert(WS.getWidgets()[0].title === "AlphaLock Focus", "Save must update widget title");
+  assert(dash.querySelectorAll(".ws-dash-widget")[0].textContent.includes("AlphaLock Focus"), "card heading should show new title");
+  const dec = Charts.decodeWidgets(new URLSearchParams(globalThis.location.hash.slice(1)).get("w"));
+  assert(dec[0].title === "AlphaLock Focus", "URL hash must persist renamed title");
+
+  // 2. Portal visibility: entity-scoped (>=1) has Open in Graph ↗; qb has Edit Query ↗; empty entity scope has neither
+  const wCards = dash.querySelectorAll(".ws-dash-widget");
+  const openGraphBtn = wCards[0].querySelector(".ws-dash-portal-btn");
+  assert(openGraphBtn && openGraphBtn.textContent.includes("Open in Graph"), "entity-scoped widget needs Open in Graph ↗");
+  const editQueryBtn = wCards[1].querySelector(".ws-dash-portal-btn");
+  assert(editQueryBtn && editQueryBtn.textContent.includes("Edit Query"), "qb-scoped widget needs Edit Query ↗");
+  assert(!wCards[2].querySelector(".ws-dash-portal-btn"), "empty-scope widget must not render portal button");
+
+  // 3. Edit Query ↗ clones w.scope.qb into WS._state.qb and switches to Tab 3 builder
+  editQueryBtn.dispatch("click");
+  assert(WS._state.tab === "builder", "Edit Query ↗ must switch to Tab 3 builder, got " + WS._state.tab);
+  assert(WS._state.qb && WS._state.qb.minGrade === "confirmed" && WS._state.qb !== qbSpec, "Edit Query ↗ must load a clone of w.scope.qb");
+
+  // 4. Open in Graph ↗ switches to Tab 4 canvas and restores scope into #gv-lens-dock
+  WS.setTab("dashboard", { updateHash: true });
+  dash.querySelectorAll(".ws-dash-widget")[0].querySelector(".ws-dash-portal-btn").dispatch("click");
+  assert(WS._state.tab === "canvas", "Open in Graph ↗ must switch to Tab 4 canvas, got " + WS._state.tab);
+  assert(LENS_STATE.scope && LENS_STATE.scope.entities.some((e) => e.kind === "group" && e.key === "group/alpha"),
+    "Open in Graph ↗ must restore entity scope into Lens dock");
+
+  console.log("DASHBOARD_RENAME_PORTALS_OK");
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+    bundle = tmp_path / "dash_rename_portals.js"
+    bundle.write_text(harness + "\n" + "\n".join(scripts) + "\n" + driver, encoding="utf-8")
+    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
+    assert r.returncode == 0, f"Cycle 3 DOM smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
+    assert "DASHBOARD_RENAME_PORTALS_OK" in r.stdout
+
+
+def test_dashboard_mcp_card_and_sparql_mcp_link():
+    """Landing Ask tab includes #mcp-card with Streamable HTTP /mcp, cyberkg-mcp stdio JSON, and My Dashboard link."""
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    js = (SITE / "app.js").read_text(encoding="utf-8")
+    space_py = (Path(__file__).parent.parent / "src" / "cyberkg" / "space.py").read_text(encoding="utf-8")
+
+    # #mcp-card must be a <div class="card wide" id="mcp-card"></div> inside <section id="ask">
+    ask_m = re.search(r'<section id="ask"[^>]*>(.*?)</section>', html, re.S)
+    assert ask_m, "index.html missing <section id=\"ask\">"
+    assert '<div class="card wide" id="mcp-card"></div>' in ask_m.group(1), "index.html #ask missing <div class=\"card wide\" id=\"mcp-card\"></div>"
+    assert 'id="c-mcp"' not in html, "MCP card must not use figure id=c-* (keeps test_every_dashboard_card_has_its_place green)"
+
+    assert '$("mcp-card")' in js, "app.js must populate #mcp-card"
+    assert "/mcp" in js, "app.js must reference /mcp endpoint"
+    assert "cyberkg-mcp" in js, "app.js must include zero-config cyberkg-mcp stdio config"
+    assert "explore.html#ws=dashboard" in js, "app.js #mcp-card must link to explore.html#ws=dashboard"
+    assert ".innerHTML" not in js, "app.js must stay free of .innerHTML"
+
+    assert 'href="/mcp"' in space_py or "/mcp" in space_py, "space.py SPARQL_FORM must point to /mcp"
+    assert "Model Context Protocol" in space_py, "space.py SPARQL_FORM must mention Model Context Protocol"
+    assert ".innerHTML" not in space_py, "space.py must stay free of .innerHTML"
+
+
+
+
+

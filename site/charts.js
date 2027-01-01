@@ -394,6 +394,80 @@ const Charts = (() => {
     return `${sec} organisation, ${country(r.country)}`;
   }
 
+  function _csvEsc(v) {
+    const s = v == null ? "" : String(v);
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  function _matrixData(rows, rDim, cDim) {
+    const rTop = _countDim(rows, rDim).slice(0, 12).map(([k]) => k);
+    const cTop = _countDim(rows, cDim).slice(0, 10).map(([k]) => k);
+    const cellCounts = new Map();
+    for (const r of rows) {
+      const rVals = new Set(DIM_DEFS[rDim].of(r));
+      const cVals = new Set(DIM_DEFS[cDim].of(r));
+      for (const rv of rVals) {
+        for (const cv of cVals) {
+          const pk = `${rv}\u0000${cv}`;
+          cellCounts.set(pk, (cellCounts.get(pk) || 0) + 1);
+        }
+      }
+    }
+    const val = (rv, cv) => cellCounts.get(`${rv}\u0000${cv}`) || 0;
+    return { rTop, cTop, val };
+  }
+
+  function toCsv(proj, { lens = "table", dim = null, matrixDims = null, meta = null, fromYear = null, toYear = null } = {}) {
+    const rows = (proj && proj.rows) || [];
+    let lines;
+    if (lens === "map") {
+      const byCountry = countBy(rows, "country");
+      lines = [["Country", "Attacks"], ...byCountry.map(([c, v]) => [country(c), v])];
+    } else if (lens === "trend") {
+      const series = _buildMonthSeries(rows, meta, fromYear, toYear);
+      lines = [["Month", "Attacks"], ...series.map((d) => [d.partial ? `${d.key} (so far)` : d.key, d.value])];
+    } else if (lens === "bars") {
+      const dk = dim && DIM_DEFS[dim] ? dim : "sector";
+      const def = DIM_DEFS[dk];
+      const ranked = _countDim(rows, dk).slice(0, 15);
+      lines = [[def.label, "Attacks"], ...ranked.map(([k, v]) => [def.name(k), v])];
+    } else if (lens === "matrix") {
+      const [rDim, cDim] = (Array.isArray(matrixDims) && matrixDims.length === 2 && DIM_DEFS[matrixDims[0]] && DIM_DEFS[matrixDims[1]])
+        ? matrixDims
+        : ["group", "sector"];
+      const { rTop, cTop, val } = _matrixData(rows, rDim, cDim);
+      lines = [
+        [`${DIM_DEFS[rDim].label} \\ ${DIM_DEFS[cDim].label}`, ...cTop.map((ck) => DIM_DEFS[cDim].name(ck))],
+        ...rTop.map((rk) => [DIM_DEFS[rDim].name(rk), ...cTop.map((ck) => val(rk, ck))]),
+      ];
+    } else {
+      const sorted = [...rows].sort((a, b) => (b.date || "").localeCompare(a.date || "")).slice(0, 100);
+      lines = [
+        ["Date", "Victim", "Group", "Sector", "Country", "Evidence"],
+        ...sorted.map((r) => [
+          r.date || "",
+          _safeVictimLabel(r),
+          (r.groups || []).map((g) => _entityLabel("group", g)).join("; "),
+          r.sector ? _entityLabel("sector", r.sector) : "",
+          r.country ? country(r.country) : "",
+          r.victim_grade || "",
+        ]),
+      ];
+    }
+    return lines.map((line) => line.map(_csvEsc).join(",")).join("\n");
+  }
+
+  function _downloadCsv(csvText, filename) {
+    if (typeof Blob === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return;
+    const blob = new Blob([csvText], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = el("a", { href: url, download: filename });
+    if (document.body && typeof document.body.append === "function") document.body.append(a);
+    if (typeof a.click === "function") a.click();
+    if (typeof a.remove === "function") a.remove();
+    if (typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url);
+  }
+
   function renderLensCard(host, opts = {}) {
     if (!host) return null;
     const {
@@ -410,6 +484,10 @@ const Charts = (() => {
       onDimChange = null,
       onMatrixChange = null,
       onCountryClick = null,
+      onBarClick = null,
+      onCellClick = null,
+      onRemoveEntity = null,
+      onClearScope = null,
       headerActions = null,
       title = null,
     } = opts;
@@ -491,6 +569,21 @@ const Charts = (() => {
         controlsEl.append(tblBtn);
       }
 
+      if (proj.rows.length > 0) {
+        const csvBtn = el("button", {
+          type: "button",
+          class: "toggle lens-csv-btn",
+          title: "Download active lens as CSV",
+          "aria-label": "Export CSV",
+          text: "CSV",
+          onclick: () => {
+            const csv = toCsv(proj, { lens: activeLens, dim: activeDim, matrixDims: activeMatrix, meta, fromYear, toYear });
+            _downloadCsv(csv, `cyberattacks-${activeLens}.csv`);
+          },
+        });
+        controlsEl.append(csvBtn);
+      }
+
       if (onPin) {
         controlsEl.append(el("button", {
           type: "button",
@@ -542,24 +635,15 @@ const Charts = (() => {
             numeric: [1],
           }));
         } else {
-          bars(bodyEl, ranked.map(([k, v]) => ({ label: def.name(k), value: v, unit: "attacks", key: k })));
+          bars(
+            bodyEl,
+            ranked.map(([k, v]) => ({ label: def.name(k), value: v, unit: "attacks", key: k })),
+            onBarClick ? { onClick: (d) => onBarClick(activeDim, d.key) } : undefined,
+          );
         }
       } else if (activeLens === "matrix") {
         const [rDim, cDim] = activeMatrix;
-        const rTop = _countDim(proj.rows, rDim).slice(0, 12).map(([k]) => k);
-        const cTop = _countDim(proj.rows, cDim).slice(0, 10).map(([k]) => k);
-        const cellCounts = new Map();
-        for (const r of proj.rows) {
-          const rVals = new Set(DIM_DEFS[rDim].of(r));
-          const cVals = new Set(DIM_DEFS[cDim].of(r));
-          for (const rv of rVals) {
-            for (const cv of cVals) {
-              const pk = `${rv}\u0000${cv}`;
-              cellCounts.set(pk, (cellCounts.get(pk) || 0) + 1);
-            }
-          }
-        }
-        const val = (rv, cv) => cellCounts.get(`${rv}\u0000${cv}`) || 0;
+        const { rTop, cTop, val } = _matrixData(proj.rows, rDim, cDim);
         if (showTable) {
           bodyEl.append(tableView({
             head: [`${DIM_DEFS[rDim].label} \\ ${DIM_DEFS[cDim].label}`, ...cTop.map((ck) => DIM_DEFS[cDim].name(ck))],
@@ -567,7 +651,10 @@ const Charts = (() => {
             numeric: cTop.map((_, i) => i + 1),
           }));
         } else {
-          heatmap(bodyEl, rTop, cTop, val, DIM_DEFS[rDim].name, DIM_DEFS[cDim].name);
+          heatmap(
+            bodyEl, rTop, cTop, val, DIM_DEFS[rDim].name, DIM_DEFS[cDim].name,
+            onCellClick ? (rk, ck) => onCellClick(rDim, rk, cDim, ck) : null,
+          );
         }
       } else {
         const sorted = [...proj.rows].sort((a, b) => (b.date || "").localeCompare(a.date || "")).slice(0, 100);
@@ -612,10 +699,19 @@ const Charts = (() => {
     }
 
     const scopeChips = [];
-    if (scope && scope.mode === "entities" && Array.isArray(scope.entities) && scope.entities.length) {
-      for (const e of scope.entities.slice(0, 8)) {
-        scopeChips.push(el("span", { class: "lens-chip", text: _entityLabel(e.kind, e.key) }));
-      }
+    const hasEntities = scope && scope.mode === "entities" && Array.isArray(scope.entities) && scope.entities.length > 0;
+    if (hasEntities) {
+      scope.entities.slice(0, 8).forEach((e, idx) => {
+        const lbl = _entityLabel(e.kind, e.key);
+        const rm = onRemoveEntity ? el("button", {
+          type: "button",
+          class: "lens-chip-rm",
+          "aria-label": `Remove ${lbl}`,
+          text: "×",
+          onclick: () => onRemoveEntity(idx),
+        }) : null;
+        scopeChips.push(el("span", { class: "lens-chip" }, lbl, rm));
+      });
       if (scope.entities.length > 8) scopeChips.push(el("span", { class: "lens-chip", text: `+${scope.entities.length - 8} more` }));
     } else if (scope && scope.mode === "qb") {
       scopeChips.push(el("span", { class: "lens-chip", text: proj.label }));
@@ -623,8 +719,16 @@ const Charts = (() => {
       scopeChips.push(el("span", { class: "lens-chip", text: "All filtered attacks" }));
     }
 
+    const clearScopeBtn = hasEntities && onClearScope ? el("button", {
+      type: "button",
+      class: "ws-btn ws-btn-sm lens-clear-btn",
+      text: "Clear scope",
+      onclick: () => onClearScope(),
+    }) : null;
+
     const metaRow = el("div", { class: "lens-meta" },
       el("div", { class: "lens-chips" }, scopeChips),
+      clearScopeBtn,
       el("span", { class: "note", text: `${fmt.format(proj.rows.length)} attack${proj.rows.length === 1 ? "" : "s"}` }),
       proj.indirect ? el("span", { class: "lens-indirect-note", text: `Indirect projection via: ${proj.via}` }) : null);
 
@@ -800,7 +904,7 @@ const Charts = (() => {
 
   return {
     MAX_WIDGETS,
-    setWorld, getWorld, projectScope, availableLenses, renderLensCard,
+    setWorld, getWorld, projectScope, availableLenses, renderLensCard, toCsv,
     encodeWidgets, decodeWidgets, normalizeWidget: _normalizeWidget,
   };
 })();

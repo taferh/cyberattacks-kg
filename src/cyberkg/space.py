@@ -517,6 +517,7 @@ SPARQL_FORM = """<!doctype html>
   <nav>
     <a href="/explore.html">Graph Workspace</a>
     <a href="/explore.html#ws=builder">Visual Query Builder</a>
+    <a href="/mcp" title="Model Context Protocol (Streamable HTTP POST)">MCP endpoint</a>
     <a href="/">Dashboard</a>
   </nav>
 </header>

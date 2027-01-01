@@ -137,6 +137,7 @@ const WS = (() => {
 
   let dataRef = null;
   let getSelRef = () => [];
+  let onOpenEntityScopeRef = null;
   let selRows = [];
   let claimLookup = new Map();
   let nodesMap = new Map();   // nodeId ("kind|key") -> { id, kind, key, label, sub }
@@ -163,6 +164,7 @@ const WS = (() => {
     qbMatrixDims: null,
     canvasReady: false,
     widgets: [],
+    editingWidgetIdx: -1,
     dashFeedback: "",
     qbPinFeedback: "",
   };
@@ -1587,6 +1589,7 @@ const WS = (() => {
       }
     }
     S.widgets = next;
+    S.editingWidgetIdx = -1;
     S.dashFeedback = "";
     _updateDashboardTabLabel();
     if (S.tab === "dashboard") renderDashboard();
@@ -1613,6 +1616,7 @@ const WS = (() => {
     if (target < 0 || target >= S.widgets.length) return;
     const item = S.widgets.splice(idx, 1)[0];
     S.widgets.splice(target, 0, item);
+    S.editingWidgetIdx = -1;
     _syncDashboardHash();
     renderDashboard();
   }
@@ -1620,6 +1624,7 @@ const WS = (() => {
   function _removeWidget(idx) {
     if (idx < 0 || idx >= S.widgets.length) return;
     S.widgets.splice(idx, 1);
+    S.editingWidgetIdx = -1;
     S.dashFeedback = "";
     _updateDashboardTabLabel();
     _syncDashboardHash();
@@ -1682,6 +1687,7 @@ const WS = (() => {
       text: "Clear all",
       onclick: () => {
         S.widgets = [];
+        S.editingWidgetIdx = -1;
         S.dashFeedback = "";
         _updateDashboardTabLabel();
         _syncDashboardHash();
@@ -1719,6 +1725,48 @@ const WS = (() => {
     const grid = el("div", { class: "ws-dash-grid" });
     S.widgets.forEach((w, idx) => {
       const card = el("div", { class: "ws-dash-widget" + (w.wd === 2 ? " is-wide" : "") });
+      const hasEntities = w.scope && w.scope.mode === "entities" && Array.isArray(w.scope.entities) && w.scope.entities.length > 0;
+      const isQb = w.scope && w.scope.mode === "qb" && Boolean(w.scope.qb);
+      const portalBtn = hasEntities
+        ? el("button", {
+            type: "button",
+            class: "ws-btn ws-btn-sm ws-dash-portal-btn",
+            text: "Open in Graph ↗",
+            onclick: () => {
+              const scopeCopy = JSON.parse(JSON.stringify(w.scope));
+              if (onOpenEntityScopeRef) onOpenEntityScopeRef(scopeCopy);
+              else if (typeof openEntityScopeInGraph === "function") openEntityScopeInGraph(scopeCopy);
+              else setTab("canvas", { updateHash: true });
+            },
+          })
+        : (isQb
+          ? el("button", {
+              type: "button",
+              class: "ws-btn ws-btn-sm ws-dash-portal-btn",
+              text: "Edit Query ↗",
+              onclick: () => {
+                S.qb = cloneQb(w.scope.qb);
+                S.qbPresetId = null;
+                S.qbCopied = false;
+                setTab("builder", { updateHash: true });
+              },
+            })
+          : null);
+      const renameBtn = el("button", {
+        type: "button",
+        class: "ws-btn ws-btn-sm ws-dash-rename-btn",
+        title: "Rename widget",
+        "aria-label": "Rename widget",
+        text: "✎",
+        onclick: () => {
+          S.editingWidgetIdx = S.editingWidgetIdx === idx ? -1 : idx;
+          renderDashboard();
+          if (S.editingWidgetIdx === idx) {
+            const inp = host.querySelector(".ws-dash-rename-input");
+            if (inp && typeof inp.focus === "function") inp.focus();
+          }
+        },
+      });
       const moveLeft = el("button", {
         type: "button",
         class: "ws-btn ws-btn-sm",
@@ -1759,10 +1807,44 @@ const WS = (() => {
         text: "×",
         onclick: () => _removeWidget(idx),
       });
-      const controls = el("div", { class: "ws-dash-controls" }, moveLeft, moveRight, widthBtn, removeBtn);
+      const controls = el("div", { class: "ws-dash-controls" }, portalBtn, renameBtn, moveLeft, moveRight, widthBtn, removeBtn);
 
+      let renameBar = null;
+      if (S.editingWidgetIdx === idx) {
+        const input = el("input", {
+          type: "text",
+          class: "ws-input ws-dash-rename-input",
+          "aria-label": "Widget title",
+          maxlength: "120",
+          value: w.title || "",
+          placeholder: "Custom widget title",
+        });
+        input.value = w.title || "";
+        const saveTitle = () => {
+          const nextTitle = (input.value || "").trim().slice(0, 120);
+          if (nextTitle) w.title = nextTitle;
+          else delete w.title;
+          S.editingWidgetIdx = -1;
+          _syncDashboardHash();
+          renderDashboard();
+        };
+        const cancelTitle = () => {
+          S.editingWidgetIdx = -1;
+          renderDashboard();
+        };
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); saveTitle(); }
+          else if (e.key === "Escape") { e.preventDefault(); cancelTitle(); }
+        });
+        renameBar = el("div", { class: "ws-dash-rename-row" },
+          input,
+          el("button", { type: "button", class: "ws-btn ws-btn-sm primary ws-dash-rename-save", text: "Save", onclick: saveTitle }),
+          el("button", { type: "button", class: "ws-btn ws-btn-sm ws-dash-rename-cancel", text: "Cancel", onclick: cancelTitle }));
+      }
+
+      const lensHost = el("div", { class: "ws-dash-widget-body" });
       if (typeof Charts !== "undefined" && typeof Charts.renderLensCard === "function") {
-        Charts.renderLensCard(card, {
+        Charts.renderLensCard(lensHost, {
           scope: w.scope,
           lens: w.lens,
           dim: w.dim,
@@ -1791,10 +1873,12 @@ const WS = (() => {
           },
         });
       } else {
-        card.append(el("div", { class: "lens-card" },
+        lensHost.append(el("div", { class: "lens-card" },
           el("div", { class: "lens-head" }, el("h3", { text: w.title || w.lens }), controls),
           el("p", { class: "ws-sub", text: "Chart module unavailable." })));
       }
+      if (renameBar) card.append(renameBar);
+      card.append(lensHost);
       grid.append(card);
     });
 
@@ -1853,9 +1937,10 @@ const WS = (() => {
     setTab("paths");
   }
 
-  function init(dataObj, getSelectionFn) {
+  function init(dataObj, getSelectionFn, opts = {}) {
     dataRef = dataObj;
     getSelRef = getSelectionFn || (() => (dataObj && dataObj.rows) || []);
+    onOpenEntityScopeRef = (opts && typeof opts.onOpenEntityScope === "function") ? opts.onOpenEntityScope : null;
     indexEntClaims(dataObj.entClaims);
     buildGraph(getSelRef());
     _updateDashboardTabLabel();
