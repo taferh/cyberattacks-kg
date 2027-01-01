@@ -1,248 +1,152 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cyberattacks since 2020: a knowledge graph with evidence</title>
+<title>Cyberattacks KG — Provenance-Graded Threat Intelligence Workbench</title>
+<meta name="description" content="Explore publicly reported cyberattacks since 2020 with evidence-graded claims, ATT&amp;CK mappings, vulnerability intelligence, and interactive graph investigation.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
 <script src="config.js"></script>
-<script src="common.js" defer></script>
-<script src="charts.js" defer></script>
-<script src="graph.js" defer></script>
-<script src="app.js" defer></script>
+<script src="core.js" defer></script>
 </head>
-<body class="viz-root">
-<header class="top">
-  <div class="top-copy">
-    <h1>Cyberattacks since 2020</h1>
-    <p class="lede">Publicly reported cyberattacks linked in a knowledge graph with evidence grades on every claim.</p>
-    <div class="top-meta">
-      <p class="meta" id="meta">Loading…</p>
-      <details class="caveat-inline">
-        <summary>About evidence &amp; scope</summary>
-        <p>Every fact carries its source and evidence grade. Leak-site listings are marked “claimed”, not confirmed
-          attacks; individuals are never named, and leak sites are never linked. Only publicly reported attacks since
-          1 January 2020 are counted.</p>
-      </details>
+<body>
+<a class="skip-link" href="#main">Skip to workbench</a>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <h1>Cyberattacks KG</h1>
+      <span id="meta-heartbeat" class="heartbeat">Loading dataset…</span>
+    </div>
+    <div class="topbar-actions">
+      <button type="button" id="omnibox-open" class="omnibox-trigger" aria-haspopup="dialog" aria-controls="omnibox-dialog">
+        <span>Search entities, CVEs, CQs…</span>
+        <span class="kbd-hint" aria-hidden="true"><kbd>⌘K</kbd><kbd>/</kbd></span>
+      </button>
+      <button type="button" id="theme-toggle" class="btn btn-ghost" aria-pressed="false" aria-label="Switch to light theme">Light</button>
+      <nav class="topbar-nav" aria-label="Reference">
+        <a href="methods.html">Methods</a>
+        <a id="sparql-link" href="/sparql">SPARQL</a>
+      </nav>
     </div>
   </div>
-  <nav aria-label="Primary navigation">
-    <a href="index.html" aria-current="page">Dashboard</a>
-    <a href="explore.html">Explore graph</a>
-    <a href="methods.html">Methods</a>
-    <a id="sparql-link" href="/sparql">SPARQL</a>
-    <a id="ask-nav-link" href="#ask">Ask the graph</a>
-  </nav>
 </header>
 
-<form class="filters" id="filters" aria-label="Filters for every view below">
-  <div class="filters-primary">
-    <div class="regions" id="f-region" role="radiogroup" aria-label="Region of the victim"></div>
-    <div class="filters-controls">
-      <label class="inline-field"><span>From</span><select id="f-from"></select></label>
-      <label class="inline-field"><span>To</span><select id="f-to"></select></label>
-      <label class="inline-field"><span>Sector</span><select id="f-sector"><option value="">All</option></select></label>
-      <label class="inline-field"><span>Evidence</span>
-        <select id="f-grade">
-          <option value="">Any (incl. speculative)</option>
-          <option value="claimed">Claimed or better</option>
-          <option value="attributed">Attributed or better</option>
-          <option value="confirmed">Confirmed only</option>
-        </select></label>
-      <button type="button" id="f-more-btn" class="more-filters-btn" aria-expanded="false" aria-controls="f-more-panel">More filters <span class="filter-badge" id="f-more-badge" hidden></span></button>
-      <button type="reset" id="f-reset">Reset</button>
+<section id="scope-bar" class="scope-bar" aria-label="Epistemic Scope Bar">
+  <div class="scope-inner">
+    <div class="scope-row">
+      <div class="scope-group">
+        <span class="scope-label" id="floor-label">Evidence Floor</span>
+        <div id="evidence-floor" class="segmented" role="radiogroup" aria-labelledby="floor-label">
+          <button type="button" role="radio" data-floor="confirmed" aria-checked="false">
+            <span>Confirmed</span>
+            <span class="floor-count" data-floor-count="confirmed">–</span>
+          </button>
+          <button type="button" role="radio" data-floor="attributed" aria-checked="false">
+            <span>Attributed+</span>
+            <span class="floor-count" data-floor-count="attributed">–</span>
+          </button>
+          <button type="button" role="radio" data-floor="claimed" aria-checked="true">
+            <span>Claimed+</span>
+            <span class="floor-count" data-floor-count="claimed">–</span>
+          </button>
+          <button type="button" role="radio" data-floor="all" aria-checked="false">
+            <span>All</span>
+            <span class="floor-count" data-floor-count="all">–</span>
+          </button>
+        </div>
+      </div>
+
+      <button type="button" id="toggle-inferred" class="toggle-pill" aria-pressed="false">
+        <span aria-hidden="true">◇</span>
+        <span>Inferred Leads</span>
+      </button>
+
+      <div class="date-controls" aria-label="Date window">
+        <label class="date-field">From <input type="date" id="scope-from"></label>
+        <label class="date-field">To <input type="date" id="scope-to"></label>
+        <div class="scope-presets" role="group" aria-label="Quick date presets">
+          <button type="button" class="btn btn-ghost btn-sm" data-preset="90d">90d</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-preset="1y">1y</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-preset="all">All</button>
+        </div>
+      </div>
+
+      <div class="scope-actions">
+        <button type="button" id="scope-undo" class="btn btn-ghost btn-sm" disabled>Undo</button>
+        <button type="button" id="scope-reset" class="btn btn-ghost btn-sm">Reset</button>
+      </div>
+    </div>
+
+    <div class="scope-chips-row">
+      <div id="scope-chips" class="scope-chips" aria-label="Active facet constraints"></div>
+      <div id="status-live" class="status-live" role="status" aria-live="polite">Preparing workbench…</div>
     </div>
   </div>
-  <div class="filters-secondary" id="f-more-panel" hidden>
-    <label class="inline-field"><span>Country</span><select id="f-country"><option value="">All</option></select></label>
-    <label class="inline-field"><span>Type</span><select id="f-type"><option value="">All</option></select></label>
-    <label class="inline-field"><span>Group</span><input id="f-group" list="groups" placeholder="Any" size="14"><datalist id="groups"></datalist></label>
-    <label class="check"><input type="checkbox" id="f-named"> Named victims only</label>
-  </div>
-</form>
+</section>
 
-<main id="main">
-  <div class="tabs-bar">
-    <div class="tabs" role="tablist" aria-label="Dashboard sections">
-      <button type="button" role="tab" id="tab-graph" aria-controls="panel-graph" aria-selected="true" data-tab="graph" tabindex="0">5-Second Brief &amp; Graph</button>
-      <button type="button" role="tab" id="tab-threats" aria-controls="panel-threats" aria-selected="false" data-tab="threats" tabindex="-1">Patch First · CQ1–5</button>
-      <button type="button" role="tab" id="tab-ai" aria-controls="panel-ai" aria-selected="false" data-tab="ai" tabindex="-1">Threats, Defences &amp; Campaigns · CQ6–11</button>
-      <button type="button" role="tab" id="tab-attacks" aria-controls="panel-attacks" aria-selected="false" data-tab="attacks" tabindex="-1">AI &amp; Impact · CQ12–14 <span class="tab-badge" id="badge-ai" hidden></span></button>
-      <button type="button" role="tab" id="tab-ask" aria-controls="panel-ask" aria-selected="false" data-tab="ask" tabindex="-1">Attacks, Evidence &amp; Ask <span class="tab-badge" id="badge-attacks" hidden></span></button>
+<nav class="mode-bar" aria-label="Workbench navigation">
+  <div class="tabs" role="tablist" aria-label="Workbench modes">
+    <button type="button" role="tab" id="tab-pulse" aria-controls="panel-pulse" aria-selected="true" tabindex="0" data-mode="pulse">Pulse</button>
+    <button type="button" role="tab" id="tab-defend" aria-controls="panel-defend" aria-selected="false" tabindex="-1" data-mode="defend">Defend</button>
+    <button type="button" role="tab" id="tab-graph" aria-controls="panel-graph" aria-selected="false" tabindex="-1" data-mode="graph">Graph</button>
+    <button type="button" role="tab" id="tab-query" aria-controls="panel-query" aria-selected="false" tabindex="-1" data-mode="query">Query &amp; AI</button>
+  </div>
+</nav>
+
+<div id="workbench-shell" class="workbench-shell">
+  <main id="main" class="workbench-main">
+    <section role="tabpanel" id="panel-pulse" aria-labelledby="tab-pulse" class="mode-panel"></section>
+    <section role="tabpanel" id="panel-defend" aria-labelledby="tab-defend" class="mode-panel" hidden></section>
+    <section role="tabpanel" id="panel-graph" aria-labelledby="tab-graph" class="mode-panel" hidden></section>
+    <section role="tabpanel" id="panel-query" aria-labelledby="tab-query" class="mode-panel" hidden></section>
+  </main>
+
+  <aside id="inspector" class="inspector" hidden aria-label="Inspector Dossier">
+    <div class="inspector-head">
+      <h2 class="inspector-title">Inspector Dossier</h2>
+      <button type="button" id="inspector-close" class="inspector-close" aria-label="Close inspector">×</button>
+    </div>
+    <div id="inspector-body" class="inspector-body"></div>
+  </aside>
+</div>
+
+<div id="omnibox-dialog" class="omnibox-dialog" role="dialog" aria-modal="true" aria-labelledby="omnibox-title" hidden>
+  <div class="omnibox-panel">
+    <h2 id="omnibox-title" class="sr-only">Search Cyberattacks KG</h2>
+    <div class="omnibox-header">
+      <input
+        type="text"
+        id="omnibox-input"
+        class="omnibox-input"
+        role="combobox"
+        aria-expanded="false"
+        aria-controls="omnibox-results"
+        aria-autocomplete="list"
+        placeholder="Search named attacks, groups, CVEs, packages, techniques, CQ1–CQ14…"
+        autocomplete="off"
+        spellcheck="false"
+      >
+      <button type="button" id="omnibox-close" class="btn btn-ghost btn-sm" aria-label="Close search">Esc</button>
+    </div>
+    <ul id="omnibox-results" class="omnibox-results" role="listbox" aria-label="Search results"></ul>
+    <div class="omnibox-footer">
+      <span>Anonymous victims are never indexed or named.</span>
+      <span>↑↓ navigate · Enter open · Esc close</span>
     </div>
   </div>
+</div>
 
-  <!-- Tab 1: 5-Second Brief & Graph (default) -->
-  <div role="tabpanel" id="panel-graph" aria-labelledby="tab-graph" class="tab-panel">
-    <section class="kpis" id="kpis" aria-live="polite"></section>
-
-    <section class="section-block">
-      <div class="section-head">
-        <div>
-          <h2>Connected graph decision paths <span class="q">CQ1 · CQ6 · CQ14</span></h2>
-          <p class="section-sub">Follow live paths from attacker groups to vulnerabilities, product categories, mitigations and AI roles — with evidence grades on every link.</p>
-        </div>
-        <div class="ws-quick-links">
-          <a class="ws-btn" href="explore.html#ws=dossiers">360° Dossiers</a>
-          <a class="ws-btn" href="explore.html#ws=paths">Path Finder</a>
-          <a class="ws-btn" href="explore.html#ws=builder">Visual SPARQL</a>
-          <a class="btn-primary" href="explore.html#ws=canvas">Open layered graph →</a>
-        </div>
-      </div>
-      <figure class="card wide graph-highlights" id="c-highlights"></figure>
-    </section>
-
-    <section class="section-block">
-      <h2>Trend over time and global footprint <span class="q">CQ6</span></h2>
-      <div class="grid">
-        <figure class="card" id="c-month"></figure>
-        <figure class="card" id="c-map"></figure>
-      </div>
-    </section>
-  </div>
-
-  <!-- Tab 2: Patch First · CQ1–5 -->
-  <div role="tabpanel" id="panel-threats" aria-labelledby="tab-threats" class="tab-panel" hidden>
-    <p class="questions-intro">Exposure and patching priorities from the DevSecOps competency questions
-      (<a href="https://github.com/taferh/cyberattacks-kg/blob/main/docs/competency-questions.md">CQ1–CQ5</a>).
-      Click any vulnerability, group or product category to open it in the interactive graph.</p>
-
-    <section class="section-block">
-      <h2>Which vulnerabilities should we patch first? <span class="q">CQ1, CQ4, CQ5</span></h2>
-      <div id="p-patch"></div>
-      <div class="grid">
-        <figure class="card wide" id="c-patch"></figure>
-        <figure class="card wide" id="c-epss-watch"></figure>
-      </div>
-    </section>
-
-    <section class="section-block">
-      <h2>Exposed product categories and exploitation speed <span class="q">CQ2, CQ3</span></h2>
-      <div id="p-speed"></div>
-      <div class="grid">
-        <figure class="card" id="c-category"></figure>
-        <figure class="card" id="c-speed"></figure>
-      </div>
-    </section>
-
-    <details class="more-views">
-      <summary>More exposure views (KEV categories, speed by year, vendor flow)</summary>
-      <div class="grid">
-        <figure class="card" id="c-kevcat"></figure>
-        <figure class="card" id="c-speed-year"></figure>
-        <figure class="card wide" id="c-flow"></figure>
-      </div>
-    </details>
-  </div>
-
-  <!-- Tab 3: Threats, Defences & Campaigns · CQ6–11 -->
-  <div role="tabpanel" id="panel-ai" aria-labelledby="tab-ai" class="tab-panel" hidden>
-    <section class="section-block">
-      <h2>Who is most active and how do attackers get in? <span class="q">CQ6, CQ11</span></h2>
-      <div id="p-who"></div>
-      <div class="grid">
-        <figure class="card" id="c-groups"></figure>
-        <figure class="card" id="c-entry"></figure>
-      </div>
-    </section>
-
-    <section class="section-block">
-      <h2>Top mitigations stopping active groups <span class="q">CQ7</span></h2>
-      <div id="p-groups"></div>
-      <figure class="card wide" id="c-mitigations"></figure>
-    </section>
-
-    <section class="section-block">
-      <h2>Proposed campaigns and attack waves <span class="q">CQ9</span></h2>
-      <div id="p-campaigns"></div>
-      <figure class="card wide" id="c-campaigns"></figure>
-    </section>
-
-    <details class="more-views">
-      <summary>More threat views (sector heatmap, countries, group entry methods, MITRE campaigns)</summary>
-      <div class="grid">
-        <figure class="card wide" id="c-heat"></figure>
-        <figure class="card" id="c-countries"></figure>
-        <figure class="card wide" id="c-groups-in"></figure>
-        <figure class="card wide" id="c-mcampaigns"></figure>
-      </div>
-    </details>
-  </div>
-
-  <!-- Tab 4: AI & Impact · CQ12–14 -->
-  <div role="tabpanel" id="panel-attacks" aria-labelledby="tab-attacks" class="tab-panel" hidden>
-    <section class="section-block">
-      <h2>AI-driven attacks spotlight <span class="q">CQ14</span></h2>
-      <div id="p-ai"></div>
-      <figure class="card wide" id="c-ai"></figure>
-    </section>
-
-    <section class="section-block">
-      <h2>Reported impact and regulator confirmation <span class="q">CQ12, CQ13</span></h2>
-      <div id="p-confirm"></div>
-      <div class="grid">
-        <figure class="card wide" id="c-impact"></figure>
-        <figure class="card" id="c-confirm"></figure>
-        <figure class="card" id="c-confirm-delay"></figure>
-      </div>
-    </section>
-
-    <details class="more-views">
-      <summary>More impact &amp; behaviour views (groups confirmed, reporting lag, techniques, attack types)</summary>
-      <div class="grid">
-        <figure class="card wide" id="c-confirm-groups"></figure>
-        <figure class="card wide" id="c-delay"></figure>
-        <figure class="card" id="c-techniques"></figure>
-        <figure class="card" id="c-types"></figure>
-      </div>
-    </details>
-  </div>
-
-  <!-- Tab 5: Attacks, Evidence & Ask -->
-  <div role="tabpanel" id="panel-ask" aria-labelledby="tab-ask" class="tab-panel" hidden>
-    <section class="section-block">
-      <h2>Search attacks and inspect static claim provenance</h2>
-      <p class="section-sub">Click any attack row to open its full claim provenance — evidence grade, speaker, source link and verbatim quote — loaded directly from static claim shards.</p>
-      <figure class="card wide" id="c-explorer"></figure>
-    </section>
-
-    <section class="section-block">
-      <h2>Data completeness and evidence coverage</h2>
-      <figure class="card wide" id="c-known"></figure>
-    </section>
-
-    <section id="ask" class="section-block">
-      <h2>Ask the graph &amp; live SPARQL</h2>
-      <div id="space-status-ask"></div>
-      <div class="grid">
-        <div class="card wide ask">
-          <div class="head">
-            <div>
-              <h3>Ask the graph agent</h3>
-              <p class="sub">Answers from this knowledge graph only, navigating links and citing the supporting claims.</p>
-            </div>
-          </div>
-          <p id="ask-who">Invited users:
-            <a id="login" href="/login">sign in with Hugging Face</a>. Others can use their own Hugging Face token, which is
-            sent with the question and not stored.</p>
-          <textarea id="ask-q" rows="2" maxlength="1000" placeholder="Which groups attacked hospitals in Germany in 2026?"></textarea>
-          <div class="ask-row"><input id="ask-key" type="password" placeholder="Your Hugging Face token (optional)" autocomplete="off">
-            <button id="ask-go" type="button">Ask</button></div>
-          <div id="ask-out" aria-live="polite"></div>
-        </div>
-        <div class="card wide" id="sparql-card"></div>
-        <div class="card wide" id="mcp-card"></div>
-      </div>
-    </section>
-  </div>
-</main>
-
-<aside id="detail" class="detail" hidden aria-label="Attack details">
-  <button type="button" id="detail-close" aria-label="Close">×</button>
-  <div id="detail-body"></div>
-</aside>
 <div id="tip" class="tip" role="tooltip" hidden></div>
-<footer>Data: public sources, refreshed daily. Code and decisions:
-  <a href="https://github.com/taferh/cyberattacks-kg">github.com/taferh/cyberattacks-kg</a>.</footer>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <span>Public sources only, refreshed daily. Evidence grades separate confirmed facts from leak-site claims and inferred leads.</span>
+    <span><a href="methods.html">Methodology</a> · <a href="https://github.com/taferh/cyberattacks-kg">github.com/taferh/cyberattacks-kg</a></span>
+  </div>
+</footer>
 </body>
 </html>

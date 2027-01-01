@@ -1,17 +1,25 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Methods: how the cyberattack graph is built</title>
+<title>Methods — Cyberattacks KG</title>
+<meta name="description" content="How Cyberattacks KG collects, merges, grades, and anonymizes publicly reported cyberattack claims since 2020.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
-<style>.doc { max-width: 46rem; margin: 0 auto; padding: 24px 32px 48px; } .doc h2 { margin-top: 32px; } .doc table { margin: 8px 0; }</style>
 </head>
-<body class="viz-root">
-<article class="doc">
-<p><a href="./">← Back to the dashboard</a> · <a href="explore.html">Explore the graph</a></p>
+<body>
+<article class="doc-page">
+<nav class="doc-nav" aria-label="Methodology navigation">
+  <a href="./">← Back to workbench</a>
+  <a href="./#mode=defend">Defend</a>
+  <a href="./#mode=graph">Graph</a>
+  <a href="./#mode=query">Query &amp; AI</a>
+</nav>
 <h1>Methods</h1>
-<p class="lede">What the dashboard counts, where it comes from, how strong the evidence is, and what it cannot show.
+<p class="lede">What the workbench counts, where it comes from, how strong the evidence is, and what it cannot show.
 The decisions behind each rule are recorded in the project's
 <a href="https://github.com/taferh/cyberattacks-kg/tree/main/docs/adr">decision records</a>.</p>
 
@@ -49,11 +57,11 @@ kept privately and never republished.</p>
 <table class="data">
   <thead><tr><th>Grade</th><th>Meaning</th></tr></thead>
   <tbody>
-    <tr><td><span class="grade confirmed">confirmed</span></td><td>Stated by the victim, a forensic investigator, a government agency, or the AI provider or operator.</td></tr>
-    <tr><td><span class="grade attributed">attributed</span></td><td>A threat-intelligence report says so and gives reasons.</td></tr>
-    <tr><td><span class="grade claimed">claimed</span></td><td>A news report or the attackers themselves say so, without supporting detail. All leak-site listings are claims.</td></tr>
-    <tr><td><span class="grade speculative">speculative</span></td><td>Only suspected: the source hedges ("may", "possibly", "is believed to").</td></tr>
-    <tr><td><span class="grade inferred">inferred</span></td><td>Derived by a rule, not reported: a roll-up to a parent organisation, a proposed campaign link, a possible CVE, a product category, or a leak-site claim the victim later reported. Always shown as such.</td></tr>
+    <tr><td><span class="badge grade-confirmed">confirmed</span></td><td>Stated by the victim, a forensic investigator, a government agency, or the AI provider or operator.</td></tr>
+    <tr><td><span class="badge grade-attributed">attributed</span></td><td>A threat-intelligence report says so and gives reasons.</td></tr>
+    <tr><td><span class="badge grade-claimed">claimed</span></td><td>A news report or the attackers themselves say so, without supporting detail. All leak-site listings are claims.</td></tr>
+    <tr><td><span class="badge grade-speculative">speculative</span></td><td>Only suspected: the source hedges ("may", "possibly", "is believed to").</td></tr>
+    <tr><td><span class="badge grade-inferred">inferred</span></td><td>Derived by a rule, not reported: a roll-up to a parent organisation, a proposed campaign link, a possible CVE, a product category, or a leak-site claim the victim later reported. Always shown as such.</td></tr>
   </tbody>
 </table>
 <h3>Rules</h3>
@@ -137,6 +145,16 @@ F. Polat, I. Tiddi and P. Groth), licensed CC BY-NC-SA 4.0; each such claim name
 graph is therefore shared under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>.</p>
 </article>
 <script src="config.js"></script>
-<script>document.getElementById("sparql").href = (window.CYBERKG || {}).sparql || "/sparql";</script>
+<script>
+(function () {
+  "use strict";
+  try {
+    var t = localStorage.getItem("ckg-theme");
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+  } catch (e) {}
+  var el = document.getElementById("sparql");
+  if (el) el.href = (window.CYBERKG || {}).sparql || "/sparql";
+})();
+</script>
 </body>
 </html>
