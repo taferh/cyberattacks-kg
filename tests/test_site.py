@@ -2615,6 +2615,575 @@ console.log("T21_CYCLE4_OK");
     assert "T21_CYCLE4_OK" in out
 
 
+# ------------------------------------------------------------------ Ticket #22: Graph Workspace, Causal Paths & Pivot Shelf
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket22_cycle1_focal_doi_budget_and_undo(tmp_path):
+    """Cycle 1: Focal neighborhood DOI <=50 cap, top 3-4 DOI hints, +N more overflow, +/- expand/collapse, Group-by-Type, 30-step Undo/Redo, and strict showInferred gating."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+
+    script = f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{net_js}
+
+assert.ok(window.CKG && window.CKG.Network, "CKG.Network exposed");
+
+// Build a dense synthetic dataset with >65 linked CVEs on one hub group to stress the 50-node budget
+const vulns = {{}};
+const manyCves = {{}};
+for (let i = 1; i <= 65; i++) {{
+  const id = `CVE-2025-${{String(i).padStart(4, "0")}}`;
+  vulns[id] = {{ cve: id, kev: i <= 5 ? "2025-02-01" : null, cvss: 8.5, vendor: "Acme", product: "Edge" }};
+  manyCves[id] = i <= 3 ? "confirmed" : "claimed";
+}}
+const data = {{
+  meta: {{ last_date: "2026-10-15", generated: "2026-10-15T00:00:00Z" }},
+  dict: {{
+    "sector/healthcare": "Healthcare",
+    "group/hub": "HubGroup",
+    "group/peer": "PeerGroup",
+    "entry/vpn": "VPN",
+  }},
+  rows: [
+    {{
+      id: "atk-1", date: "2026-10-10", victim: "Alpha Clinic", named: true,
+      victim_grade: "confirmed", sector: "sector/healthcare", country: "US",
+      groups: ["group/hub"], types: ["ransomware"], entry: ["entry/vpn"],
+      vulns: ["CVE-2025-0001"], vulns_inferred: ["CVE-2025-0002"],
+      techniques: ["T1190"], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-anon", date: "2026-10-08", victim: "SECRET_ANON_NAME", named: false,
+      victim_grade: "claimed", sector: "sector/healthcare", country: "DE",
+      groups: ["group/hub"], types: ["ransomware"], entry: ["entry/vpn"],
+      vulns: ["CVE-2025-0003"], vulns_inferred: ["CVE-2025-0004"],
+      techniques: [], ai_roles: [], later_reported: [], disputed: [],
+    }},
+  ],
+  entities: {{
+    groups: {{
+      "group/hub": {{ name: "HubGroup", cves: manyCves, techniques: ["T1190", "T1059"], software: ["S001"], rebrand_of: ["group/peer"] }},
+      "group/peer": {{ name: "PeerGroup", techniques: ["T1190"] }},
+    }},
+    vulns,
+    techniques: {{
+      T1190: {{ id: "T1190", name: "Exploit Public-Facing App", mitigations: ["M1048"] }},
+      T1059: {{ id: "T1059", name: "Command Interpreter", mitigations: ["M1048"] }},
+    }},
+    mitigations: {{ M1048: {{ id: "M1048", name: "Application Isolation" }} }},
+    software: {{ S001: {{ id: "S001", name: "CobaltTool", kind: "tool" }} }},
+    packages: {{}},
+    campaigns: {{}},
+    weaknesses: {{}},
+    categories: {{}},
+  }},
+  campaigns: [
+    {{ id: "camp/prop-1", name: "Proposed Wave 1", attacks: ["atk-1"], groups: ["group/hub"], grade: "inferred", rule: "shared_cve" }},
+  ],
+}};
+
+// 1. Strict showInferred gating in buildGraphIndex
+const idxOff = window.CKG.Network.buildGraphIndex(data, {{ showInferred: false }});
+assert.ok(!idxOff.nodes.has("camp/prop-1"), "proposed campaign excluded when showInferred=false");
+assert.ok(!idxOff.edges.some((e) => e.grade === "inferred"), "no inferred edges when showInferred=false");
+assert.ok(!idxOff.nodes.has("atk-anon"), "anonymous attack never becomes a named node");
+assert.ok(!JSON.stringify([...idxOff.nodes.values()]).includes("SECRET_ANON_NAME"), "anonymous victim name never leaks");
+
+const idxOn = window.CKG.Network.buildGraphIndex(data, {{ showInferred: true }});
+assert.ok(idxOn.nodes.has("camp/prop-1"), "proposed campaign included when showInferred=true");
+assert.ok(idxOn.edges.some((e) => e.grade === "inferred"), "inferred edges included when showInferred=true");
+
+// 2. Focal neighborhood caps at <=50 nodes, emits +N more overflow & 3-4 DOI hints
+const sub = window.CKG.Network.buildFocalSubgraph(idxOff, {{
+  seedIds: ["group/hub"],
+  expandedIds: ["group/hub"],
+  maxNodes: 50,
+}});
+const entityNodes = sub.nodes.filter((n) => !n.isOverflow && !n.isCluster);
+assert.ok(sub.nodes.length <= 50, `total nodes capped <=50 (got ${{sub.nodes.length}})`);
+assert.ok(entityNodes.length < 65, "hub neighbors pruned by budget");
+assert.ok(sub.overflowCount > 0, "overflow count recorded when hub exceeds budget");
+assert.ok(sub.nodes.some((n) => n.isOverflow && /^\\+\\d+ more/.test(n.label)), "+N more overflow node present");
+assert.ok(sub.denseWarning, "density warning flagged when exceeding readability budget");
+
+const doiHints = sub.nodes.filter((n) => n.doiHint);
+assert.ok(doiHints.length >= 1 && doiHints.length <= 4, `1..4 DOI expansion hints highlighted (got ${{doiHints.length}})`);
+
+// 3. Group-by-Type folding collapses dense neighbors cleanly
+const folded = window.CKG.Network.buildFocalSubgraph(idxOff, {{
+  seedIds: ["group/hub"],
+  expandedIds: ["group/hub"],
+  maxNodes: 50,
+  groupByType: true,
+}});
+assert.ok(folded.nodes.some((n) => n.isCluster), "groupByType emits cluster nodes");
+assert.ok(folded.nodes.length < sub.nodes.length, "groupByType reduces node count");
+
+// 4. Mount interactive Graph UI, check +/- expand/collapse & 30-step Undo/Redo
+const store = window.CKG.createStore(data.rows);
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/" }} }};
+const panel = env.doc.getElementById("panel-graph");
+store.setMode("graph", "layers");
+window.CKG.Network.render(panel, ctx);
+
+const counter = panel.querySelector(".net-counter");
+assert.ok(counter && /\\d+\\s+nodes\\s*·\\s*\\d+\\s+edges/.test(counter.textContent), "live N nodes · M edges counter rendered");
+assert.ok(panel.querySelector(".net-density-warning"), "density warning banner shown when hub is dense");
+assert.ok(panel.querySelector('[data-doi-hint="true"]'), "DOI hint attribute rendered on DOM");
+
+// Expand/collapse button interaction + Undo/Redo stack
+const expBtn = panel.querySelector('.net-node-expand[data-node-id="group/hub"]');
+assert.ok(expBtn, "hub node has +/- expand/collapse control");
+expBtn.click(); // collapses or toggles
+const undoBtn = panel.querySelector(".net-undo");
+assert.ok(undoBtn && !undoBtn.disabled, "Undo enabled after graph mutation");
+undoBtn.click();
+const redoBtn = panel.querySelector(".net-redo");
+assert.ok(redoBtn && !redoBtn.disabled, "Redo enabled after Undo");
+redoBtn.click();
+
+// Test 30-step undo cap via Network API
+for (let i = 0; i < 40; i++) {{
+  window.CKG.Network.setSeed(`group/${{i % 2 === 0 ? "hub" : "peer"}}`);
+}}
+assert.ok(window.CKG.Network.getUndoDepth() <= 30, "undo stack capped at 30 steps");
+assert.ok(window.CKG.Network.undoGraph(), "undoGraph returns true");
+assert.ok(window.CKG.Network.redoGraph(), "redoGraph returns true");
+
+console.log("T22_CYCLE1_OK");
+"""
+    out = _run_node(script, tmp_path, "t22_cycle1.js")
+    assert "T22_CYCLE1_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket22_cycle2_causal_path_bfs_and_hub_exclusion(tmp_path):
+    """Cycle 2: Causal Path BFS <=5 hops, up to 3 diverse routes, strict hub-transit exclusion, plain-English verbs, weakest-link grade, and honest reachable-frontier notice."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+
+    script = f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{net_js}
+
+const data = {{
+  meta: {{ last_date: "2026-10-15" }},
+  dict: {{
+    "group/a": "Group Alpha",
+    "group/b": "Group Beta",
+    "group/iso": "Isolated Group",
+    "cat/vpn": "VPN Appliance",
+    "sector/finance": "Finance",
+    "pkg/openssl": "openssl",
+  }},
+  rows: [
+    // Both groups target US and share cat/vpn — those hubs MUST NOT bridge A -> B!
+    {{
+      id: "atk-a", date: "2026-10-01", victim: "Alpha Corp", named: true,
+      victim_grade: "confirmed", sector: "sector/finance", country: "US",
+      groups: ["group/a"], types: ["ransomware"], entry: [], vulns: ["CVE-2025-1001"],
+      vulns_inferred: [], techniques: [], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-b", date: "2026-10-02", victim: "Beta Corp", named: true,
+      victim_grade: "claimed", sector: "sector/finance", country: "US",
+      groups: ["group/b"], types: ["ransomware"], entry: [], vulns: ["CVE-2025-1002"],
+      vulns_inferred: [], techniques: [], ai_roles: [], later_reported: [], disputed: [],
+    }},
+  ],
+  entities: {{
+    groups: {{
+      "group/a": {{ name: "Group Alpha", techniques: ["T1190", "T1059"], cves: {{ "CVE-2025-1001": "attributed" }} }},
+      "group/b": {{ name: "Group Beta", techniques: ["T1190", "T1059"], cves: {{ "CVE-2025-1002": "claimed" }} }},
+      "group/iso": {{ name: "Isolated Group", cves: {{ "CVE-2025-9999": "claimed" }} }},
+    }},
+    vulns: {{
+      "CVE-2025-1001": {{ cve: "CVE-2025-1001", kev: "2025-01-10", category: "cat/vpn", packages: ["pkg/openssl"] }},
+      "CVE-2025-1002": {{ cve: "CVE-2025-1002", category: "cat/vpn" }},
+      "CVE-2025-9999": {{ cve: "CVE-2025-9999", category: "cat/vpn" }},
+    }},
+    packages: {{
+      "pkg/openssl": {{ name: "openssl", ecosystem: "npm", vulns: ["CVE-2025-1001"] }},
+    }},
+    techniques: {{
+      T1190: {{ id: "T1190", name: "Exploit Public-Facing App", mitigations: ["M1048"] }},
+      T1059: {{ id: "T1059", name: "Command Interpreter", mitigations: ["M1038"] }},
+    }},
+    mitigations: {{
+      M1048: {{ id: "M1048", name: "App Isolation" }},
+      M1038: {{ id: "M1038", name: "Execution Prevention" }},
+    }},
+    software: {{}},
+    campaigns: {{}},
+    weaknesses: {{}},
+    categories: {{ "cat/vpn": "VPN Appliance" }},
+  }},
+  campaigns: [],
+}};
+
+const idx = window.CKG.Network.buildGraphIndex(data, {{ showInferred: false }});
+
+// 1. Multiple diverse routes Group Alpha -> Mitigation M1048 (and no hub nodes in transit!)
+const r1 = window.CKG.Network.findCausalPaths(idx, "group/a", "M1048", {{ maxHops: 5, maxRoutes: 3 }});
+assert.ok(r1.routes.length >= 1 && r1.routes.length <= 3, `expected 1..3 routes (got ${{r1.routes.length}})`);
+assert.ok(r1.routes[0].steps.length <= 5, "route obeys 5-hop cap");
+assert.ok(r1.routes[0].weakestGrade, "weakest-link grade computed");
+for (const step of r1.routes[0].steps) {{
+  assert.ok(typeof step.verb === "string" && step.verb.length > 0, "step has plain-English verb");
+}}
+
+// 2. Hub-transit exclusion: group/a and group/iso share ONLY cat/vpn -> NO path allowed!
+const rHub = window.CKG.Network.findCausalPaths(idx, "group/a", "group/iso", {{ maxHops: 5, maxRoutes: 3 }});
+assert.strictEqual(rHub.routes.length, 0, "category hub MUST NOT bridge group/a -> group/iso");
+assert.ok(rHub.frontier, "honest reachable-frontier metadata returned on no-path");
+assert.ok(rHub.frontier.fromReachable > 0 && rHub.frontier.toReachable > 0, "reachable counts reported");
+assert.ok(rHub.frontier.blockedHubClasses.includes("category"), "category reported as excluded hub class");
+
+// 3. Hub node CAN be start or end endpoint!
+const rEnd = window.CKG.Network.findCausalPaths(idx, "group/a", "US", {{ maxHops: 5, maxRoutes: 3 }});
+assert.ok(rEnd.routes.length >= 1, "country hub allowed as start/end endpoint");
+for (const route of rEnd.routes) {{
+  const midNodes = route.nodes.slice(1, -1);
+  for (const nid of midNodes) {{
+    const kind = idx.nodes.get(nid).kind;
+    assert.ok(!["country", "category", "vendor", "size-band"].includes(kind), `hub kind ${{kind}} never used in transit`);
+  }}
+}}
+
+// 4. Mount Path UI via pathFrom handoff (matching pulse-inspector.js & defend.js)
+const store = window.CKG.createStore(data.rows);
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/" }} }};
+const panel = env.doc.getElementById("panel-graph");
+store.setExtra("pathFrom", "group/a");
+store.setMode("graph", "paths");
+window.CKG.Network.render(panel, ctx);
+
+assert.ok(panel.querySelector(".path-controls"), "path controls rendered");
+const presets = panel.querySelectorAll(".path-preset");
+assert.ok(presets.length >= 1, "curated preset pairs rendered");
+const fromSel = panel.querySelector(".path-from");
+const toSel = panel.querySelector(".path-to");
+assert.strictEqual(fromSel.value, "group/a", "pathFrom handoff pre-populated");
+
+// Select group/iso and trace -> shows honest .path-frontier notice
+toSel.value = "group/iso";
+toSel.dispatchEvent(new Event("change", {{ bubbles: true }}));
+panel.querySelector(".path-find-btn").click();
+const frontierEl = panel.querySelector(".path-frontier");
+assert.ok(frontierEl, "honest reachable-frontier notice rendered when no path");
+assert.ok(frontierEl.textContent.toLowerCase().includes("category"), "frontier notice lists blocked hub class");
+
+// Select M1048 and trace -> shows .path-routes with bidirectional verbs & weakest-link grade
+const toSel2 = panel.querySelector(".path-to");
+toSel2.value = "M1048";
+toSel2.dispatchEvent(new Event("change", {{ bubbles: true }}));
+panel.querySelector(".path-find-btn").click();
+const routesEl = panel.querySelector(".path-routes");
+assert.ok(routesEl && routesEl.querySelectorAll(".path-route-card").length >= 1, "route cards rendered");
+assert.ok(routesEl.textContent.toLowerCase().includes("weakest"), "weakest-link evidence grade badge rendered");
+assert.ok(routesEl.textContent.includes("uses technique") || routesEl.textContent.includes("mitigated by"), "plain-English bidirectional verb rendered");
+
+console.log("T22_CYCLE2_OK");
+"""
+    out = _run_node(script, tmp_path, "t22_cycle2.js")
+    assert "T22_CYCLE2_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket22_cycle3_layouts_certainty_zoom_and_inspector(tmp_path):
+    """Cycle 3: Causal Layers / Force Neighborhood (d3-force) / Adjacency Matrix, stroke certainty (solid/dotted/dashed + ◇), semantic zoom tiers, minimap, Shift-click multi-select, edge click Inspector Dossier, and accessible node/edge table."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+
+    # Also test vendored d3-force availability via require if present in Node or global fallback
+    script = f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{net_js}
+
+const data = {{
+  meta: {{ last_date: "2026-10-15" }},
+  dict: {{
+    "group/g1": "LockBit",
+    "sector/health": "Healthcare",
+    "entry/vpn": "VPN",
+  }},
+  rows: [
+    {{
+      id: "atk-1", date: "2026-10-10", victim: "City Hospital", named: true,
+      victim_grade: "confirmed", sector: "sector/health", country: "US",
+      groups: ["group/g1"], group_grade: "attributed", types: ["ransomware"],
+      entry: ["entry/vpn"], vulns: ["CVE-2025-2001"], vuln_grade: "claimed",
+      vulns_inferred: ["CVE-2025-2002"], techniques: ["T1190"], ai_roles: [],
+      later_reported: [], disputed: [],
+    }},
+  ],
+  entities: {{
+    groups: {{ "group/g1": {{ name: "LockBit", techniques: ["T1190"], cves: {{ "CVE-2025-2001": "claimed" }} }} }},
+    vulns: {{
+      "CVE-2025-2001": {{ cve: "CVE-2025-2001", kev: "2025-02-01" }},
+      "CVE-2025-2002": {{ cve: "CVE-2025-2002" }},
+    }},
+    techniques: {{ T1190: {{ id: "T1190", name: "Exploit Public App", mitigations: ["M1048"] }} }},
+    mitigations: {{ M1048: {{ id: "M1048", name: "App Isolation" }} }},
+    software: {{}},
+    packages: {{}},
+    campaigns: {{}},
+    weaknesses: {{}},
+    categories: {{}},
+  }},
+  campaigns: [],
+}};
+
+const store = window.CKG.createStore(data.rows);
+store.setShowInferred(true); // so solid, dotted, AND dashed edges all appear!
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/" }} }};
+const panel = env.doc.getElementById("panel-graph");
+store.setExtra("focus", "group/g1");
+store.setMode("graph", "layers");
+window.CKG.Network.render(panel, ctx);
+
+// 1. Strict epistemic edge stroke certainty encoding (solid, dotted, dashed + ◇)
+const solidEdge = panel.querySelector('.net-edge[data-grade-style="solid"]');
+const dottedEdge = panel.querySelector('.net-edge[data-grade-style="dotted"]');
+const dashedEdge = panel.querySelector('.net-edge[data-grade-style="dashed"]');
+assert.ok(solidEdge, "solid edge rendered for confirmed/attributed");
+assert.ok(!solidEdge.getAttribute("stroke-dasharray"), "solid edge has no dasharray");
+assert.ok(dottedEdge && dottedEdge.getAttribute("stroke-dasharray") === "2 4", "dotted edge has 2 4 dasharray");
+assert.ok(dashedEdge && dashedEdge.getAttribute("stroke-dasharray") === "7 4", "dashed edge has 7 4 dasharray for inferred");
+assert.ok(panel.querySelector(".net-edges").textContent.includes("◇") || panel.querySelector('[data-grade="inferred"]'), "inferred edge carries ◇ glyph or marker");
+
+// 2. Click edge -> opens Inspector Dossier with kind: "edge"
+dottedEdge.click();
+const ins = store.getState().inspectorTarget;
+assert.ok(ins && ins.kind === "edge", "clicking edge sets inspectorTarget.kind='edge'");
+assert.ok(ins.from && ins.to && ins.predicate && ins.grade, "edge inspector payload complete");
+
+// 3. Semantic zoom tiers (low / mid / high) + minimap
+const canvasWrap = panel.querySelector(".net-canvas-wrap");
+assert.ok(canvasWrap.getAttribute("data-zoom-tier") === "mid", "default zoom tier is mid");
+assert.ok(panel.querySelector("svg.net-minimap"), "corner minimap svg rendered");
+panel.querySelector(".net-zoom-out").click();
+panel.querySelector(".net-zoom-out").click();
+assert.strictEqual(panel.querySelector(".net-canvas-wrap").getAttribute("data-zoom-tier"), "low", "zooming out reaches low tier");
+panel.querySelector(".net-zoom-in").click();
+panel.querySelector(".net-zoom-in").click();
+panel.querySelector(".net-zoom-in").click();
+panel.querySelector(".net-zoom-in").click();
+assert.strictEqual(panel.querySelector(".net-canvas-wrap").getAttribute("data-zoom-tier"), "high", "zooming in reaches high tier");
+panel.querySelector(".net-zoom-fit").click();
+assert.strictEqual(panel.querySelector(".net-canvas-wrap").getAttribute("data-zoom-tier"), "mid", "fit resets zoom to mid");
+
+// 4. Switch layouts: Force Neighborhood & Adjacency Matrix
+panel.querySelector('.net-layout-btn[data-layout="force"]').click();
+assert.strictEqual(panel.querySelector(".net-canvas-wrap").getAttribute("data-layout"), "force", "force layout active");
+assert.ok(panel.querySelector(".net-unpin-btn"), "Release Pins button rendered in force layout");
+
+panel.querySelector('.net-layout-btn[data-layout="matrix"]').click();
+assert.ok(panel.querySelector(".net-matrix-wrap table.viz-matrix"), "adjacency matrix rendered with CKG.Viz.matrix");
+assert.ok(panel.querySelector('.viz-matrix-cell[data-state="unscored"]'), "matrix preserves unscored != 0");
+
+panel.querySelector('.net-layout-btn[data-layout="layers"]').click();
+
+// 5. Shift-click multi-select populates selectedIds
+const n1 = panel.querySelector('.net-node[data-node-id="group/g1"]');
+const n2 = panel.querySelector('.net-node[data-node-id="CVE-2025-2001"]');
+assert.ok(n1 && n2, "nodes present for Shift-click multi-select");
+n1.dispatchEvent(new Event("click", {{ bubbles: true, shiftKey: true }}));
+const n2Now = panel.querySelector('.net-node[data-node-id="CVE-2025-2001"]');
+n2Now.dispatchEvent(new Event("click", {{ bubbles: true, shiftKey: true }}));
+const sel = window.CKG.Network.getSelection();
+assert.ok(sel.includes("group/g1") && sel.includes("CVE-2025-2001"), `Shift-click multi-select tracks both nodes (got ${{JSON.stringify(sel)}})`);
+
+// 6. Family & Grade facet toggles
+const advToggle = panel.querySelector('.net-facet-family[data-family="defence"]');
+assert.ok(advToggle, "family facet toggle present");
+advToggle.click();
+assert.strictEqual(panel.querySelector('.net-facet-family[data-family="defence"]').getAttribute("aria-pressed"), "false", "toggled defence family off");
+panel.querySelector('.net-facet-family[data-family="defence"]').click();
+
+// 7. Collapsible accessible node/edge table fallback
+const tbl = panel.querySelector("details.net-table-fallback");
+assert.ok(tbl && tbl.querySelector("table"), "accessible node/edge table fallback rendered");
+assert.ok(tbl.textContent.includes("LockBit") && tbl.textContent.includes("CVE-2025-2001"), "table lists rendered nodes");
+assert.ok(tbl.querySelectorAll("button").length >= 2, "table has keyboard action buttons");
+
+console.log("T22_CYCLE3_OK");
+"""
+    out = _run_node(script, tmp_path, "t22_cycle3.js")
+    assert "T22_CYCLE3_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket22_cycle4_pivot_shelf_and_pinboard_hook(tmp_path):
+    """Cycle 4: Coupled Pivot Shelf projects direct & indirect Selection Scope (OR-within/AND-across) onto 5 CKG.Viz lenses with indirect-bridge notice, anonymous redaction, CSV export, and + Pin View (cap 12)."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+
+    script = f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{net_js}
+
+const world = {{
+  viewBox: "0 0 960 440",
+  other: [],
+  countries: {{ US: "M0,0 L10,0 L10,10 Z", DE: "M20,0 L30,0 L30,10 Z" }},
+}};
+
+const data = {{
+  meta: {{ last_date: "2026-10-15" }},
+  world,
+  dict: {{
+    "group/g1": "LockBit",
+    "group/g2": "Cl0p",
+    "sector/health": "Healthcare",
+    "sector/fin": "Finance",
+    "pkg/openssl": "openssl",
+  }},
+  rows: [
+    {{
+      id: "atk-1", date: "2026-10-10", victim: "=CMD|' /C calc'!A0", named: true,
+      victim_grade: "confirmed", sector: "sector/health", country: "US",
+      groups: ["group/g1"], types: ["ransomware"], entry: [], vulns: ["CVE-2025-3001"],
+      vulns_inferred: [], techniques: ["T1190"], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-2", date: "2026-09-20", victim: "SECRET_HIDDEN_VICTIM", named: false,
+      victim_grade: "claimed", sector: "sector/health", country: "DE",
+      groups: ["group/g1"], types: ["ransomware"], entry: [], vulns: ["CVE-2025-3001"],
+      vulns_inferred: [], techniques: ["T1190"], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-3", date: "2026-09-12", victim: "Bank Beta", named: true,
+      victim_grade: "attributed", sector: "sector/fin", country: "DE",
+      groups: ["group/g2"], types: ["extortion"], entry: [], vulns: ["CVE-2025-3002"],
+      vulns_inferred: [], techniques: ["T1059"], ai_roles: [], later_reported: [], disputed: [],
+    }},
+  ],
+  entities: {{
+    groups: {{
+      "group/g1": {{ name: "LockBit", cves: {{ "CVE-2025-3001": "confirmed" }}, techniques: ["T1190"] }},
+      "group/g2": {{ name: "Cl0p", cves: {{ "CVE-2025-3002": "attributed" }}, techniques: ["T1059"] }},
+    }},
+    vulns: {{
+      "CVE-2025-3001": {{ cve: "CVE-2025-3001", kev: "2025-03-01", packages: ["pkg/openssl"] }},
+      "CVE-2025-3002": {{ cve: "CVE-2025-3002" }},
+    }},
+    packages: {{
+      "pkg/openssl": {{ name: "openssl", ecosystem: "npm", vulns: ["CVE-2025-3001"] }},
+    }},
+    techniques: {{
+      T1190: {{ id: "T1190", name: "Exploit Public App", mitigations: ["M1048"] }},
+      T1059: {{ id: "T1059", name: "Command Interpreter", mitigations: [] }},
+    }},
+    mitigations: {{ M1048: {{ id: "M1048", name: "App Isolation" }} }},
+    software: {{}},
+    campaigns: {{}},
+    weaknesses: {{}},
+    categories: {{}},
+  }},
+  campaigns: [],
+}};
+
+const idx = window.CKG.Network.buildGraphIndex(data, {{ showInferred: false }});
+
+// 1. Pure Selection Scope algebra: OR-within same kind, AND-across different kinds
+const orRes = window.CKG.Network.resolveSelectionRows(["group/g1", "group/g2"], idx, data.rows, false);
+assert.strictEqual(orRes.rows.length, 3, "OR-within same kind (group) matches all 3 rows");
+
+const andRes = window.CKG.Network.resolveSelectionRows(["group/g1", "US"], idx, data.rows, false);
+assert.strictEqual(andRes.rows.length, 1, "AND-across different kinds (group AND country) narrows to atk-1");
+assert.strictEqual(andRes.rows[0].id, "atk-1");
+
+// 2. Indirect reference-object bridge provenance notice (Package -> CVE -> Group -> Attack)
+const pkgRes = window.CKG.Network.resolveSelectionRows(["pkg/openssl"], idx, data.rows, false);
+assert.strictEqual(pkgRes.rows.length, 2, "package bridges to 2 rows exploiting CVE-2025-3001");
+assert.ok(pkgRes.bridges.some((b) => b.includes("Package") && b.includes("CVE")), "bridge provenance notice describes Package -> CVE");
+
+const mitRes = window.CKG.Network.resolveSelectionRows(["M1048"], idx, data.rows, false);
+assert.strictEqual(mitRes.rows.length, 2, "mitigation bridges via T1190 -> group/g1 -> 2 rows");
+assert.ok(mitRes.bridges.some((b) => b.includes("Mitigation") && b.includes("Technique")), "bridge provenance notice describes Mitigation -> Technique");
+
+// 3. Interactive Pivot Shelf UI & all 5 Lenses
+const store = window.CKG.createStore(data.rows);
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/" }} }};
+const panel = env.doc.getElementById("panel-graph");
+store.setMode("graph", "layers");
+window.CKG.Network.setSelection(["pkg/openssl"]);
+window.CKG.Network.render(panel, ctx);
+
+const shelf = panel.querySelector("#graph-pivot-shelf");
+assert.ok(shelf, "#graph-pivot-shelf rendered");
+assert.ok(shelf.querySelector(".pivot-bridge-notice"), "explicit indirect-bridge notice rendered");
+assert.ok(shelf.querySelector(".pivot-bridge-notice").textContent.includes("Package"), "notice names Package bridge");
+
+// Map lens (default)
+assert.ok(shelf.querySelector("svg.viz-world-map"), "World Map lens renders CKG.Viz.worldMap");
+
+// Timeline lens
+shelf.querySelector('.pivot-lens-btn[data-lens="timeline"]').click();
+assert.ok(panel.querySelector("#graph-pivot-shelf svg.viz-timeline"), "Timeline lens renders CKG.Viz.monthlyTimeline");
+assert.ok(panel.querySelector("#graph-pivot-shelf defs pattern"), "Timeline lens includes partial month hatch pattern");
+
+// Breakdown lens + CSV export formula safety
+shelf.querySelector('.pivot-lens-btn[data-lens="breakdown"]').click();
+assert.ok(panel.querySelector("#graph-pivot-shelf .viz-bars"), "Breakdown lens renders CKG.Viz.facetBars");
+assert.ok(panel.querySelector("#graph-pivot-shelf .viz-export-csv"), "Breakdown lens exposes CSV export");
+const csvCheck = window.CKG.toCsv(["victim"], [["=CMD|' /C calc'!A0"]]);
+assert.ok(csvCheck.includes("'=CMD"), "CSV export neutralizes formula injection");
+
+// Matrix lens
+shelf.querySelector('.pivot-lens-btn[data-lens="matrix"]').click();
+assert.ok(panel.querySelector("#graph-pivot-shelf table.viz-matrix"), "Matrix lens renders CKG.Viz.matrix");
+
+// Incidents lens — strictly redacts anonymous victims!
+shelf.querySelector('.pivot-lens-btn[data-lens="incidents"]').click();
+const incText = panel.querySelector("#graph-pivot-shelf").textContent;
+assert.ok(!incText.includes("SECRET_HIDDEN_VICTIM"), "anonymous victim name strictly redacted in Pivot Incidents lens");
+assert.ok(incText.toLowerCase().includes("unnamed") || incText.toLowerCase().includes("redacted"), "redacted placeholder shown");
+
+// 4. + Pin View button pushes to store.pins (capped at 12)
+const pinBtn = panel.querySelector(".pivot-pin-btn");
+assert.ok(pinBtn, "+ Pin View button rendered");
+pinBtn.click();
+assert.strictEqual(store.getState().pins.length, 1, "clicking + Pin View adds 1 pin to store");
+for (let i = 0; i < 15; i++) {{
+  panel.querySelector(".pivot-pin-btn").click();
+}}
+assert.strictEqual(store.getState().pins.length, 12, "pins strictly capped at 12");
+
+console.log("T22_CYCLE4_OK");
+"""
+    out = _run_node(script, tmp_path, "t22_cycle4.js")
+    assert "T22_CYCLE4_OK" in out
+
+
+
 
 
 
