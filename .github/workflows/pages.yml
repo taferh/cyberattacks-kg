@@ -13,7 +13,34 @@ permissions:
   id-token: write
 concurrency: {group: pages, cancel-in-progress: true}
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install pytest
+        run: pip install --disable-pip-version-check pytest
+      - name: Run fast checks (MCP, SPARQL HTTP, site)
+        run: PYTHONPATH=src pytest -q tests/test_mcp.py tests/test_sparql_http.py tests/test_site.py
+      - name: Ban .innerHTML in site/ and src/cyberkg/
+        run: |
+          if grep -rn '\.innerHTML' site/ src/cyberkg/; then
+            echo "Unsafe .innerHTML usage detected" >&2
+            exit 1
+          else
+            rc=$?
+            test "$rc" -eq 1
+          fi
   deploy:
+    needs: check
     runs-on: ubuntu-latest
     environment: {name: github-pages, url: "${{ steps.deployment.outputs.page_url }}"}
     steps:
@@ -34,6 +61,7 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v4
   sync-space:
+    needs: check
     if: ${{ vars.CYBERKG_SPACE != '' }}
     runs-on: ubuntu-latest
     permissions:

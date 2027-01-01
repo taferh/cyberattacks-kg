@@ -3053,3 +3053,59 @@ globalThis.d3 = {
     assert r.returncode == 0, f"Frontend review-fixes smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
     assert "REVIEW_FIXES_FRONTEND_OK" in r.stdout
 
+
+def _yaml_jobs(text: str) -> dict[str, str]:
+    """Extract two-space-indented job blocks under top-level `jobs:` without requiring PyYAML."""
+    m = re.search(r"^jobs:\s*\n", text, re.M)
+    assert m, "workflow missing top-level `jobs:` section"
+    rest = text[m.end():]
+    jobs: dict[str, str] = {}
+    matches = list(re.finditer(r"^  ([A-Za-z0-9_-]+):\s*\n", rest, re.M))
+    for i, jm in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(rest)
+        jobs[jm.group(1)] = rest[jm.start():end]
+    return jobs
+
+
+def test_ci_workflow_and_pages_predeploy_gate():
+    """CI workflow runs fast-checks and full-suite, and pages.yml gates deploy and sync-space on check."""
+    workflows = Path(__file__).parent.parent / ".github" / "workflows"
+    ci_path = workflows / "ci.yml"
+    assert ci_path.exists(), ".github/workflows/ci.yml is missing"
+    ci = ci_path.read_text(encoding="utf-8")
+
+    # Triggers on push to main and pull_request
+    on_match = re.search(r"^on:\s*\n(.*?)(?=^[A-Za-z0-9_-]+:|\Z)", ci, re.M | re.S)
+    assert on_match, "ci.yml missing top-level `on:` section"
+    on_block = on_match.group(1)
+    assert re.search(r"^  push:\s*\n(?:    .*\n)*?    branches:\s*\[main\]", on_block, re.M), "ci.yml must trigger on push to [main]"
+    assert re.search(r"^  pull_request:", on_block, re.M), "ci.yml must trigger on pull_request"
+
+    ci_jobs = _yaml_jobs(ci)
+    assert "fast-checks" in ci_jobs, "ci.yml missing fast-checks job"
+    fast = ci_jobs["fast-checks"]
+    assert "python-version:" in fast and "3.12" in fast, "fast-checks must set up Python 3.12"
+    assert "node-version:" in fast and "22" in fast, "fast-checks must set up Node 22"
+    assert "PYTHONPATH=src pytest -q tests/test_mcp.py tests/test_sparql_http.py tests/test_site.py" in fast
+    assert "cyberkg.mcp_server" in fast and "rdflib" in fast, "fast-checks must assert zero rdflib import for cyberkg.mcp_server"
+    assert ".innerHTML" in fast and "site/" in fast and "src/cyberkg/" in fast, "fast-checks must ban .innerHTML in site/ and src/cyberkg/"
+
+    assert "full-suite" in ci_jobs, "ci.yml missing full-suite job"
+    full = ci_jobs["full-suite"]
+    assert "python-version:" in full and "3.12" in full, "full-suite must set up Python 3.12"
+    assert "-e '.[dev]'" in full, "full-suite must install -e '.[dev]'"
+    assert re.search(r"\bpytest -q\b", full), "full-suite must run pytest -q"
+
+    pages = (workflows / "pages.yml").read_text(encoding="utf-8")
+    pages_jobs = _yaml_jobs(pages)
+    assert "check" in pages_jobs, "pages.yml missing check job"
+    check = pages_jobs["check"]
+    assert "python-version:" in check and "3.12" in check, "pages.yml check job must set up Python 3.12"
+    assert "node-version:" in check and "22" in check, "pages.yml check job must set up Node 22"
+    assert "PYTHONPATH=src pytest -q tests/test_mcp.py tests/test_sparql_http.py tests/test_site.py" in check
+    assert ".innerHTML" in check and "site/" in check and "src/cyberkg/" in check, "pages.yml check job must ban .innerHTML"
+
+    for gated in ("deploy", "sync-space"):
+        assert gated in pages_jobs, f"pages.yml missing {gated} job"
+        assert re.search(r"^    needs:\s*check\b", pages_jobs[gated], re.M), f"pages.yml {gated} must declare needs: check"
+
