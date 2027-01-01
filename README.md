@@ -41,13 +41,13 @@ named in descriptions), `misp-threat-actor` (MISP galaxy), `kev` (CISA KEV), `cv
 
 ### Remote Streamable HTTP (`/mcp`)
 
-Point any MCP client at your deployed Space URL (`https://<space-host>/mcp`):
+Point any MCP client at the live public Space endpoint:
 
 ```json
 {
   "mcpServers": {
     "cyberattacks-kg": {
-      "url": "https://<space-host>/mcp"
+      "url": "https://htafer-cyberattack-graph.hf.space/mcp"
     }
   }
 }
@@ -55,7 +55,19 @@ Point any MCP client at your deployed Space URL (`https://<space-host>/mcp`):
 
 ### Local `stdio`
 
-Run against downloaded dataset views (`--data-dir`) or a live SPARQL endpoint (`--endpoint`):
+With zero flags, `cyberkg-mcp` streams published dataset views directly over HTTPS from `htafer/cyberattack-graph` (or `$CYBERKG_DATASET`):
+
+```json
+{
+  "mcpServers": {
+    "cyberattacks-kg": {
+      "command": "cyberkg-mcp"
+    }
+  }
+}
+```
+
+You can also target an explicit dataset (`--dataset <owner/repo>`), local downloaded views (`--data-dir path/to/views`), or a live SPARQL endpoint (`--endpoint http://localhost:7001`):
 
 ```json
 {

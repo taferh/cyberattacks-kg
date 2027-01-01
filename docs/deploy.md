@@ -53,6 +53,7 @@ indexes it and serves:
 |---|---|---|
 | `/` | everyone | the prepared views (`site/`) |
 | `/sparql` | everyone | read-only SPARQL over the public graph; 30 queries a minute per address, 30 s timeout, 20 MB results |
+| `/mcp` | everyone | stateless read-only Streamable HTTP MCP Endpoint (entity search, dossiers, path finding, aggregations, conflicts, schema, validated `query_sparql`; ADR 0049) |
 | `/api/ask` | invited users signed in with Hugging Face, or anyone sending their own Hugging Face token in `X-HF-Token` | the graph agent; 20 questions a day per invited user, 50 per own token, 200 a day in all on the Space's token; every question logged with its answer and tool calls |
 | `/login`, `/logout`, `/api/me` | everyone | Hugging Face sign-in |
 

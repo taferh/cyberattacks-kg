@@ -937,3 +937,185 @@ def test_qlever_adapter_parity_and_mcp_server_error_handling():
     assert err_res["isError"] is True
     assert "connection refused" in err_res["content"][0]["text"]
 
+
+def test_mcp_adapters_protocol_and_reexports(tmp_path: Path):
+    import inspect
+    import sys
+
+    import cyberkg.mcp_adapters as adapters
+
+    assert "rdflib" not in sys.modules
+    assert getattr(adapters.GraphBackend, "_is_protocol", False) is True
+
+    expected_methods = {
+        "search_entities",
+        "get_entity_dossier",
+        "find_paths",
+        "aggregate_attacks",
+        "inspect_conflicts",
+        "get_schema",
+        "query_sparql",
+    }
+    proto_methods = {
+        name for name, member in inspect.getmembers(adapters.GraphBackend)
+        if not name.startswith("_") and callable(member)
+    }
+    assert expected_methods <= proto_methods
+
+    ds = adapters.DatasetAdapter(_build_fixture_dataset(tmp_path))
+    qa = adapters.QleverAdapter(lambda _q: [])
+    assert isinstance(ds, adapters.GraphBackend)
+    assert isinstance(qa, adapters.GraphBackend)
+
+    # Every protocol method has matching parameter names on both adapters.
+    for method_name in expected_methods:
+        p_params = list(inspect.signature(getattr(adapters.GraphBackend, method_name)).parameters)[1:]
+        ds_params = list(inspect.signature(getattr(ds, method_name)).parameters)
+        qa_params = list(inspect.signature(getattr(qa, method_name)).parameters)
+        assert ds_params == p_params, f"DatasetAdapter.{method_name} params mismatch"
+        assert qa_params == p_params, f"QleverAdapter.{method_name} params mismatch"
+
+    # mcp_server re-exports symbols identically.
+    assert mcp.GraphBackend is adapters.GraphBackend
+    assert mcp.DatasetAdapter is adapters.DatasetAdapter
+    assert mcp.QleverAdapter is adapters.QleverAdapter
+    assert mcp.DEFAULT_MIN_GRADE is adapters.DEFAULT_MIN_GRADE
+    assert mcp.GRADE_ORDER is adapters.GRADE_ORDER
+    assert "rdflib" not in sys.modules
+
+
+def test_dataset_adapter_remote_https_streaming_and_memoization(tmp_path: Path):
+    import io
+    import urllib.error
+
+    import cyberkg.mcp_adapters as adapters
+
+    data_dir = _build_fixture_dataset(tmp_path)
+    base_url = "https://huggingface.co/datasets/htafer/cyberattack-graph/resolve/main/views"
+
+    # Build in-memory URL -> parsed JSON mapping from the fixture dataset.
+    remote_docs: dict[str, dict] = {}
+    for p in data_dir.rglob("*.json"):
+        rel = p.relative_to(data_dir).as_posix()
+        remote_docs[f"{base_url}/{rel}"] = json.loads(p.read_text(encoding="utf-8"))
+
+    def make_fetcher(docs: dict[str, dict], *, missing_404: set[str] = frozenset(), missing_none: set[str] = frozenset()):
+        calls: list[str] = []
+
+        def fake_fetch(url: str):
+            calls.append(url)
+            if url in missing_404:
+                raise urllib.error.HTTPError(url, 404, "Not Found", hdrs=None, fp=io.BytesIO(b""))
+            if url in missing_none:
+                return None
+            if url not in docs:
+                raise urllib.error.HTTPError(url, 404, "Not Found", hdrs=None, fp=io.BytesIO(b""))
+            return docs[url]
+
+        return fake_fetch, calls
+
+    # 1) Direct HTTPS base URL: construction is lazy (0 fetches), then fetches on demand and memoizes.
+    fake_fetch, calls = make_fetcher(remote_docs)
+    adapter = adapters.DatasetAdapter(base_url, fetch_json=fake_fetch)
+    assert calls == []
+
+    # search_entities fetches attacks.json and entities.json once; second call does NOT re-fetch.
+    res1 = adapter.search_entities("LockBit")
+    assert any(r["id"] == "group/lockbit" for r in res1["results"])
+    assert calls.count(f"{base_url}/attacks.json") == 1
+    assert calls.count(f"{base_url}/entities.json") == 1
+    # Speculative attack excluded by default "claimed" floor.
+    assert not any(r["id"] == "attack/atk-speculative" for r in adapter.search_entities("Unverified Corp")["results"])
+    # Anonymous victim name never leaked.
+    assert adapter.search_entities("Secret Person Clinic")["results"] == []
+    assert calls.count(f"{base_url}/attacks.json") == 1
+    assert calls.count(f"{base_url}/entities.json") == 1
+
+    # Entity dossier fetches claims/entities.json lazily and memoizes it.
+    lb1 = adapter.get_entity_dossier("group/lockbit")
+    lb2 = adapter.get_entity_dossier("group/lockbit")
+    assert lb1 == lb2
+    assert ".onion" not in json.dumps(lb1).lower()
+    assert calls.count(f"{base_url}/claims/entities.json") == 1
+
+    # Attack dossier fetches meta.json + claims/<hh>.json lazily and memoizes both.
+    atk_sh = _fnv1a_shard("attack/atk-confirmed", 64)
+    atk1 = adapter.get_entity_dossier("attack/atk-confirmed")
+    atk2 = adapter.get_entity_dossier("attack/atk-confirmed")
+    assert atk1 == atk2
+    assert ".onion" not in json.dumps(atk1).lower()
+    assert calls.count(f"{base_url}/meta.json") == 1
+    assert calls.count(f"{base_url}/claims/{atk_sh}.json") == 1
+
+    # Anonymous attack dossier masks victim and redacts .i2p/.onion.
+    anon_sh = _fnv1a_shard("attack/atk-claimed-anon", 64)
+    anon_dossier = adapter.get_entity_dossier("attack/atk-claimed-anon")
+    raw_anon = json.dumps(anon_dossier)
+    assert "Secret Person Clinic" not in raw_anon
+    assert ".i2p" not in raw_anon.lower()
+    assert ".onion" not in raw_anon.lower()
+    assert calls.count(f"{base_url}/claims/{anon_sh}.json") == 1
+
+    # 2) from_hf_dataset shorthand builds the resolve/main/views URL and handles missing optional files (404 & None).
+    hf_fetch_404, hf_calls_404 = make_fetcher(
+        remote_docs,
+        missing_404={f"{base_url}/claims/entities.json"},
+    )
+    hf_adapter = adapters.DatasetAdapter.from_hf_dataset("htafer/cyberattack-graph", fetch_json=hf_fetch_404)
+    lb_missing = hf_adapter.get_entity_dossier("group/lockbit")
+    assert lb_missing["claims"] == []
+    # Repeated call does NOT re-fetch the memoized 404.
+    hf_adapter.get_entity_dossier("group/lockbit")
+    assert hf_calls_404.count(f"{base_url}/claims/entities.json") == 1
+
+    hf_fetch_none, hf_calls_none = make_fetcher(
+        remote_docs,
+        missing_none={f"{base_url}/claims/{atk_sh}.json", f"{base_url}/meta.json"},
+    )
+    hf_adapter2 = adapters.DatasetAdapter.from_hf_dataset("htafer/cyberattack-graph", fetch_json=hf_fetch_none)
+    assert hf_adapter2.meta == {}
+    atk_no_shard = hf_adapter2.get_entity_dossier("attack/atk-confirmed")
+    assert atk_no_shard["claims"] == []
+    assert hf_calls_none.count(f"{base_url}/claims/{atk_sh}.json") == 1
+
+
+def test_cli_dataset_flag_and_zero_config_default(monkeypatch):
+    calls: list[tuple[str, object]] = []
+    served: list[mcp.MCPServer] = []
+
+    class StubBackend:
+        meta = {"source": "stub"}
+
+    def fake_from_hf(repo_id: str, revision: str = "main", *, fetch_json=None, sparql_execute=None):
+        calls.append(("from_hf", (repo_id, revision, sparql_execute)))
+        return StubBackend()
+
+    def fake_serve(server: mcp.MCPServer, stdin=None, stdout=None):
+        served.append(server)
+
+    monkeypatch.setattr(mcp.DatasetAdapter, "from_hf_dataset", classmethod(lambda cls, repo_id, revision="main", *, fetch_json=None, sparql_execute=None: fake_from_hf(repo_id, revision, fetch_json=fetch_json, sparql_execute=sparql_execute)))
+    monkeypatch.setattr(mcp, "serve_stdio", fake_serve)
+    monkeypatch.delenv("CYBERKG_DATASET", raising=False)
+
+    # 1) Explicit --dataset flag
+    rc = mcp.main(["--dataset", "htafer/cyberattack-graph"])
+    assert rc == 0
+    assert calls[-1] == ("from_hf", ("htafer/cyberattack-graph", "main", None))
+    assert len(served) == 1
+
+    # 2) Zero-arg default uses "htafer/cyberattack-graph" when CYBERKG_DATASET is unset
+    rc = mcp.main([])
+    assert rc == 0
+    assert calls[-1] == ("from_hf", ("htafer/cyberattack-graph", "main", None))
+    assert len(served) == 2
+
+    # 3) Zero-arg respects CYBERKG_DATASET env var when set
+    monkeypatch.setenv("CYBERKG_DATASET", "org/custom-dataset")
+    rc = mcp.main([])
+    assert rc == 0
+    assert calls[-1] == ("from_hf", ("org/custom-dataset", "main", None))
+    assert len(served) == 3
+
+
+
+
