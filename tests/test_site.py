@@ -1262,4 +1262,242 @@ globalThis.d3 = {
     assert "GRAPHVIEW_NAV_OK" in r.stdout
 
 
+def test_free_mode_hash_and_pipeline_402_fallback():
+    """#ws=canvas&mode=free routes directly into Free Graph, and pipeline.yml degrades gracefully on HTTP 402/quota."""
+    js = (SITE / "explore.js").read_text(encoding="utf-8")
+    assert 'if (preferFree && !params.get("path") && !params.get("e"))' in js
+    assert 'setGraphMode("free");' in js
+
+    wf = (SITE.parent / ".github" / "workflows" / "pipeline.yml").read_text(encoding="utf-8")
+    assert "id: preflight" in wf
+    assert "skip_news_fallback=true" in wf
+    assert "PREFLIGHT_SKIP_NEWS" in wf
+    assert "HTTP 402" in wf and "credits are depleted" in wf
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_graphview_disclosure_facets_layouts_redo_and_marquee(tmp_path):
+    """Verify hover 1-hop preview, clickable +/- expand/collapse badges, inline family/grade facets,
+    Force/Tree/Circular layout switching, Undo+Redo stack, and Shift-drag marquee multi-select + hideSelected()."""
+    harness = r"""
+"use strict";
+class ClassList {
+  constructor(el) { this._el = el; this._set = new Set(); }
+  _syncFromAttr(s) { this._set = new Set((s || "").trim().split(/\s+/).filter(Boolean)); }
+  _syncToAttr() { this._el._attrs.class = [...this._set].join(" "); }
+  add(...cs) { cs.forEach((c) => c && this._set.add(c)); this._syncToAttr(); }
+  remove(...cs) { cs.forEach((c) => this._set.delete(c)); this._syncToAttr(); }
+  toggle(c, force) {
+    const on = force === undefined ? !this._set.has(c) : Boolean(force);
+    if (on) this._set.add(c); else this._set.delete(c);
+    this._syncToAttr();
+    return on;
+  }
+  contains(c) { return this._set.has(c); }
+}
+class FakeNode {
+  constructor(tag, ns = null) {
+    this.tagName = tag; this.ns = ns; this._attrs = {}; this.children = [];
+    this.parentNode = null; this.listeners = {}; this.style = {}; this.dataset = {};
+    this.classList = new ClassList(this); this._text = ""; this.hidden = false;
+    this.clientWidth = 1000;
+  }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
+  set textContent(v) { this.children = []; this._text = v == null ? "" : String(v); }
+  get className() { return this._attrs.class || ""; }
+  set className(v) { this._attrs.class = String(v); this.classList._syncFromAttr(v); }
+  setAttribute(k, v) {
+    this._attrs[k] = String(v);
+    if (k === "class") this.classList._syncFromAttr(String(v));
+  }
+  removeAttribute(k) { delete this._attrs[k]; }
+  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (n == null || n === false) continue;
+      const child = n instanceof FakeNode ? n : Object.assign(new FakeNode("#text"), { _text: String(n) });
+      child.parentNode = this;
+      this.children.push(child);
+    }
+  }
+  replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
+  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+  removeEventListener(ev, fn) { if (this.listeners[ev]) this.listeners[ev] = this.listeners[ev].filter((f) => f !== fn); }
+  setPointerCapture() {}
+  getScreenCTM() { return { a: 1, d: 1, e: 0, f: 0 }; }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 160, height: 100 }; }
+  dispatch(ev, evtObj = {}) {
+    const e = Object.assign({ type: ev, target: this, currentTarget: this, clientX: 0, clientY: 0, pointerId: 1, shiftKey: false, stopPropagation() {}, preventDefault() {} }, evtObj);
+    for (const fn of this.listeners[ev] || []) fn(e);
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    const out = [];
+    const match = (n) => {
+      if (sel.startsWith(".")) return sel.slice(1).split(".").filter(Boolean).every((c) => n.classList.contains(c));
+      if (sel.startsWith("#")) return n.getAttribute("id") === sel.slice(1);
+      return n.tagName.toLowerCase() === sel.toLowerCase();
+    };
+    const walk = (n) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
+    walk(this);
+    return out;
+  }
+  closest() { return null; }
+}
+globalThis.Node = FakeNode;
+const TIP = new FakeNode("div");
+globalThis.document = {
+  createElement: (t) => new FakeNode(t),
+  createElementNS: (ns, t) => new FakeNode(t, ns),
+  createTextNode: (t) => Object.assign(new FakeNode("#text"), { _text: String(t) }),
+  getElementById: (id) => (id === "tip" ? TIP : null),
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  addEventListener: () => {},
+  body: new FakeNode("body"),
+};
+globalThis.window = globalThis;
+globalThis.matchMedia = () => ({ matches: true });
+const fakeForce = () => {
+  const f = () => {};
+  for (const m of ["id", "distance", "strength", "distanceMax", "iterations", "links", "x", "y"]) f[m] = () => f;
+  return f;
+};
+globalThis.d3 = {
+  forceSimulation: () => {
+    const forces = new Map();
+    const sim = { _alpha: 0 };
+    sim.force = (k, fn) => (fn === undefined ? forces.get(k) || fakeForce() : (forces.set(k, fn), sim));
+    for (const m of ["alphaDecay", "on", "stop", "nodes", "tick", "restart"]) sim[m] = () => sim;
+    sim.alpha = (v) => (v === undefined ? sim._alpha : sim);
+    sim.alphaMin = () => 0.001;
+    return sim;
+  },
+  forceLink: fakeForce, forceManyBody: fakeForce, forceCollide: fakeForce, forceX: fakeForce, forceY: fakeForce,
+};
+"""
+    scripts = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "graph.js", "graphview.js"))
+    driver = r"""
+(() => {
+  const assert = (cond, msg) => { if (!cond) throw new Error("Assertion failed: " + msg); };
+  const ent = {
+    groups: {
+      "group/alpha": { name: "AlphaLock", cves: { "vuln/cve-2024-1": "attributed" }, techniques: ["technique/t1190"] },
+      "group/beta": { name: "BetaCrypt", cves: { "vuln/cve-2024-1": "claimed" }, techniques: [] },
+    },
+    vulns: { "vuln/cve-2024-1": { cve: "CVE-2024-1", cvss: 9.8, vendor: "Acme", product: "Edge" } },
+    techniques: { "technique/t1190": { name: "Exploit Public-Facing Application", tactics: ["initial-access"], mitigations: ["mitigation/m1051"] } },
+    mitigations: { "mitigation/m1051": { id: "M1051", name: "Update Software" } },
+    campaigns: {}, weaknesses: {}, categories: {}, software: {},
+  };
+  const rows = [
+    { id: "attack/1", date: "2026-01-10", victim: "HealthOne", named: true, victim_grade: "confirmed", group_grade: "attributed", sector: "sector/healthcare", country: "US", groups: ["group/alpha"], vulns: ["vuln/cve-2024-1"], vulns_inferred: [], techniques: ["technique/t1190"], entry: [], types: [], campaigns: [], ai_roles: [], swarm: [], source_kinds: [] },
+  ];
+  KG.build(ent, rows, null);
+
+  let stateChanges = 0;
+  const host = new FakeNode("div");
+  const gv = new GraphView(host, { height: 600, onStateChange: () => { stateChanges++; } });
+  gv.focus("group", "group/alpha");
+
+  const alphaId = gvId("group", "group/alpha");
+  const cveId = gvId("vuln", "vuln/cve-2024-1");
+  const techId = gvId("technique", "technique/t1190");
+  const betaId = gvId("group", "group/beta");
+  const mitId = gvId("mitigation", "mitigation/m1051");
+
+  // 1. Expand via clickable "+" badge on CVE node
+  const cveNode = gv.nodes.get(cveId);
+  const badge = cveNode.g.querySelector(".gv-badge");
+  assert(badge && cveNode.badgeTxt.textContent === "+", "Unexpanded CVE node shows + badge");
+  const nBeforeExpand = gv.nodes.size;
+  badge.dispatch("click");
+  assert(cveNode.expanded === true && gv.nodes.size > nBeforeExpand, "+ badge expanded CVE neighbors");
+  assert(gv.nodes.has(betaId), "BetaCrypt added by expanding CVE");
+  assert(cveNode.badgeTxt.textContent === "−", "Expanded CVE badge flips to −");
+
+  // 2. Hover 1-hop preview dims unrelated nodes without changing selected node
+  gv.select(alphaId);
+  const betaNode = gv.nodes.get(betaId);
+  assert(betaNode.g.classList.contains("dim"), "BetaCrypt is dimmed when AlphaLock is selected");
+  betaNode.g.dispatch("pointerenter");
+  assert(gv.selected === alphaId, "Hover preview does not overwrite selection");
+  assert(!betaNode.g.classList.contains("dim"), "Hovered node is undimmed");
+  assert(!cveNode.g.classList.contains("dim"), "1-hop neighbor CVE is undimmed during BetaCrypt hover");
+  assert(gv.nodes.get(techId).g.classList.contains("dim"), "2-hop technique stays dimmed during BetaCrypt hover");
+  betaNode.g.dispatch("pointerleave");
+  assert(betaNode.g.classList.contains("dim"), "Leaving hover restores selection highlight");
+
+  // 3. Collapse via clickable "−" badge prunes exclusive leaf neighbors
+  const nBeforeCollapse = gv.nodes.size;
+  badge.dispatch("click");
+  assert(cveNode.expanded === false && gv.nodes.size < nBeforeCollapse, "− badge collapsed exclusive leaf neighbors");
+  assert(!gv.nodes.has(betaId), "Exclusive leaf BetaCrypt removed on collapse");
+  assert(gv.nodes.has(alphaId), "Shared parent AlphaLock kept on collapse");
+
+  // 4. Undo + Redo stack restores expand/collapse cleanly
+  assert(gv.undo() === true, "Undo reverses collapse");
+  assert(gv.nodes.has(betaId) && gv.redoStack.length === 1, "Undo restored BetaCrypt and populated redoStack");
+  assert(gv.redo() === true, "Redo re-applies collapse");
+  assert(!gv.nodes.has(betaId), "Redo removed BetaCrypt again");
+  gv.undo(); // bring BetaCrypt back for facet/layout/marquee tests
+
+  // 5. Inline facet filtering (family + grade) without deleting nodes
+  const totalBeforeFacets = gv.nodes.size;
+  gv.toggleFamily("threat");
+  assert(gv.nodes.get(alphaId).g.classList.contains("facet-hidden"), "Threat node hidden by family facet");
+  assert(gv.nodes.size === totalBeforeFacets, "Facet does not delete nodes from graph");
+  gv.toggleFamily("threat");
+  assert(!gv.nodes.get(alphaId).g.classList.contains("facet-hidden"), "Toggling threat back shows node");
+
+  gv.toggleGrade("claimed");
+  const claimedLink = [...gv.links.values()].find((l) => l.grade === "claimed");
+  assert(claimedLink && claimedLink.g.classList.contains("facet-hidden"), "Claimed link hidden by grade facet");
+  gv.resetFacets();
+  assert(!claimedLink.g.classList.contains("facet-hidden"), "resetFacets restores claimed link");
+
+  // 6. Layout switching: Tree, Circular, Force
+  gv.setLayout("tree", { animate: false });
+  assert(gv.layout === "tree", "Layout switched to tree");
+  for (const n of gv.nodes.values()) assert(Number.isFinite(n.x) && Number.isFinite(n.y) && n.pinned, "Tree layout assigns finite pinned coords");
+  const treeAlphaX = gv.nodes.get(alphaId).x;
+  gv.setLayout("circular", { animate: false });
+  assert(gv.layout === "circular", "Layout switched to circular");
+  for (const n of gv.nodes.values()) assert(Number.isFinite(n.x) && Number.isFinite(n.y) && n.pinned, "Circular layout assigns finite pinned coords");
+  gv.undo();
+  assert(gv.layout === "tree" && gv.nodes.get(alphaId).x === treeAlphaX, "Undo restores previous tree layout");
+  gv.setLayout("force");
+  assert(gv.layout === "force", "Layout switched back to force");
+  assert([...gv.nodes.values()].every((n) => n.fx === null && !n.pinned), "Force layout clears node pins");
+
+  // 7. Shift-drag marquee multi-select + hideSelected() + Undo
+  gv.view = { x: 0, y: 0, k: 1 }; gv._transform();
+  const n1 = gv.nodes.get(alphaId), n2 = gv.nodes.get(cveId);
+  n1.x = 120; n1.y = 120; n2.x = 180; n2.y = 160;
+  gv.nodes.get(techId).x = 700; gv.nodes.get(techId).y = 500;
+  gv.nodes.get(betaId).x = 760; gv.nodes.get(betaId).y = 520;
+  gv._draw();
+  gv.svg.dispatch("pointerdown", { shiftKey: true, clientX: 80, clientY: 80 });
+  gv.svg.dispatch("pointermove", { shiftKey: true, clientX: 220, clientY: 220 });
+  gv.svg.dispatch("pointerup", { shiftKey: true, clientX: 220, clientY: 220 });
+  assert(gv.selectedSet.has(alphaId) && gv.selectedSet.has(cveId) && !gv.selectedSet.has(techId), "Marquee selected nodes inside rectangle only");
+  const countBeforeMultiHide = gv.nodes.size;
+  const dropped = gv.hideSelected();
+  assert(dropped === 2 && gv.nodes.size < countBeforeMultiHide, "hideSelected removed multi-selected nodes");
+  gv.undo();
+  assert(gv.nodes.has(alphaId) && gv.nodes.has(cveId), "Undo restored multi-deleted nodes");
+  assert(stateChanges > 0, "onStateChange fired to sync toolbar");
+
+  console.log("GRAPHVIEW_FULL_PATTERNS_OK");
+})();
+"""
+    bundle = tmp_path / "graphview_full_patterns.js"
+    bundle.write_text(harness + "\n" + scripts + "\n" + driver, encoding="utf-8")
+    r = subprocess.run(["node", str(bundle)], capture_output=True, text=True)
+    assert r.returncode == 0, f"GraphView full patterns smoke failed:\nSTDOUT: {r.stdout}\nSTDERR: {r.stderr}"
+    assert "GRAPHVIEW_FULL_PATTERNS_OK" in r.stdout
+
+
+
 

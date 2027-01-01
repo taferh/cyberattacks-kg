@@ -1666,6 +1666,43 @@ function updateGraphHash() {
   } catch { /* sandboxed viewers */ }
 }
 
+function syncFreeToolbarState() {
+  if (!GVIEW || KG_UI.mode !== "free") return;
+  const undoBtn = $("gv-undo");
+  if (undoBtn) undoBtn.disabled = !GVIEW.history.length;
+  const redoBtn = $("gv-redo");
+  if (redoBtn) redoBtn.disabled = !GVIEW.redoStack.length;
+  const hideBtn = $("gv-hide-sel");
+  if (hideBtn) {
+    const cnt = GVIEW.selectedSet ? GVIEW.selectedSet.size : 0;
+    hideBtn.hidden = cnt <= 1;
+    hideBtn.textContent = `Hide selected (${cnt})`;
+  }
+  const seg = $("gv-layout-seg");
+  if (seg) {
+    for (const b of seg.querySelectorAll("button")) {
+      const on = b.dataset.layout === GVIEW.layout;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-checked", String(on));
+    }
+  }
+  const toolsEl = $("gv-tools");
+  const pills = toolsEl && toolsEl.querySelectorAll ? toolsEl.querySelectorAll(".gv-facet-pill") : [];
+  for (const b of pills) {
+    if (b.dataset.fam) {
+      const off = GVIEW.hiddenFamilies.has(b.dataset.fam);
+      b.classList.toggle("off", off);
+      b.setAttribute("aria-pressed", String(!off));
+    } else if (b.dataset.grade) {
+      const off = GVIEW.hiddenGrades.has(b.dataset.grade);
+      b.classList.toggle("off", off);
+      b.setAttribute("aria-pressed", String(!off));
+    }
+  }
+  const rst = $("gv-facet-reset");
+  if (rst) rst.hidden = !GVIEW.hiddenFamilies.size && !GVIEW.hiddenGrades.size;
+}
+
 function renderGraphTools() {
   const rows = topSelection();
   const modeToggle = el("span", { class: "seg gv-mode-toggle", role: "radiogroup", "aria-label": "Graph view mode" },
@@ -1714,16 +1751,54 @@ function renderGraphTools() {
     if (PATH.from) start.input.value = KG.name(PATH.from.kind, PATH.from.key);
     if (PATH.to) to.input.value = KG.name(PATH.to.kind, PATH.to.key);
     PATH.inputs = { start: start.input, to: to.input };
-    const btn = (text, title, f) => el("button", { type: "button", class: "toggle", text, title, "aria-label": title, onclick: f });
+    const btn = (text, title, f, extra = {}) => el("button", { type: "button", class: "toggle", text, title, "aria-label": title, onclick: f, ...extra });
+    const curLayout = GVIEW ? GVIEW.layout : "force";
+    const layoutSeg = el("span", { class: "seg gv-layout-seg", id: "gv-layout-seg", role: "radiogroup", "aria-label": "Graph layout" },
+      [["force", "Force"], ["tree", "Tree"], ["circular", "Circular"]].map(([k, lbl]) =>
+        el("button", {
+          type: "button", role: "radio", "data-layout": k,
+          "aria-checked": String(curLayout === k),
+          class: curLayout === k ? "on" : null,
+          text: lbl,
+          onclick: () => { if (GVIEW) GVIEW.setLayout(k); },
+        })));
+    const famPills = [["threat", "Threats"], ["exposure", "Exposure"], ["defence", "Defence"], ["behaviour", "Behaviour"], ["context", "Context"]].map(([fam, lbl]) => {
+      const off = GVIEW ? GVIEW.hiddenFamilies.has(fam) : false;
+      return el("button", {
+        type: "button", class: `gv-facet-pill fam-${fam}` + (off ? " off" : ""),
+        "data-fam": fam, "aria-pressed": String(!off),
+        onclick: () => { if (GVIEW) { GVIEW.toggleFamily(fam); drawList(); } },
+      }, el("span", { class: "dot", "aria-hidden": "true" }), lbl);
+    });
+    const gradePills = ["confirmed", "attributed", "claimed", "inferred", "speculative"].map((gr) => {
+      const off = GVIEW ? GVIEW.hiddenGrades.has(gr) : false;
+      return el("button", {
+        type: "button", class: "gv-facet-pill" + (off ? " off" : ""),
+        "data-grade": gr, "aria-pressed": String(!off), text: gr,
+        onclick: () => { if (GVIEW) { GVIEW.toggleGrade(gr); drawList(); } },
+      });
+    });
+    const facetRow = el("div", { class: "gv-facet-row", "aria-label": "Filter visible nodes and links" },
+      el("div", { class: "gv-facet-group" }, el("span", { class: "gv-facet-lbl", text: "Nodes:" }), ...famPills),
+      el("div", { class: "gv-facet-group" }, el("span", { class: "gv-facet-lbl", text: "Links:" }), ...gradePills),
+      el("button", {
+        type: "button", class: "toggle", id: "gv-facet-reset", text: "Reset filters",
+        hidden: GVIEW && (GVIEW.hiddenFamilies.size || GVIEW.hiddenGrades.size) ? null : "",
+        onclick: () => { if (GVIEW) { GVIEW.resetFacets(); drawList(); } },
+      }));
     $("gv-tools").replaceChildren(
-      el("div", { class: "gv-tools-row" }, modeToggle, el("span", { class: "note", text: "Drag to pan, Ctrl/⌘+scroll to zoom (clusters → titles → details), double-click to expand." })),
+      el("div", { class: "gv-tools-row" }, modeToggle, layoutSeg, el("span", { class: "note", text: "Drag to pan, Shift+drag to multi-select, Ctrl/⌘+scroll to zoom (clusters → titles → details), click +/− badge to expand/collapse." })),
       el("div", { class: "gv-tools-row gv-free-controls" }, start.box, to.box,
         el("span", { class: "gv-buttons" },
-          btn("Back", "Undo the last step", () => { GVIEW.undo(); drawList(); }),
-          btn("Reset view", "Fit graph to screen and reset camera", () => GVIEW.resetView()),
-          btn("+", "Zoom in", () => GVIEW.zoom(1.25)),
-          btn("−", "Zoom out", () => GVIEW.zoom(0.8)),
-          btn("Release", "Let pinned nodes move again", () => GVIEW.release()))));
+          btn("Hide selected", "Hide all selected nodes", () => { if (GVIEW) { GVIEW.hideSelected(); drawList(); } }, { id: "gv-hide-sel", hidden: "" }),
+          btn("Back", "Undo the last step (Ctrl+Z)", () => { if (GVIEW) { GVIEW.undo(); drawList(); } }, { id: "gv-undo" }),
+          btn("Redo", "Redo the undone step (Ctrl+Shift+Z)", () => { if (GVIEW) { GVIEW.redo(); drawList(); } }, { id: "gv-redo" }),
+          btn("Reset view", "Fit graph to screen and reset camera", () => { if (GVIEW) GVIEW.resetView(); }),
+          btn("+", "Zoom in", () => { if (GVIEW) GVIEW.zoom(1.25); }),
+          btn("−", "Zoom out", () => { if (GVIEW) GVIEW.zoom(0.8); }),
+          btn("Release", "Let pinned nodes move again", () => { if (GVIEW) GVIEW.release(); }))),
+      facetRow);
+    syncFreeToolbarState();
     return;
   }
 
@@ -2163,6 +2238,7 @@ function drawGraph() {
   GVIEW = new GraphView(GV_FREE_HOST, {
     onSelect: (kind, key, n) => graphPanel(kind, key, n),
     onSelectEdge: (link, nodeA, nodeB) => edgePanel(link, nodeA, nodeB),
+    onStateChange: () => { if (KG_UI.mode === "free") syncFreeToolbarState(); },
     height: 620,
   });
 
@@ -2572,6 +2648,10 @@ async function main() {
 
     if (ws === "canvas" || preferFree) {
       if (typeof WS !== "undefined") WS.setTab("canvas", { updateHash: false });
+      if (preferFree && !params.get("path") && !params.get("e")) {
+        setGraphMode("free");
+        return;
+      }
     }
 
     const pathParam = params.get("path");
@@ -2617,7 +2697,18 @@ async function main() {
   fromHash();
   addEventListener("hashchange", fromHash);
   $("detail-close").addEventListener("click", closeDetail);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!$("pop").hidden) closePop(); else if (!$("detail").hidden) closeDetail(); } });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { if (!$("pop").hidden) closePop(); else if (!$("detail").hidden) closeDetail(); return; }
+    if ((e.ctrlKey || e.metaKey) && GVIEW && KG_UI.mode === "free") {
+      const panel = $("panel-ws-canvas");
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (panel && !panel.hidden && !["INPUT", "TEXTAREA", "SELECT"].includes(tag)) {
+        const k = (e.key || "").toLowerCase();
+        if (k === "z" && !e.shiftKey) { e.preventDefault(); GVIEW.undo(); drawList(); }
+        else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); GVIEW.redo(); drawList(); }
+      }
+    }
+  });
   document.addEventListener("click", (e) => { if (!$("pop").hidden && !$("pop").contains(e.target) && !e.target.closest(".mm-node")) closePop(); });
   document.body.classList.remove("loading");
 }

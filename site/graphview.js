@@ -13,17 +13,21 @@ const gvId = (kind, key) => kind + "|" + key;
 const gvShort = (s, n = 24) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 class GraphView {
-  constructor(box, { onSelect = () => {}, onSelectEdge = () => {}, height = 600, label = "The knowledge graph" } = {}) {
-    Object.assign(this, { box, onSelect, onSelectEdge, W: 1000, H: height, nodes: new Map(), links: new Map(), selected: null, selectedEdge: null,
-      view: { x: 0, y: 0, k: 1 }, mode: "explore", history: [], _animRaf: null, _lod: "medium", _miniBounds: null, _miniCollapsed: false });
+  constructor(box, { onSelect = () => {}, onSelectEdge = () => {}, onStateChange = () => {}, height = 600, label = "The knowledge graph" } = {}) {
+    Object.assign(this, { box, onSelect, onSelectEdge, onStateChange, W: 1000, H: height, nodes: new Map(), links: new Map(),
+      selected: null, selectedEdge: null, selectedSet: new Set(), hovered: null,
+      view: { x: 0, y: 0, k: 1 }, mode: "explore", layout: "force", history: [], redoStack: [],
+      hiddenFamilies: new Set(), hiddenGrades: new Set(),
+      _animRaf: null, _lod: "medium", _miniBounds: null, _miniCollapsed: false });
     this.svg = el("svg:svg", { class: "gv lod-medium", viewBox: `0 0 ${this.W} ${this.H}`, role: "group", "aria-label": label, "data-lod": "medium" });
     this.gLinks = el("svg:g", { class: "gv-links" });
     this.gNodes = el("svg:g", { class: "gv-nodes" });
     this.gClusters = el("svg:g", { class: "gv-clusters", "aria-hidden": "true" });
     this.root = el("svg:g", {}, this.gLinks, this.gNodes, this.gClusters);
+    this.marqueeEl = el("svg:rect", { class: "gv-marquee", x: 0, y: 0, width: 0, height: 0, hidden: "" });
     const arrow = (id, cls) => el("svg:marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" },
       el("svg:path", { d: "M0,1L9,5L0,9z", class: cls }));
-    this.svg.append(el("svg:defs", {}, arrow("gv-arrow", "gv-arrow"), arrow("gv-arrow-on", "gv-arrow on")), this.root);
+    this.svg.append(el("svg:defs", {}, arrow("gv-arrow", "gv-arrow"), arrow("gv-arrow-on", "gv-arrow on")), this.root, this.marqueeEl);
 
     this.hudEl = el("div", { class: "gv-zoom-hud", "aria-live": "polite", text: "100% · Titles" });
     this.miniEdges = el("svg:g", { class: "gv-mini-edges" });
@@ -54,40 +58,78 @@ class GraphView {
     if (typeof ResizeObserver === "function") new ResizeObserver(size).observe(box);
   }
 
+  _notify() {
+    if (typeof this.onStateChange === "function") this.onStateChange(this);
+  }
+
   // ------------------------------------------------------------ what is shown
 
   clear() {
     this._cancelAnim();
-    this.nodes.clear(); this.links.clear(); this.selected = null; this.selectedEdge = null;
+    this.nodes.clear(); this.links.clear();
+    this.selected = null; this.selectedEdge = null; this.selectedSet.clear(); this.hovered = null;
     this.gLinks.replaceChildren(); this.gNodes.replaceChildren(); this.gClusters.replaceChildren();
     this.view = { x: 0, y: 0, k: 1 }; this._transform();
     this._updateMinimap();
   }
   snapshot() {
-    return { nodes: [...this.nodes.values()].map((n) => ({ ...n, g: null, labelEl: null, metaEl: null, actEl: null, actTxt: null, items: n.items && n.items.slice() })),
-      links: [...this.links.values()].map((l) => ({ ...l, g: null, hit: null, line: null, text: null })), selected: this.selected, selectedEdge: this.selectedEdge, mode: this.mode };
+    return {
+      nodes: [...this.nodes.values()].map((n) => ({ ...n, g: null, labelEl: null, metaEl: null, actEl: null, actTxt: null, badgeEl: null, badgeTxt: null, items: n.items && n.items.slice() })),
+      links: [...this.links.values()].map((l) => ({ ...l, g: null, hit: null, line: null, text: null })),
+      selected: this.selected,
+      selectedEdge: this.selectedEdge,
+      selectedSet: [...this.selectedSet],
+      mode: this.mode,
+      layout: this.layout,
+    };
   }
-  remember() { this.history.push(this.snapshot()); if (this.history.length > 30) this.history.shift(); }
+  remember() {
+    this.history.push(this.snapshot());
+    if (this.history.length > 30) this.history.shift();
+    this.redoStack = [];
+    this._notify();
+  }
+  _restoreSnapshot(s) {
+    this.clear();
+    this.mode = s.mode;
+    this.layout = s.layout || "force";
+    for (const n of s.nodes) this.nodes.set(n.id, { ...n, g: null, labelEl: null, metaEl: null, actEl: null, actTxt: null, badgeEl: null, badgeTxt: null, items: n.items && n.items.slice() });
+    for (const l of s.links) this.links.set(l.id, { ...l, g: null, hit: null, line: null, text: null });
+    this.selectedSet = new Set((s.selectedSet || []).filter((id) => this.nodes.has(id)));
+    this._render();
+    this._applyFacets();
+    if (s.selectedEdge && this.links.has(s.selectedEdge)) this.selectEdge(s.selectedEdge, true);
+    else if (this.selectedSet.size > 1) this.selectMultiple([...this.selectedSet], { quiet: true });
+    else this.select(s.selected, true);
+    if (this.layout === "force") this._kick(0.3);
+    else this._draw();
+    this._notify();
+  }
   undo() {
     const s = this.history.pop();
     if (!s) return false;
-    this.clear(); this.mode = s.mode;
-    for (const n of s.nodes) this.nodes.set(n.id, n);
-    for (const l of s.links) this.links.set(l.id, l);
-    this._render();
-    if (s.selectedEdge && this.links.has(s.selectedEdge)) this.selectEdge(s.selectedEdge, true);
-    else this.select(s.selected, true);
-    this._kick(0.3);
+    this.redoStack.push(this.snapshot());
+    if (this.redoStack.length > 30) this.redoStack.shift();
+    this._restoreSnapshot(s);
+    return true;
+  }
+  redo() {
+    const s = this.redoStack.pop();
+    if (!s) return false;
+    this.history.push(this.snapshot());
+    if (this.history.length > 30) this.history.shift();
+    this._restoreSnapshot(s);
     return true;
   }
 
   // start again from one thing: it, and its neighbours
   focus(kind, key) {
-    this.remember(); this.clear(); this.mode = "explore"; this.moving = null; this.refit = true;
+    this.remember(); this.clear(); this.mode = "explore"; this.layout = "force"; this.moving = null; this.refit = true;
     const n = this._add(kind, key, this.W / 2, this.H / 2);
     this.expand(n.id, false);
     this.select(n.id);
     this._kick(1, true);
+    this._notify();
   }
 
   // show the neighbours of a node: up to PER_LINK per kind of link, the rest folded into a "+N more" node
@@ -111,7 +153,48 @@ class GraphView {
       show.forEach(([k, grade, w], j) => this._neighbour(n, b.kind, k, KG.verb(b.title), grade, w, angle + (j - (slots - 1) / 2) * step));
       if (rest.length) this._more(n, b, rest, angle + (show.length - (slots - 1) / 2) * step);
     });
-    this._render(); this._kick(0.8);
+    this._render();
+    this._applyFacets();
+    if (this.layout === "force") this._kick(0.8);
+    else this.setLayout(this.layout, { remember: false, animate: false });
+    this._notify();
+  }
+
+  // collapse a node's exclusive leaf neighbours and its "+N more" nodes
+  collapse(id, remember = true) {
+    const n = this.nodes.get(id);
+    if (!n || n.kind === "more" || !n.expanded) return false;
+    if (remember) this.remember();
+    n.expanded = false;
+    const toDrop = [];
+    for (const [oid, other] of this.nodes) {
+      if (oid === id) continue;
+      if (other.kind === "more" && other.parent === id) {
+        toDrop.push(oid);
+        continue;
+      }
+      if (other.kind === "more" || other.expanded) continue;
+      let incident = 0, touchesId = false;
+      for (const l of this.links.values()) {
+        if (l.more) continue;
+        if (l.a === oid || l.b === oid) {
+          incident++;
+          if (l.a === id || l.b === id) touchesId = true;
+        }
+      }
+      if (touchesId && incident === 1) toDrop.push(oid);
+    }
+    for (const rid of toDrop) {
+      this._drop(rid);
+      this.selectedSet.delete(rid);
+      if (this.selected === rid) this.selected = null;
+    }
+    this._render();
+    this._applyFacets();
+    if (this.layout === "force") this._kick(0.35);
+    else this.setLayout(this.layout, { remember: false, animate: false });
+    this._notify();
+    return true;
   }
 
   // open the next few of a "+N more" node
@@ -122,7 +205,10 @@ class GraphView {
     const parent = this.nodes.get(m.parent), take = m.items.splice(0, GV.MORE_STEP);
     take.forEach(([k, grade, w], j) => this._neighbour(parent, m.itemKind, k, m.rel, grade, w, Math.atan2(m.y - parent.y, m.x - parent.x) + (j - take.length / 2) * 0.12, m));
     if (!m.items.length) this._drop(id); else m.label = `${fmt.format(m.items.length)} more ${KG.KINDS[m.itemKind].plural}`;
-    this._render(); this._kick(0.6);
+    this._render(); this._applyFacets();
+    if (this.layout === "force") this._kick(0.6);
+    else this.setLayout(this.layout, { remember: false, animate: false });
+    this._notify();
   }
 
   // add one neighbour of a node (picked from a list) and select it
@@ -131,22 +217,50 @@ class GraphView {
     if (!from) return this.focus(kind, key);
     this.remember(); this._freeze();
     this._neighbour(from, kind, key, rel, grade, 1, Math.random() * 2 * Math.PI);
-    this._render(); this.select(gvId(kind, key)); this._kick(0.5);
+    this._render(); this._applyFacets(); this.select(gvId(kind, key));
+    if (this.layout === "force") this._kick(0.5);
+    else this.setLayout(this.layout, { remember: false, animate: false });
   }
 
   hide(id) {
     if (!this.nodes.has(id)) return;
     this.remember();
     this._drop(id);
+    this.selectedSet.delete(id);
     // anything left with no link to the rest goes too, unless it is the only thing left
-    for (const [nid] of this.nodes) if (![...this.links.values()].some((l) => l.a === nid || l.b === nid) && this.nodes.size > 1) this._drop(nid);
+    for (const [nid] of this.nodes) {
+      if (![...this.links.values()].some((l) => l.a === nid || l.b === nid) && this.nodes.size > 1) {
+        this._drop(nid);
+        this.selectedSet.delete(nid);
+      }
+    }
     if (this.selected === id) this.select(null);
-    this._render(); this._kick(0.3);
+    this._render(); this._applyFacets();
+    if (this.layout === "force") this._kick(0.3);
+    this._notify();
+  }
+
+  hideSelected() {
+    const ids = [...this.selectedSet].filter((id) => this.nodes.has(id));
+    if (!ids.length) return 0;
+    this.remember();
+    for (const id of ids) this._drop(id);
+    for (const [nid] of this.nodes) {
+      if (![...this.links.values()].some((l) => l.a === nid || l.b === nid) && this.nodes.size > 1) this._drop(nid);
+    }
+    this.selectedSet.clear();
+    this.selected = null;
+    this.selectedEdge = null;
+    this._render(); this._applyFacets();
+    if (this.layout === "force") this._kick(0.3);
+    this._notify();
+    this.onSelect(null, null, null);
+    return ids.length;
   }
 
   // how is A connected to B: the paths side by side, A on the left, B on the right
   showPaths(paths) {
-    this.remember(); this.clear(); this.mode = "paths"; this.moving = null; this.refit = true;
+    this.remember(); this.clear(); this.mode = "paths"; this.layout = "force"; this.moving = null; this.refit = true;
     const rows = paths.length, x0 = 90, x1 = this.W - 90;
     paths.forEach((path, r) => {
       const y = this.H / 2 + (r - (rows - 1) / 2) * Math.min(150, (this.H - 120) / Math.max(1, rows));
@@ -157,32 +271,165 @@ class GraphView {
         if (i) this._link(gvId(path[i - 1].kind, path[i - 1].key), n.id, step.rel, step.grade, 1);
       });
     });
-    this._render(); this.select(null); this._kick(0.5);
+    this._render(); this._applyFacets(); this.select(null); this._kick(0.5);
+    this._notify();
+  }
+
+  // ------------------------------------------------------------ facets & highlighting
+
+  _isNodeVisible(n) {
+    if (!n) return false;
+    if (n.kind === "more") return !this.hiddenFamilies.has(KG.FAMILY[n.itemKind]) && this._isNodeVisible(this.nodes.get(n.parent));
+    return !this.hiddenFamilies.has(KG.FAMILY[n.kind]);
+  }
+  _isLinkVisible(l) {
+    if (!l) return false;
+    const a = this.nodes.get(l.a), b = this.nodes.get(l.b);
+    if (!this._isNodeVisible(a) || !this._isNodeVisible(b)) return false;
+    if (!l.more && this.hiddenGrades.has(l.grade || "attributed")) return false;
+    return true;
+  }
+  _applyFacets() {
+    for (const n of this.nodes.values()) n.g && n.g.classList.toggle("facet-hidden", !this._isNodeVisible(n));
+    for (const l of this.links.values()) l.g && l.g.classList.toggle("facet-hidden", !this._isLinkVisible(l));
+    this._applyHighlight();
+    this._updateMinimap();
+    if (this._lod === "overview") this._renderClusters();
+    this._notify();
+  }
+  toggleFamily(fam) {
+    if (this.hiddenFamilies.has(fam)) this.hiddenFamilies.delete(fam);
+    else this.hiddenFamilies.add(fam);
+    this._applyFacets();
+  }
+  toggleGrade(grade) {
+    if (this.hiddenGrades.has(grade)) this.hiddenGrades.delete(grade);
+    else this.hiddenGrades.add(grade);
+    this._applyFacets();
+  }
+  resetFacets() {
+    this.hiddenFamilies.clear();
+    this.hiddenGrades.clear();
+    this._applyFacets();
+  }
+
+  _hoverNode(id) {
+    const next = id && this.nodes.has(id) ? id : null;
+    if (this.hovered === next) return;
+    this.hovered = next;
+    this._applyHighlight();
+  }
+  _applyHighlight() {
+    const crowded = this.nodes.size > 35;
+    const hoverNd = this.hovered ? this.nodes.get(this.hovered) : null;
+    const useHover = hoverNd && this._isNodeVisible(hoverNd);
+
+    if (useHover) {
+      const near = new Set([this.hovered]);
+      for (const l of this.links.values()) {
+        if (!this._isLinkVisible(l)) continue;
+        if (l.a === this.hovered || l.b === this.hovered) { near.add(l.a); near.add(l.b); }
+      }
+      for (const n of this.nodes.values()) {
+        if (!n.g) continue;
+        n.g.classList.toggle("dim", !near.has(n.id));
+        n.g.classList.toggle("sel", this.selectedSet.has(n.id) || n.id === this.selected);
+        n.g.classList.toggle("quiet", crowded && !near.has(n.id) && !n.expanded && n.kind !== "more");
+      }
+      const named = new Set();
+      for (const l of this.links.values()) {
+        if (!l.g) continue;
+        const vis = this._isLinkVisible(l);
+        const on = vis && (l.a === this.hovered || l.b === this.hovered);
+        const key = (l.a === this.hovered ? ">" : "<") + l.rel;
+        const label = on && !l.more && (this.mode === "paths" || !named.has(key));
+        if (label) named.add(key);
+        l.g.classList.toggle("sel", l.id === this.selectedEdge);
+        l.g.classList.toggle("on", on);
+        l.g.classList.toggle("named", label);
+        l.g.classList.toggle("dim", !on);
+        l.line.setAttribute("marker-end", l.more ? "" : on ? "url(#gv-arrow-on)" : "url(#gv-arrow)");
+      }
+      return;
+    }
+
+    if (this.selectedEdge && this.links.has(this.selectedEdge)) {
+      const link = this.links.get(this.selectedEdge);
+      const ends = new Set([link.a, link.b]);
+      for (const n of this.nodes.values()) {
+        if (!n.g) continue;
+        n.g.classList.toggle("dim", !ends.has(n.id));
+        n.g.classList.toggle("sel", ends.has(n.id));
+        n.g.classList.toggle("quiet", false);
+      }
+      for (const l of this.links.values()) {
+        if (!l.g) continue;
+        const isSel = l.id === link.id;
+        l.g.classList.toggle("sel", isSel);
+        l.g.classList.toggle("on", isSel);
+        l.g.classList.toggle("named", isSel || this.mode === "paths");
+        l.g.classList.toggle("dim", !isSel);
+        l.line.setAttribute("marker-end", l.more ? "" : isSel ? "url(#gv-arrow-on)" : "url(#gv-arrow)");
+      }
+      return;
+    }
+
+    const activeSel = this.selectedSet.size ? this.selectedSet : (this.selected ? new Set([this.selected]) : new Set());
+    const hasSel = activeSel.size > 0;
+    const near = new Set(activeSel);
+    if (hasSel) {
+      for (const l of this.links.values()) {
+        if (!this._isLinkVisible(l)) continue;
+        if (activeSel.has(l.a) || activeSel.has(l.b)) { near.add(l.a); near.add(l.b); }
+      }
+    }
+    for (const n of this.nodes.values()) {
+      if (!n.g) continue;
+      n.g.classList.toggle("dim", hasSel && !near.has(n.id));
+      n.g.classList.toggle("sel", activeSel.has(n.id));
+      n.g.classList.toggle("quiet", crowded && !near.has(n.id) && !n.expanded && n.kind !== "more");
+    }
+    const named = new Set();
+    for (const l of this.links.values()) {
+      if (!l.g) continue;
+      const vis = this._isLinkVisible(l);
+      const on = vis && (this.mode === "paths" || (hasSel && (activeSel.has(l.a) || activeSel.has(l.b))));
+      const key = (activeSel.has(l.a) ? ">" : "<") + l.rel;
+      const label = on && !l.more && (this.mode === "paths" || (activeSel.size === 1 && !named.has(key)));
+      if (label) named.add(key);
+      l.g.classList.remove("sel");
+      l.g.classList.toggle("on", on);
+      l.g.classList.toggle("named", label);
+      l.g.classList.toggle("dim", hasSel && !on);
+      l.line.setAttribute("marker-end", l.more ? "" : on ? "url(#gv-arrow-on)" : "url(#gv-arrow)");
+    }
   }
 
   select(id, quiet = false) {
     this.selected = id && this.nodes.has(id) ? id : null;
     this.selectedEdge = null;
-    const near = new Set([this.selected]);
-    for (const l of this.links.values()) if (l.a === this.selected || l.b === this.selected) { near.add(l.a); near.add(l.b); }
-    for (const n of this.nodes.values()) n.g && n.g.classList.toggle("dim", !!this.selected && !near.has(n.id));
-    for (const n of this.nodes.values()) n.g && n.g.classList.toggle("sel", n.id === this.selected);
-    const crowded = this.nodes.size > 35;
-    for (const n of this.nodes.values()) n.g && n.g.classList.toggle("quiet", crowded && !near.has(n.id) && !n.expanded && n.kind !== "more");
-    const named = new Set();
-    for (const l of this.links.values()) {
-      const on = this.mode === "paths" || l.a === this.selected || l.b === this.selected;
-      const key = (l.a === this.selected ? ">" : "<") + l.rel;
-      const label = on && !l.more && (this.mode === "paths" || !named.has(key));
-      if (label) named.add(key);
-      l.g.classList.remove("sel");
-      l.g.classList.toggle("on", on);
-      l.g.classList.toggle("named", label);
-      l.g.classList.toggle("dim", !!this.selected && !on);
-      l.line.setAttribute("marker-end", l.more ? "" : on ? "url(#gv-arrow-on)" : "url(#gv-arrow)");
-    }
+    this.selectedSet = this.selected ? new Set([this.selected]) : new Set();
+    this._applyHighlight();
     this._updateMinimap();
+    this._notify();
     if (!quiet) { const n = this.nodes.get(this.selected); this.onSelect(n ? n.kind : null, n ? n.key : null, n); }
+  }
+
+  selectMultiple(ids, { quiet = false } = {}) {
+    const valid = [...new Set(ids)].filter((id) => {
+      const n = this.nodes.get(id);
+      return n && n.kind !== "more" && this._isNodeVisible(n);
+    });
+    this.selectedSet = new Set(valid);
+    this.selected = valid.length === 1 ? valid[0] : null;
+    this.selectedEdge = null;
+    this._applyHighlight();
+    this._updateMinimap();
+    this._notify();
+    if (!quiet) {
+      const n = this.selected ? this.nodes.get(this.selected) : null;
+      this.onSelect(n ? n.kind : null, n ? n.key : null, n);
+    }
   }
 
   // Clickable edge selection: highlights the edge and both endpoints, and reports provenance to the side panel
@@ -190,22 +437,11 @@ class GraphView {
     const link = edgeId && this.links.has(edgeId) ? this.links.get(edgeId) : null;
     if (!link || link.more) { this.select(null, quiet); return; }
     this.selected = null;
+    this.selectedSet.clear();
     this.selectedEdge = link.id;
-    const ends = new Set([link.a, link.b]);
-    for (const n of this.nodes.values()) {
-      if (!n.g) continue;
-      n.g.classList.toggle("dim", !ends.has(n.id));
-      n.g.classList.toggle("sel", ends.has(n.id));
-      n.g.classList.toggle("quiet", false);
-    }
-    for (const l of this.links.values()) {
-      const isSel = l.id === link.id;
-      l.g.classList.toggle("sel", isSel);
-      l.g.classList.toggle("on", isSel);
-      l.g.classList.toggle("named", isSel || this.mode === "paths");
-      l.g.classList.toggle("dim", !isSel);
-      l.line.setAttribute("marker-end", l.more ? "" : isSel ? "url(#gv-arrow-on)" : "url(#gv-arrow)");
-    }
+    this._applyHighlight();
+    this._updateMinimap();
+    this._notify();
     if (!quiet) this.onSelectEdge(link, this.nodes.get(link.a), this.nodes.get(link.b));
   }
 
@@ -278,9 +514,76 @@ class GraphView {
   }
   release() {
     if (this.mode === "paths") return;
+    this.remember();
+    this.layout = "force";
     this.moving = null;
     for (const n of this.nodes.values()) { n.fx = n.fy = null; n.pinned = n.held = false; }
     this._kick(0.5);
+    this._notify();
+  }
+
+  setLayout(name, { remember = true, animate = true } = {}) {
+    if (!["force", "tree", "circular"].includes(name)) return;
+    if (remember) this.remember();
+    this.layout = name;
+    const vis = [...this.nodes.values()].filter((n) => this._isNodeVisible(n));
+    if (name === "force") {
+      this.moving = null;
+      for (const n of this.nodes.values()) { n.fx = n.fy = null; n.pinned = n.held = false; }
+      this._kick(0.8);
+      this._notify();
+      return;
+    }
+    if (this.sim) this.sim.stop();
+    if (!vis.length) { this._notify(); return; }
+    if (name === "tree") {
+      const rootId = this.selected && this._isNodeVisible(this.nodes.get(this.selected))
+        ? this.selected
+        : vis.slice().sort((a, b) => (b.deg || 0) - (a.deg || 0))[0].id;
+      const adj = new Map(vis.map((n) => [n.id, []]));
+      for (const l of this.links.values()) {
+        if (!this._isLinkVisible(l)) continue;
+        if (adj.has(l.a) && adj.has(l.b)) { adj.get(l.a).push(l.b); adj.get(l.b).push(l.a); }
+      }
+      const depth = new Map([[rootId, 0]]);
+      const q = [rootId];
+      let maxD = 0;
+      while (q.length) {
+        const cur = q.shift(), d = depth.get(cur);
+        for (const nb of adj.get(cur) || []) {
+          if (!depth.has(nb)) { depth.set(nb, d + 1); if (d + 1 > maxD) maxD = d + 1; q.push(nb); }
+        }
+      }
+      for (const n of vis) if (!depth.has(n.id)) depth.set(n.id, maxD + 1);
+      const cols = new Map();
+      for (const n of vis) {
+        const d = depth.get(n.id);
+        if (!cols.has(d)) cols.set(d, []);
+        cols.get(d).push(n);
+      }
+      for (const [d, col] of cols) {
+        col.sort((a, b) => (KG.FAMILY[a.kind] || "z").localeCompare(KG.FAMILY[b.kind] || "z") || (a.label || "").localeCompare(b.label || ""));
+        col.forEach((n, idx) => {
+          n.x = 110 + d * 210;
+          n.y = this.H / 2 + (idx - (col.length - 1) / 2) * 76;
+          n.fx = n.x; n.fy = n.y; n.pinned = true;
+        });
+      }
+    } else if (name === "circular") {
+      const sorted = vis.slice().sort((a, b) =>
+        (KG.FAMILY[a.kind] || "z").localeCompare(KG.FAMILY[b.kind] || "z") || (b.deg || 0) - (a.deg || 0) || (a.label || "").localeCompare(b.label || ""));
+      const R = Math.max(130, Math.min(340, sorted.length * 16));
+      const cx = this.W / 2, cy = this.H / 2;
+      sorted.forEach((n, i) => {
+        const ang = (2 * Math.PI * i) / Math.max(1, sorted.length) - Math.PI / 2;
+        n.x = cx + R * Math.cos(ang);
+        n.y = cy + R * Math.sin(ang);
+        n.fx = n.x; n.fy = n.y; n.pinned = true;
+      });
+    }
+    this._draw();
+    this.fit({ animate });
+    this._notify();
   }
 
   // what is on screen, as text: for the list view beside the picture
@@ -348,6 +651,8 @@ class GraphView {
       if (n.g) {
         if (n.labelEl) n.labelEl.textContent = gvShort(n.label, 26);
         if (n.actTxt) n.actTxt.textContent = n.expanded ? "Dossier ↗" : "+ Expand";
+        if (n.badgeTxt) n.badgeTxt.textContent = n.expanded ? "−" : "+";
+        if (n.badgeEl) n.badgeEl.setAttribute("aria-label", n.expanded ? `Collapse ${n.label}` : `Expand ${n.label}`);
         continue;
       }
       const fam = n.kind === "more" ? "more" : KG.FAMILY[n.kind];
@@ -360,6 +665,27 @@ class GraphView {
       n.labelEl = el("svg:text", { class: "label", "text-anchor": "middle", y: (n.kind === "more" ? 11 : n.r) + 14, text: gvShort(n.label, 26) });
       g.append(n.labelEl);
       if (n.kind !== "more") {
+        n.badgeTxt = el("svg:text", { class: "gv-badge-txt", "text-anchor": "middle", dy: "0.35em", text: n.expanded ? "−" : "+" });
+        n.badgeEl = el("svg:g", {
+          class: "gv-badge" + (n.deg > 0 ? "" : " empty"),
+          transform: `translate(${(n.r * 0.78).toFixed(1)},${(-n.r * 0.78).toFixed(1)})`,
+          role: "button",
+          tabindex: "0",
+          "aria-label": n.expanded ? `Collapse ${n.label}` : `Expand ${n.label}`,
+        }, el("svg:circle", { class: "gv-badge-bg", r: 6.5 }), n.badgeTxt);
+        n.badgeEl.addEventListener("pointerdown", (e) => { e.stopPropagation(); hideTip(); });
+        n.badgeEl.addEventListener("click", (e) => {
+          e.stopPropagation(); hideTip();
+          if (n.expanded) this.collapse(n.id);
+          else this.expand(n.id);
+        });
+        n.badgeEl.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault(); e.stopPropagation();
+            if (n.expanded) this.collapse(n.id);
+            else this.expand(n.id);
+          }
+        });
         const vuln = n.kind === "vuln" && KG.ent && KG.ent.vulns && KG.ent.vulns[n.key];
         const metaText = vuln && vuln.cvss != null ? `CVE · CVSS ${vuln.cvss}` : `${KG.KINDS[n.kind].label} · ${fmt.format(n.deg)} links`;
         n.metaEl = el("svg:text", { class: "meta-sub", "text-anchor": "middle", y: n.r + 25, text: gvShort(metaText, 28) });
@@ -374,9 +700,9 @@ class GraphView {
           if (!n.expanded) this.expand(n.id);
           else if (typeof WS !== "undefined" && WS.openDossier) WS.openDossier(n.kind, n.key);
         });
-        g.append(n.metaEl, n.actEl);
+        g.append(n.badgeEl, n.metaEl, n.actEl);
       }
-      hover(g, n.kind === "more" ? "Click to show more" : `${fmt.format(n.deg)} links · double-click to show them`,
+      hover(g, n.kind === "more" ? "Click to show more" : `${fmt.format(n.deg)} links · click +/− badge or double-click to expand`,
         n.kind === "more" ? n.label : `${KG.KINDS[n.kind].label}: ${n.label}`);
       this._nodeEvents(g, n);
       n.g = g;
@@ -385,9 +711,10 @@ class GraphView {
     for (const n of this.nodes.values()) {
       n.g.classList.toggle("open", n.expanded);
       if (n.actTxt) n.actTxt.textContent = n.expanded ? "Dossier ↗" : "+ Expand";
+      if (n.badgeTxt) n.badgeTxt.textContent = n.expanded ? "−" : "+";
+      if (n.badgeEl) n.badgeEl.setAttribute("aria-label", n.expanded ? `Collapse ${n.label}` : `Expand ${n.label}`);
     }
-    if (this.selectedEdge && this.links.has(this.selectedEdge)) this.selectEdge(this.selectedEdge, true);
-    else this.select(this.selected, true);
+    this._applyHighlight();
     this._draw();
   }
   _draw() {
@@ -471,7 +798,7 @@ class GraphView {
   _renderClusters() {
     const groups = new Map();
     for (const n of this.nodes.values()) {
-      if (n.kind === "more") continue;
+      if (n.kind === "more" || !this._isNodeVisible(n)) continue;
       const fam = KG.FAMILY[n.kind] || "context";
       let g = groups.get(fam);
       if (!g) { g = { sx: 0, sy: 0, count: 0 }; groups.set(fam, g); }
@@ -492,7 +819,7 @@ class GraphView {
   }
   _updateMinimap() {
     if (!this.miniWrap || !this.miniNodes || !this.miniEdges) return;
-    const ns = [...this.nodes.values()];
+    const ns = [...this.nodes.values()].filter((n) => this._isNodeVisible(n));
     if (!ns.length) {
       this.miniWrap.classList.add("empty");
       this.miniEdges.replaceChildren();
@@ -516,6 +843,7 @@ class GraphView {
     const my = (y) => oy + (y - minY) * s;
     const edgeEls = [];
     for (const l of this.links.values()) {
+      if (!this._isLinkVisible(l)) continue;
       const a = this.nodes.get(l.a), b = this.nodes.get(l.b);
       if (!a || !b) continue;
       edgeEls.push(el("svg:line", { x1: mx(a.x).toFixed(1), y1: my(a.y).toFixed(1), x2: mx(b.x).toFixed(1), y2: my(b.y).toFixed(1) }));
@@ -523,9 +851,10 @@ class GraphView {
     this.miniEdges.replaceChildren(...edgeEls);
     const dotEls = ns.map((n) => {
       const fam = n.kind === "more" ? "more" : KG.FAMILY[n.kind];
+      const isSel = n.id === this.selected || this.selectedSet.has(n.id);
       return el("svg:circle", {
-        class: `gv-mini-dot fam-${fam}` + (n.id === this.selected ? " sel" : ""),
-        cx: mx(n.x).toFixed(1), cy: my(n.y).toFixed(1), r: n.id === this.selected ? 3.5 : n.kind === "more" ? 1.8 : 2.6,
+        class: `gv-mini-dot fam-${fam}` + (isSel ? " sel" : ""),
+        cx: mx(n.x).toFixed(1), cy: my(n.y).toFixed(1), r: isSel ? 3.5 : n.kind === "more" ? 1.8 : 2.6,
       });
     });
     this.miniNodes.replaceChildren(...dotEls);
@@ -595,25 +924,62 @@ class GraphView {
   }
   _nodeEvents(g, n) {
     let moved = false;
+    g.addEventListener("pointerenter", () => { if (n.kind !== "more") this._hoverNode(n.id); });
+    g.addEventListener("pointerleave", () => { if (this.hovered === n.id) this._hoverNode(null); });
     g.addEventListener("pointerdown", (e) => {
       e.stopPropagation(); hideTip(); this._cancelAnim();
       moved = false; this.dragging = n;
-      g.setPointerCapture(e.pointerId);
-      const start = this._point(e), ox = n.x, oy = n.y;
+      if (g.setPointerCapture && e.pointerId != null) g.setPointerCapture(e.pointerId);
+      const start = this._point(e);
+      const groupDrag = this.selectedSet.has(n.id) && this.selectedSet.size > 1;
+      const origins = new Map();
+      if (groupDrag) {
+        for (const id of this.selectedSet) {
+          const nd = this.nodes.get(id);
+          if (nd) origins.set(id, { x: nd.x, y: nd.y });
+        }
+      } else {
+        origins.set(n.id, { x: n.x, y: n.y });
+      }
       const move = (ev) => {
         const p = this._point(ev);
-        if (Math.abs(p.x - start.x) + Math.abs(p.y - start.y) > 3) moved = true;
-        if (moved) { n.fx = n.x = ox + p.x - start.x; n.fy = n.y = oy + p.y - start.y; n.pinned = true; n.held = false; this._kick(0.1); this._draw(); }
+        const dx = p.x - start.x, dy = p.y - start.y;
+        if (!moved && Math.abs(dx) + Math.abs(dy) > 3) {
+          moved = true;
+          this.remember();
+        }
+        if (moved) {
+          for (const [id, o] of origins) {
+            const nd = this.nodes.get(id);
+            if (nd) { nd.fx = nd.x = o.x + dx; nd.fy = nd.y = o.y + dy; nd.pinned = true; nd.held = false; }
+          }
+          if (this.layout === "force") this._kick(0.1);
+          this._draw();
+        }
       };
       const up = () => { g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", up); this.dragging = null; };
       g.addEventListener("pointermove", move); g.addEventListener("pointerup", up);
     });
-    g.addEventListener("click", () => { if (moved) return; if (n.kind === "more") this.more(n.id); else this.select(n.id); });
+    g.addEventListener("click", (e) => {
+      if (moved) return;
+      if (n.kind === "more") { this.more(n.id); return; }
+      if (e.shiftKey) {
+        const next = new Set(this.selectedSet);
+        if (next.has(n.id)) next.delete(n.id);
+        else next.add(n.id);
+        this.selectMultiple([...next]);
+      } else {
+        this.select(n.id);
+      }
+    });
     g.addEventListener("dblclick", (e) => { e.preventDefault(); if (n.kind !== "more") this.expand(n.id); });
     g.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (n.kind === "more") this.more(n.id); else this.select(n.id); }
       else if (e.key === "+" || e.key === "e") { if (n.kind !== "more") this.expand(n.id); }
-      else if (e.key === "Delete" || e.key === "Backspace") this.hide(n.id);
+      else if (e.key === "Delete" || e.key === "Backspace") {
+        if (this.selectedSet.size > 1) this.hideSelected();
+        else this.hide(n.id);
+      }
     });
   }
   _edgeEvents(l) {
@@ -628,11 +994,55 @@ class GraphView {
     l.g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); this.selectEdge(l.id); } });
   }
   _panZoom() {
+    let didMarquee = false;
     this.svg.addEventListener("pointerdown", (e) => {
       if (e.target.closest(".gv-node, .gv-link:not(.more)")) return;
       this._cancelAnim();
+      didMarquee = false;
       const s = this._point(e), v = { ...this.view };
-      this.svg.setPointerCapture(e.pointerId);
+      if (this.svg.setPointerCapture && e.pointerId != null) this.svg.setPointerCapture(e.pointerId);
+      if (e.shiftKey) {
+        didMarquee = true;
+        if (this.marqueeEl) {
+          this.marqueeEl.hidden = false;
+          if (this.marqueeEl.removeAttribute) this.marqueeEl.removeAttribute("hidden");
+          this.marqueeEl.setAttribute("x", s.sx.toFixed(1));
+          this.marqueeEl.setAttribute("y", s.sy.toFixed(1));
+          this.marqueeEl.setAttribute("width", "0");
+          this.marqueeEl.setAttribute("height", "0");
+        }
+        let end = { sx: s.sx, sy: s.sy };
+        const move = (ev) => {
+          end = this._point(ev);
+          if (this.marqueeEl) {
+            this.marqueeEl.setAttribute("x", Math.min(s.sx, end.sx).toFixed(1));
+            this.marqueeEl.setAttribute("y", Math.min(s.sy, end.sy).toFixed(1));
+            this.marqueeEl.setAttribute("width", Math.abs(end.sx - s.sx).toFixed(1));
+            this.marqueeEl.setAttribute("height", Math.abs(end.sy - s.sy).toFixed(1));
+          }
+        };
+        const up = () => {
+          this.svg.removeEventListener("pointermove", move);
+          this.svg.removeEventListener("pointerup", up);
+          if (this.marqueeEl) {
+            this.marqueeEl.hidden = true;
+            this.marqueeEl.setAttribute("hidden", "");
+          }
+          const x0 = Math.min(s.sx, end.sx), x1 = Math.max(s.sx, end.sx);
+          const y0 = Math.min(s.sy, end.sy), y1 = Math.max(s.sy, end.sy);
+          const hits = [];
+          for (const n of this.nodes.values()) {
+            if (n.kind === "more" || !this._isNodeVisible(n)) continue;
+            const nsx = n.x * this.view.k + this.view.x;
+            const nsy = n.y * this.view.k + this.view.y;
+            if (nsx >= x0 && nsx <= x1 && nsy >= y0 && nsy <= y1) hits.push(n.id);
+          }
+          this.selectMultiple(hits);
+        };
+        this.svg.addEventListener("pointermove", move);
+        this.svg.addEventListener("pointerup", up);
+        return;
+      }
       this.svg.classList.add("panning");
       const move = (ev) => { const p = this._point(ev); this.view.x = v.x + p.sx - s.sx; this.view.y = v.y + p.sy - s.sy; this._transform(); };
       const up = () => { this.svg.removeEventListener("pointermove", move); this.svg.removeEventListener("pointerup", up); this.svg.classList.remove("panning"); };
@@ -645,6 +1055,9 @@ class GraphView {
       const p = this._point(e);
       this.zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, { sx: p.sx, sy: p.sy }, { animate: false });
     }, { passive: false });
-    this.svg.addEventListener("click", (e) => { if (!e.target.closest(".gv-node, .gv-link:not(.more)")) this.select(null); });
+    this.svg.addEventListener("click", (e) => {
+      if (didMarquee) { didMarquee = false; return; }
+      if (!e.target.closest(".gv-node, .gv-link:not(.more)")) this.select(null);
+    });
   }
 }

@@ -70,6 +70,7 @@ jobs:
         run: pip install --disable-pip-version-check -e .
 
       - name: Preflight LLM check
+        id: preflight
         if: ${{ inputs.skip_news != true }}
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -78,6 +79,7 @@ jobs:
           CYBERKG_LLM_BASE_URL: ${{ vars.CYBERKG_LLM_BASE_URL }}
           CYBERKG_EXTRACT_MODEL: ${{ vars.CYBERKG_EXTRACT_MODEL }}
           CYBERKG_REASONING_EFFORT: ${{ vars.CYBERKG_REASONING_EFFORT }}
+          PREFLIGHT_ONLY: ${{ inputs.preflight_only }}
         run: |
           set -euo pipefail
           if [[ -n "${GEMINI_API_KEY:-}" && -z "${CYBERKG_LLM_BASE_URL:-}" ]]; then
@@ -86,6 +88,7 @@ jobs:
             export CYBERKG_LLM_API_KEY="${CYBERKG_LLM_API_KEY:-$GEMINI_API_KEY}"
           fi
           python - <<'PY'
+          import os, sys
           from cyberkg.extract import Article, LLM, extract
           llm = LLM(retries=2)
           print(f"Preflight: model={llm.model} base_url={llm.base_url} key_set={bool(llm.api_key)} reasoning={llm.reasoning_effort}")
@@ -95,7 +98,21 @@ jobs:
               text="On 2026-12-20, Example Hospital in Germany confirmed that ransomware group LockBit encrypted servers and exposed 12,000 patient records.",
               published="2026-12-21",
           )
-          batch, rep = extract(art, llm)
+          try:
+              batch, rep = extract(art, llm)
+          except Exception as exc:
+              msg = str(exc)
+              quota_tokens = ("HTTP 402", "Payment Required", "credits are depleted", "insufficient_quota", "Quota exceeded")
+              if any(tok in msg for tok in quota_tokens) and os.environ.get("PREFLIGHT_ONLY") != "true":
+                  print("::warning title=Gemini API credits depleted::LLM news extraction skipped due to HTTP 402/quota; continuing with structured threat feeds. Top up credits at https://aistudio.google.com/billing")
+                  if os.environ.get("GITHUB_OUTPUT"):
+                      with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+                          fh.write("skip_news_fallback=true\n")
+                  if os.environ.get("GITHUB_STEP_SUMMARY"):
+                      with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+                          fh.write("### LLM preflight warning\n\nSkipped GDELT news extraction due to HTTP 402 / depleted credits; continuing with structured threat feeds. Top up at https://aistudio.google.com/billing.\n")
+                  sys.exit(0)
+              raise
           print(f"Preflight OK: format={llm.formats[0]} reasoning={llm.reasoning_effort} incidents={rep.incidents} claims={rep.kept} failed_quotes={rep.failed_quotes} usage={llm.usage}")
           PY
 
@@ -123,6 +140,7 @@ jobs:
           INPUT_RUN_FROM: ${{ inputs.run_from }}
           INPUT_RUN_TO: ${{ inputs.run_to }}
           INPUT_SKIP_NEWS: ${{ inputs.skip_news }}
+          PREFLIGHT_SKIP_NEWS: ${{ steps.preflight.outputs.skip_news_fallback }}
           INPUT_FORCE_EXTRACT: ${{ inputs.force_extract }}
           INPUT_RESTART_SPACE: ${{ inputs.restart_space }}
         run: |
@@ -132,7 +150,7 @@ jobs:
           : "${CYBERKG_PRIVATE_DATASET:?Set CYBERKG_PRIVATE_DATASET in repository variables}"
           : "${CYBERKG_PUBLIC_DATASET:?Set CYBERKG_DATASET in repository variables}"
 
-          if [[ "${INPUT_SKIP_NEWS}" == "true" ]]; then
+          if [[ "${INPUT_SKIP_NEWS}" == "true" || "${PREFLIGHT_SKIP_NEWS:-}" == "true" ]]; then
             export CYBERKG_SKIP_NEWS=1
           fi
           if [[ "${INPUT_FORCE_EXTRACT}" == "true" ]]; then
