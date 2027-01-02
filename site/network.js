@@ -11,7 +11,7 @@
     throw new Error("site/network.js requires window.CKG and window.CKG.Viz");
   }
 
-  const { el, svgEl, fmt, gradeRank, countryName, regionOf, announce, toCsv, daysBetween } = CKG;
+  const { el, svgEl, fmt, gradeRank, countryName, regionOf, announce, toCsv, daysBetween, victimDisplay } = CKG;
   const { dictLabel, worldMap, monthlyTimeline, facetBars, matrix, dataTable, showTip, hideTip } = Viz;
 
   const DEFAULT_MAX_NODES = 50;
@@ -20,6 +20,9 @@
   const DEFAULT_PER_TYPE_FANOUT = 10;
   const MAX_PATH_HOPS = 5;
   const MAX_PATH_ROUTES = 3;
+  const CARD_W = 208;
+  const CARD_H = 96;
+  const STAGE_WIDTH = 1280;
   // Broad taxonomy hubs may be Start or End endpoints, never intermediate bridge hops.
   const HUB_TRANSIT_EXCLUDED_KINDS = Object.freeze(new Set(["country", "category", "vendor", "size-band"]));
 
@@ -33,25 +36,26 @@
   });
 
   const KIND_META = Object.freeze({
-    group: { family: "adversary", monogram: "G", label: "Group", col: 0 },
-    campaign: { family: "adversary", monogram: "C", label: "Campaign", col: 0 },
-    "directing-party": { family: "adversary", monogram: "DP", label: "Directing party", col: 0 },
-    vuln: { family: "exposure", monogram: "CVE", label: "Vulnerability", col: 2 },
-    package: { family: "exposure", monogram: "PKG", label: "Package", col: 2 },
-    weakness: { family: "exposure", monogram: "CWE", label: "Weakness", col: 2 },
-    entry: { family: "exposure", monogram: "EN", label: "Entry point", col: 2 },
-    category: { family: "exposure", monogram: "CAT", label: "Category", col: 2 },
-    vendor: { family: "exposure", monogram: "VND", label: "Vendor", col: 2 },
-    technique: { family: "behaviour", monogram: "T", label: "Technique", col: 3 },
-    software: { family: "behaviour", monogram: "SW", label: "Software", col: 3 },
-    ai_role: { family: "behaviour", monogram: "AI", label: "AI role", col: 3 },
-    mitigation: { family: "defence", monogram: "M", label: "Mitigation", col: 4 },
-    attack: { family: "context", monogram: "ATK", label: "Attack", col: 1 },
-    sector: { family: "context", monogram: "SE", label: "Sector", col: 1 },
-    country: { family: "context", monogram: "CC", label: "Country", col: 1 },
-    "size-band": { family: "context", monogram: "SZ", label: "Size band", col: 1 },
-    overflow: { family: "context", monogram: "+", label: "More", col: 2 },
-    cluster: { family: "context", monogram: "∑", label: "Cluster", col: 2 },
+    group: { family: "adversary", monogram: "G", label: "Group", plural: "Groups", col: 0 },
+    campaign: { family: "adversary", monogram: "C", label: "Campaign", plural: "Campaigns", col: 0 },
+    "directing-party": { family: "adversary", monogram: "DP", label: "Directing party", plural: "Directing parties", col: 0 },
+    vuln: { family: "exposure", monogram: "CVE", label: "Vulnerability", plural: "Vulnerabilities", col: 2 },
+    package: { family: "exposure", monogram: "PKG", label: "Package", plural: "Packages", col: 2 },
+    weakness: { family: "exposure", monogram: "CWE", label: "Weakness", plural: "Weaknesses", col: 2 },
+    entry: { family: "exposure", monogram: "EN", label: "Entry point", plural: "Entry points", col: 2 },
+    category: { family: "exposure", monogram: "CAT", label: "Category", plural: "Categories", col: 2 },
+    vendor: { family: "exposure", monogram: "VND", label: "Vendor", plural: "Vendors", col: 2 },
+    technique: { family: "behaviour", monogram: "T", label: "Technique", plural: "Techniques", col: 3 },
+    software: { family: "behaviour", monogram: "SW", label: "Software", plural: "Software", col: 3 },
+    ai_role: { family: "behaviour", monogram: "AI", label: "AI role", plural: "AI roles", col: 3 },
+    mitigation: { family: "defence", monogram: "M", label: "Mitigation", plural: "Mitigations", col: 4 },
+    attack: { family: "context", monogram: "ATK", label: "Attack", plural: "Attacks", col: 1 },
+    sector: { family: "context", monogram: "SE", label: "Sector", plural: "Sectors", col: 1 },
+    country: { family: "context", monogram: "CC", label: "Country", plural: "Countries", col: 1 },
+    "size-band": { family: "context", monogram: "SZ", label: "Size band", plural: "Size bands", col: 1 },
+    overflow: { family: "context", monogram: "+", label: "More", plural: "More", col: 2 },
+    cluster: { family: "context", monogram: "∑", label: "Cluster", plural: "Clusters", col: 2 },
+    combo: { family: "context", monogram: "∑", label: "Combo", plural: "Combos", col: 2 },
   });
 
   // Strict epistemic edge certainty encoding (Guo et al. 2015 + WCAG 1.4.1):
@@ -184,6 +188,8 @@
           label: `${nodes.get(from).label} ${verbs.fwd} ${nodes.get(to).label}`,
           claims: [],
           weight: 0,
+          statedCount: 0,
+          inferredCount: 0,
         };
         edgeMap.set(key, edge);
       } else {
@@ -194,6 +200,8 @@
         if (isDisputed) edge.disputed = true;
       }
       edge.weight++;
+      if (g === "inferred") edge.inferredCount++;
+      else edge.statedCount++;
       if (claimInfo && edge.claims.length < 16) {
         edge.claims.push(Object.assign({ p: predicate, o: to, g }, claimInfo));
       }
@@ -212,13 +220,30 @@
 
     // 1. Seed reference entities
     for (const [gid, g] of Object.entries(entities.groups || {})) {
-      ensureNode(gid, "group", { label: g.name || dictLabel(gid, dict), meta: { state: g.state, aliases: g.aliases || [] } });
+      ensureNode(gid, "group", {
+        label: g.name || dictLabel(gid, dict),
+        meta: {
+          state: g.state,
+          aliases: g.aliases || [],
+          first: g.first || null,
+          last: g.last || null,
+          rebrandOf: Array.isArray(g.rebrand_of) ? g.rebrand_of : (g.rebrand_of ? [g.rebrand_of] : []),
+        },
+      });
       if (g.last) markRecent(nodes.get(gid), g.last);
     }
     for (const [vid, v] of Object.entries(entities.vulns || {})) {
       const node = ensureNode(vid, "vuln", {
         label: v.cve || vid,
-        meta: { cvss: v.cvss, epss: v.epss, vendor: v.vendor, product: v.product, kev: v.kev },
+        meta: {
+          cvss: v.cvss,
+          epss: v.epss,
+          severity: v.severity || null,
+          vendor: v.vendor,
+          product: v.product,
+          kev: v.kev,
+          ransomware: Boolean(v.ransomware),
+        },
       });
       if (v.kev) node.isKev = true;
       if (v.ransomware) node.ransomware = true;
@@ -227,7 +252,12 @@
     for (const [pid, p] of Object.entries(entities.packages || {})) {
       ensureNode(pid, "package", {
         label: p.name || dictLabel(pid, dict),
-        meta: { ecosystem: p.ecosystem, purl: p.purl, malicious: Boolean(p.malicious) },
+        meta: {
+          ecosystem: p.ecosystem,
+          purl: p.purl,
+          malicious: Boolean(p.malicious),
+          cveCount: Array.isArray(p.vulns) ? p.vulns.length : 0,
+        },
       });
     }
     for (const [tid, t] of Object.entries(entities.techniques || {})) {
@@ -361,7 +391,14 @@
         atkNode = ensureNode(r.id, "attack", {
           label: String(r.victim),
           grade: rowGrade,
-          meta: { date: r.date || null, sector: r.sector || null, country: r.country || null, named: true, disputed: anyDisputed },
+          meta: {
+            date: r.date || null,
+            sector: r.sector || null,
+            country: r.country || null,
+            named: true,
+            disputed: anyDisputed,
+            disputedCount: disputedSet.size,
+          },
         });
         if (anyDisputed) atkNode.disputed = true;
         atkNode.attackCount++;
@@ -820,6 +857,209 @@
     };
   }
 
+  // ------------------------------------------------------------------ Predicate Ports (Faceted Link Menus)
+
+  function _kindPlural(kind) {
+    const km = kindMeta(kind);
+    return km.plural || `${km.label}s`;
+  }
+
+  function getPredicatePorts(index, nodeId, opts = {}) {
+    if (!index || !nodeId || !index.adj || !index.adj.has(nodeId)) return [];
+    const hiddenFamilies = new Set(opts.hiddenFamilies || []);
+    const hiddenGrades = new Set(opts.hiddenGrades || []);
+    const includedSet = new Set(opts.includedIds || []);
+    const facets = new Map();
+
+    for (const entry of index.adj.get(nodeId) || []) {
+      if (!entry || !entry.edge || hiddenGrades.has(entry.edge.gradeStyle)) continue;
+      const nb = index.nodes.get(entry.neighbor);
+      if (!nb || hiddenFamilies.has(nb.family)) continue;
+      const direction = entry.direction === "rev" ? "rev" : "fwd";
+      const predicate = entry.edge.predicate;
+      const key = `${direction}|${predicate}|${nb.kind}`;
+      if (!facets.has(key)) {
+        const arrow = direction === "fwd" ? "→" : "←";
+        const kindLabel = _kindPlural(nb.kind);
+        facets.set(key, {
+          key,
+          direction,
+          arrow,
+          predicate,
+          verb: entry.verb || predicate,
+          neighborKind: nb.kind,
+          kindLabel,
+          label: `${arrow} ${entry.verb || predicate} · ${kindLabel}`,
+          totalCount: 0,
+          hiddenCount: 0,
+          seenIds: new Set(),
+          neighbors: [],
+        });
+      }
+      const facet = facets.get(key);
+      if (facet.seenIds.has(nb.id)) continue;
+      facet.seenIds.add(nb.id);
+      const hidden = !includedSet.has(nb.id);
+      facet.totalCount++;
+      if (hidden) facet.hiddenCount++;
+      facet.neighbors.push({
+        id: nb.id,
+        label: nb.label,
+        kind: nb.kind,
+        family: nb.family,
+        monogram: nb.monogram,
+        doi: computeDoiScore(nb, 1, ""),
+        grade: entry.edge.grade,
+        hidden,
+      });
+    }
+
+    const out = [...facets.values()].map((f) => {
+      f.neighbors.sort((a, b) => b.doi - a.doi || a.label.localeCompare(b.label));
+      return {
+        key: f.key,
+        direction: f.direction,
+        arrow: f.arrow,
+        predicate: f.predicate,
+        verb: f.verb,
+        neighborKind: f.neighborKind,
+        kindLabel: f.kindLabel,
+        label: f.label,
+        totalCount: f.totalCount,
+        hiddenCount: f.hiddenCount,
+        neighbors: f.neighbors,
+      };
+    });
+    out.sort((a, b) => b.totalCount - a.totalCount || a.label.localeCompare(b.label));
+    return out;
+  }
+
+  function _emptyGradeCounts() {
+    return { confirmed: 0, attributed: 0, claimed: 0, speculative: 0, inferred: 0 };
+  }
+
+  function _cloneCombo(c) {
+    return {
+      id: c.id,
+      parentId: c.parentId,
+      predicate: c.predicate,
+      direction: c.direction,
+      neighborKind: c.neighborKind,
+      verb: c.verb,
+      label: c.label,
+      memberIds: [...(c.memberIds || [])],
+      memberGrades: Object.assign({}, c.memberGrades || {}),
+      gradeCounts: Object.assign(_emptyGradeCounts(), c.gradeCounts || {}),
+      topSectors: (c.topSectors || []).map((s) => Object.assign({}, s)),
+      topCountries: (c.topCountries || []).map((x) => Object.assign({}, x)),
+      createdAt: c.createdAt,
+    };
+  }
+
+  function _recomputeGradeCounts(memberIds, memberGrades) {
+    const gc = _emptyGradeCounts();
+    for (const id of memberIds) {
+      const g = String((memberGrades && memberGrades[id]) || "claimed").toLowerCase();
+      if (g in gc) gc[g]++;
+      else gc.claimed++;
+    }
+    return gc;
+  }
+
+  function createComboSupernode(index, parentId, predicate, direction, neighborKind, dataOrRows, opts = {}) {
+    if (!index || !parentId || !index.adj || !index.adj.has(parentId)) return null;
+    const dir = direction === "rev" ? "rev" : "fwd";
+    const hiddenFamilies = new Set((opts && opts.hiddenFamilies) || []);
+    const hiddenGrades = new Set((opts && opts.hiddenGrades) || []);
+    const rows = Array.isArray(dataOrRows)
+      ? dataOrRows
+      : ((dataOrRows && Array.isArray(dataOrRows.rows)) ? dataOrRows.rows : []);
+    const dict = (dataOrRows && dataOrRows.dict) || {};
+
+    const candidates = [];
+    const seen = new Set();
+    let verb = predicate;
+    for (const entry of index.adj.get(parentId) || []) {
+      if (!entry || !entry.edge || hiddenGrades.has(entry.edge.gradeStyle)) continue;
+      if (entry.edge.predicate !== predicate) continue;
+      const eDir = entry.direction === "rev" ? "rev" : "fwd";
+      if (eDir !== dir) continue;
+      const nb = index.nodes.get(entry.neighbor);
+      if (!nb || hiddenFamilies.has(nb.family) || (neighborKind && nb.kind !== neighborKind) || seen.has(nb.id)) continue;
+      seen.add(nb.id);
+      if (entry.verb) verb = entry.verb;
+      candidates.push({
+        id: nb.id,
+        label: nb.label,
+        kind: nb.kind,
+        grade: entry.edge.grade || nb.grade || "claimed",
+        doi: computeDoiScore(nb, 1, ""),
+        meta: nb.meta || {},
+      });
+    }
+    if (!candidates.length) return null;
+
+    candidates.sort((a, b) => b.doi - a.doi || a.label.localeCompare(b.label));
+    const memberIds = candidates.map((c) => c.id);
+    const memberGrades = {};
+    for (const c of candidates) memberGrades[c.id] = String(c.grade || "claimed").toLowerCase();
+    const gradeCounts = _recomputeGradeCounts(memberIds, memberGrades);
+
+    // Derive top sectors and countries safely from rows matching members (or member meta).
+    const memberSet = new Set(memberIds);
+    const secCounts = new Map();
+    const ctyCounts = new Map();
+    const bump = (map, k) => { if (k) map.set(k, (map.get(k) || 0) + 1); };
+    for (const r of rows) {
+      if (!r || typeof r !== "object") continue;
+      let hit = false;
+      if (neighborKind === "attack") hit = Boolean(r.named && memberSet.has(r.id));
+      else if (neighborKind === "vuln") hit = (Array.isArray(r.vulns) && r.vulns.some((v) => memberSet.has(v))) || (index.showInferred && Array.isArray(r.vulns_inferred) && r.vulns_inferred.some((v) => memberSet.has(v)));
+      else if (neighborKind === "group") hit = Array.isArray(r.groups) && r.groups.some((g) => memberSet.has(g));
+      else if (neighborKind === "technique") hit = Array.isArray(r.techniques) && r.techniques.some((t) => memberSet.has(t));
+      else if (neighborKind === "entry") hit = Array.isArray(r.entry) && r.entry.some((e) => memberSet.has(e));
+      else if (neighborKind === "ai_role") hit = Array.isArray(r.ai_roles) && r.ai_roles.some((a) => memberSet.has(a));
+      else if (neighborKind === "sector") hit = memberSet.has(r.sector);
+      else if (neighborKind === "country") hit = memberSet.has(r.country);
+      else if (neighborKind === "directing-party") hit = memberSet.has(r.directed_by);
+      if (hit) {
+        bump(secCounts, r.sector);
+        bump(ctyCounts, r.country);
+      }
+    }
+    if (!secCounts.size && !ctyCounts.size) {
+      for (const c of candidates) {
+        if (c.meta.sector) bump(secCounts, c.meta.sector);
+        if (c.meta.country) bump(ctyCounts, c.meta.country);
+      }
+    }
+    const topSectors = [...secCounts.entries()]
+      .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
+      .slice(0, 3)
+      .map(([id, count]) => ({ id, label: dictLabel(id, dict), count }));
+    const topCountries = [...ctyCounts.entries()]
+      .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
+      .slice(0, 3)
+      .map(([id, count]) => ({ id, label: countryName(id), count }));
+
+    const resolvedKind = neighborKind || candidates[0].kind;
+    return {
+      id: `combo:${parentId}:${dir}:${predicate}:${resolvedKind}`,
+      parentId,
+      predicate,
+      direction: dir,
+      neighborKind: resolvedKind,
+      verb,
+      label: `${memberIds.length} ${_kindPlural(resolvedKind)}`,
+      memberIds,
+      memberGrades,
+      gradeCounts,
+      topSectors,
+      topCountries,
+      createdAt: new Date().toISOString(),
+    };
+  }
+
   // ------------------------------------------------------------------ Multi-Hop Causal Path Finder
 
   function _weakestGrade(grades) {
@@ -989,6 +1229,103 @@
     };
   }
 
+  function scorePathfinderRoutes(index, routes) {
+    if (!Array.isArray(routes) || !routes.length) return [];
+
+    // Count how many distinct routes traverse each intermediate node ID.
+    const bridgeRouteCounts = new Map();
+    for (const route of routes) {
+      if (!route || !Array.isArray(route.nodes)) continue;
+      const mids = new Set(route.nodes.slice(1, -1));
+      for (const mid of mids) {
+        bridgeRouteCounts.set(mid, (bridgeRouteCounts.get(mid) || 0) + 1);
+      }
+    }
+
+    const scored = routes.map((route) => {
+      const routeNodes = Array.isArray(route && route.nodes) ? route.nodes : [];
+      const steps = Array.isArray(route && route.steps) ? route.steps : [];
+      const hops = steps.length;
+      const weakestGrade = (route && route.weakestGrade) || _weakestGrade(steps.map((s) => s && s.grade));
+      const weakestRank = gradeRank(weakestGrade);
+
+      const attackIdSet = new Set();
+      let fallbackVolume = 0;
+      let maxEpss = null;
+      let kevCount = 0;
+
+      for (const nid of routeNodes) {
+        const node = index && index.nodes ? index.nodes.get(nid) : null;
+        if (!node) continue;
+        if (node.kind === "vuln") {
+          if (node.isKev === true) kevCount++;
+          const rawEpss = node.meta && node.meta.epss;
+          if (rawEpss !== null && rawEpss !== undefined && rawEpss !== "") {
+            const val = Number(rawEpss);
+            if (Number.isFinite(val)) {
+              const norm = val > 1 ? Math.min(1, val / 100) : Math.max(0, val);
+              if (maxEpss === null || norm > maxEpss) maxEpss = norm;
+            }
+          }
+        }
+        if (HUB_TRANSIT_EXCLUDED_KINDS.has(node.kind)) continue;
+        if (Array.isArray(node.attackIds) && node.attackIds.length > 0) {
+          for (const aid of node.attackIds) {
+            if (aid) attackIdSet.add(aid);
+          }
+        } else if (node.attackCount) {
+          fallbackVolume += Number(node.attackCount) || 0;
+        }
+      }
+
+      const incidentVolume = attackIdSet.size > 0 ? attackIdSet.size : fallbackVolume;
+      let disputedSteps = 0;
+      let claimCount = 0;
+      for (const s of steps) {
+        if (s && s.disputed) disputedSteps++;
+        if (s && Array.isArray(s.claims)) claimCount += s.claims.length;
+      }
+      const hasDisputed = disputedSteps > 0;
+      const sharedBridgeIds = routeNodes
+        .slice(1, -1)
+        .filter((mid, idx, arr) => arr.indexOf(mid) === idx && (bridgeRouteCounts.get(mid) || 0) >= 2);
+
+      return Object.assign({}, route, {
+        nodes: routeNodes,
+        steps,
+        hops,
+        weakestGrade,
+        weakestRank,
+        weakestStyle: (route && route.weakestStyle) || gradeStyle(weakestGrade),
+        incidentVolume,
+        maxEpss,
+        kevCount,
+        hasDisputed,
+        disputedSteps,
+        claimCount,
+        sharedBridgeIds,
+      });
+    });
+
+    scored.sort((a, b) => (
+      a.hops - b.hops
+      || a.weakestRank - b.weakestRank
+      || (a.hasDisputed ? 1 : 0) - (b.hasDisputed ? 1 : 0)
+      || ((b.maxEpss ?? -1) - (a.maxEpss ?? -1))
+      || b.incidentVolume - a.incidentVolume
+      || a.nodes.join("->").localeCompare(b.nodes.join("->"))
+    ));
+
+    const maxVolume = scored.reduce((m, r) => Math.max(m, r.incidentVolume), 0);
+    const maxRouteEpss = scored.reduce((m, r) => Math.max(m, r.maxEpss !== null ? r.maxEpss : 0), 0);
+
+    return scored.map((r, idx) => Object.assign({}, r, {
+      rank: idx + 1,
+      volumePct: maxVolume > 0 ? Math.round((r.incidentVolume / maxVolume) * 100) : 0,
+      epssPct: (r.maxEpss !== null && maxRouteEpss > 0) ? Math.round((r.maxEpss / maxRouteEpss) * 100) : 0,
+    }));
+  }
+
   function buildPathPresets(index) {
     const presets = [];
     const groups = [...index.nodes.values()].filter((n) => n.kind === "group")
@@ -1017,23 +1354,23 @@
 
   // ------------------------------------------------------------------ Layout helpers
 
-  function layoutCausalLayers(nodes, width = 960, height = 560) {
+  function layoutCausalLayers(nodes, width = STAGE_WIDTH, height = 620) {
     const pos = new Map();
     const cols = [[], [], [], [], []];
     for (const n of nodes) {
-      const km = kindMeta(n.foldedKind || n.targetKind || n.kind);
+      const km = kindMeta(n.foldedKind || n.targetKind || n.neighborKind || n.kind);
       const col = Math.max(0, Math.min(4, km.col));
       cols[col].push(n);
     }
-    const padX = 104;
-    const headerClearance = 84;
-    const padBottom = 56;
+    const padX = Math.min(124, Math.max(108, Math.round(width * 0.096)));
+    const headerClearance = 104;
+    const padBottom = 80;
     const colStep = (width - padX * 2) / 4;
     cols.forEach((list, c) => {
       list.sort((a, b) => (b.isSeed ? 1 : 0) - (a.isSeed ? 1 : 0) || (b.doi || 0) - (a.doi || 0) || a.label.localeCompare(b.label));
       const x = padX + c * colStep;
-      const availH = Math.max(120, height - headerClearance - padBottom);
-      const stepY = list.length > 1 ? Math.max(70, Math.min(96, availH / (list.length - 1))) : 0;
+      const availH = Math.max(140, height - headerClearance - padBottom);
+      const stepY = list.length > 1 ? Math.max(168, Math.min(184, availH / (list.length - 1))) : 0;
       const totalH = stepY * Math.max(0, list.length - 1);
       const startY = Math.max(headerClearance, headerClearance + (availH - totalH) / 2);
       list.forEach((n, idx) => {
@@ -1041,6 +1378,62 @@
       });
     });
     return pos;
+  }
+
+  function _edgePathData(p1, p2, layoutMode) {
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const halfW = CARD_W / 2;
+    let x1 = p1.x;
+    let y1 = p1.y;
+    let x2 = p2.x;
+    let y2 = p2.y;
+    let cx1;
+    let cy1;
+    let cx2;
+    let cy2;
+
+    if (layoutMode === "layers") {
+      if (p1.col !== undefined && p2.col !== undefined && p1.col === p2.col) {
+        // Same-column link curves out gently to the right so it never cuts behind adjacent cards.
+        x1 = p1.x + halfW;
+        x2 = p2.x + halfW;
+        const arc = Math.max(64, Math.min(140, Math.abs(dy) * 0.45));
+        cx1 = x1 + arc;
+        cy1 = y1;
+        cx2 = x2 + arc;
+        cy2 = y2;
+      } else {
+        const dir = dx >= 0 ? 1 : -1;
+        x1 = p1.x + dir * halfW;
+        x2 = p2.x - dir * halfW;
+        const span = Math.max(48, Math.abs(x2 - x1) * 0.48);
+        cx1 = x1 + dir * span;
+        cy1 = y1;
+        cx2 = x2 - dir * span;
+        cy2 = y2;
+      }
+    } else {
+      const dist = Math.hypot(dx, dy) || 1;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      const trim = Math.min(halfW * 0.55, dist * 0.25);
+      x1 = p1.x + nx * trim;
+      y1 = p1.y + ny * trim;
+      x2 = p2.x - nx * trim;
+      y2 = p2.y - ny * trim;
+      const bend = Math.min(48, dist * 0.14);
+      cx1 = x1 + (x2 - x1) * 0.35 - ny * bend;
+      cy1 = y1 + (y2 - y1) * 0.35 + nx * bend;
+      cx2 = x1 + (x2 - x1) * 0.65 - ny * bend;
+      cy2 = y1 + (y2 - y1) * 0.65 + nx * bend;
+    }
+
+    const r = (v) => Math.round(v * 10) / 10;
+    const mx = Math.round(0.125 * x1 + 0.375 * cx1 + 0.375 * cx2 + 0.125 * x2);
+    const my = Math.round(0.125 * y1 + 0.375 * cy1 + 0.375 * cy2 + 0.125 * y2);
+    const d = `M ${r(x1)} ${r(y1)} C ${r(cx1)} ${r(cy1)}, ${r(cx2)} ${r(cy2)}, ${r(x2)} ${r(y2)}`;
+    return { d, mx, my, x1: r(x1), y1: r(y1), x2: r(x2), y2: r(y2) };
   }
 
   function _onActivateKey(handler) {
@@ -1075,13 +1468,15 @@
     });
   }
 
-  function layoutForceNeighborhood(nodes, edges, width = 920, height = 520, pinnedPos = {}, priorPos = {}) {
+  function layoutForceNeighborhood(nodes, edges, width = STAGE_WIDTH, height = 720, pinnedPos = {}, priorPos = {}) {
     const pos = new Map();
     if (!nodes.length) return pos;
 
     const cx = width / 2;
     const cy = height / 2;
-    const radius = Math.min(width, height) * 0.34;
+    const minRadius = Math.min(width, height) * 0.34;
+    const ringRadius = Math.max(minRadius, (Math.max(1, nodes.length - 1) * (CARD_W + 24)) / (2 * Math.PI));
+    const radius = Math.min(Math.max(width, height) * 0.42, ringRadius);
     const hasPrior = priorPos && Object.keys(priorPos).length > 0;
 
     // Build neighbor lookup so newly added nodes spawn near their connected parent.
@@ -1097,11 +1492,11 @@
       const pin = pinnedPos && pinnedPos[n.id];
       const prev = priorPos && priorPos[n.id];
       if (pin) {
-        return { id: n.id, x: pin.x, y: pin.y, fx: pin.x, fy: pin.y };
+        return { id: n.id, x: pin.x, y: pin.y, fx: pin.x, fy: pin.y, anchorFixed: true };
       }
       if (prev && Number.isFinite(prev.x) && Number.isFinite(prev.y)) {
         // Hold already-settled unpinned nodes steady during incremental expand/collapse.
-        return { id: n.id, x: prev.x, y: prev.y, fx: prev.x, fy: prev.y };
+        return { id: n.id, x: prev.x, y: prev.y, fx: prev.x, fy: prev.y, anchorFixed: true };
       }
       const angle = (2 * Math.PI * idx) / Math.max(1, nodes.length);
       let sx = cx + (n.isSeed ? 0 : Math.cos(angle) * radius);
@@ -1110,8 +1505,8 @@
         const parentId = (neighbors.get(n.id) || []).find((nb) => (pinnedPos && pinnedPos[nb]) || (priorPos && priorPos[nb]));
         const pAnchor = parentId ? ((pinnedPos && pinnedPos[parentId]) || priorPos[parentId]) : null;
         if (pAnchor) {
-          sx = pAnchor.x + Math.cos(angle) * 76;
-          sy = pAnchor.y + Math.sin(angle) * 76;
+          sx = pAnchor.x + Math.cos(angle) * (CARD_W + 40);
+          sy = pAnchor.y + Math.sin(angle) * (CARD_H + 56);
         }
       }
       return {
@@ -1120,6 +1515,7 @@
         y: sy,
         fx: n.isSeed && nodes.length > 2 && !hasPrior ? cx : null,
         fy: n.isSeed && nodes.length > 2 && !hasPrior ? cy : null,
+        anchorFixed: false,
       };
     });
     const nodeIds = new Set(simNodes.map((n) => n.id));
@@ -1131,12 +1527,12 @@
     if (d3 && typeof d3.forceSimulation === "function") {
       try {
         const sim = d3.forceSimulation(simNodes)
-          .force("link", d3.forceLink(simLinks).id((d) => d.id).distance(95).strength(0.55))
-          .force("charge", d3.forceManyBody().strength(-260))
+          .force("link", d3.forceLink(simLinks).id((d) => d.id).distance(260).strength(0.45))
+          .force("charge", d3.forceManyBody().strength(-900))
           .force("center", d3.forceCenter(cx, cy))
           .stop();
         if (typeof d3.forceCollide === "function") {
-          sim.force("collide", d3.forceCollide(34));
+          sim.force("collide", d3.forceCollide(118));
         }
         const ticks = hasPrior ? 30 : 80;
         for (let i = 0; i < ticks; i++) sim.tick();
@@ -1145,9 +1541,62 @@
       }
     }
 
+    // Post-relaxation overlap separation pass ensuring cards never overlap.
+    // Anchored (pinned or priorPos-held) nodes stay put when pushed against movable nodes.
+    const minDX = CARD_W + 24;
+    const minDY = 160;
+    const padX = CARD_W / 2 + 16;
+    const padY = CARD_H / 2 + 16;
+    const maxX = Math.max(padX, width - padX);
+    const maxY = Math.max(padY, height - padY);
+    for (let iter = 0; iter < 40; iter++) {
+      let movedAny = false;
+      for (let i = 0; i < simNodes.length; i++) {
+        for (let j = i + 1; j < simNodes.length; j++) {
+          const a = simNodes[i];
+          const b = simNodes[j];
+          if (a.anchorFixed && b.anchorFixed) continue;
+          let dx = b.x - a.x;
+          let dy = b.y - a.y;
+          if (Math.abs(dx) < minDX && Math.abs(dy) < minDY) {
+            if (dx === 0 && dy === 0) { dx = 1; dy = 0; }
+            const ox = minDX - Math.abs(dx);
+            const oy = minDY - Math.abs(dy);
+            const pushX = ox <= oy;
+            const shiftX = pushX ? (dx >= 0 ? ox : -ox) : 0;
+            const shiftY = pushX ? 0 : (dy >= 0 ? oy : -oy);
+            if (a.anchorFixed) {
+              b.x += shiftX;
+              b.y += shiftY;
+            } else if (b.anchorFixed) {
+              a.x -= shiftX;
+              a.y -= shiftY;
+            } else {
+              a.x -= shiftX * 0.5;
+              a.y -= shiftY * 0.5;
+              b.x += shiftX * 0.5;
+              b.y += shiftY * 0.5;
+            }
+            movedAny = true;
+          }
+        }
+      }
+      for (const sn of simNodes) {
+        if (!sn.anchorFixed) {
+          sn.x = Math.max(padX, Math.min(maxX, Number.isFinite(sn.x) ? sn.x : cx));
+          sn.y = Math.max(padY, Math.min(maxY, Number.isFinite(sn.y) ? sn.y : cy));
+        }
+      }
+      if (!movedAny) break;
+    }
+
     for (const sn of simNodes) {
-      const x = Math.max(54, Math.min(width - 54, Math.round(Number.isFinite(sn.x) ? sn.x : cx)));
-      const y = Math.max(48, Math.min(height - 52, Math.round(Number.isFinite(sn.y) ? sn.y : cy)));
+      const x = sn.anchorFixed
+        ? Math.round(sn.x)
+        : Math.max(padX, Math.min(maxX, Math.round(Number.isFinite(sn.x) ? sn.x : cx)));
+      const y = sn.anchorFixed
+        ? Math.round(sn.y)
+        : Math.max(padY, Math.min(maxY, Math.round(Number.isFinite(sn.y) ? sn.y : cy)));
       pos.set(sn.id, { x, y, pinned: Boolean(pinnedPos && pinnedPos[sn.id]) });
     }
     return pos;
@@ -1160,10 +1609,768 @@
     return "mid";
   }
 
+  // ------------------------------------------------------------------ TimeArcs Temporal-Causal Swimlanes (2020–2026)
+
+  const TIMEARCS_START = "2020-01-01";
+  const TIMEARCS_FOCUS_KEYS = Object.freeze(["all", "lineage", "kev", "lag", "ai"]);
+  const TIMEARCS_AI_ROLES = Object.freeze([
+    { id: "ai-role/weapon", label: "AI · Weapon" },
+    { id: "ai-role/target", label: "AI · Target" },
+    { id: "ai-role/surface", label: "AI · Surface" },
+    { id: "ai-role/unsanctioned-agent", label: "AI · Unsanctioned Agent" },
+  ]);
+
+  function _iso10(val) {
+    if (!val) return null;
+    const s = String(val).trim().slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+  }
+
+  function _minDate(a, b) {
+    if (!a) return b || null;
+    if (!b) return a || null;
+    return a <= b ? a : b;
+  }
+
+  function _maxDate(a, b) {
+    if (!a) return b || null;
+    if (!b) return a || null;
+    return a >= b ? a : b;
+  }
+
+  function _ticksFromMap(ymMap) {
+    const out = [];
+    for (const [ym, count] of ymMap.entries()) {
+      if (count > 0) out.push({ ym, count });
+    }
+    out.sort((a, b) => a.ym.localeCompare(b.ym));
+    return out;
+  }
+
+  function _mergeLane(laneMap, lane) {
+    if (!lane || !lane.id) return null;
+    const existing = laneMap.get(lane.id);
+    if (!existing) {
+      const tickMap = new Map();
+      for (const t of lane.ticks || []) {
+        if (t && t.ym) tickMap.set(t.ym, (tickMap.get(t.ym) || 0) + Number(t.count || 0));
+      }
+      const copy = {
+        id: lane.id,
+        kind: lane.kind || "group",
+        family: lane.family || kindMeta(lane.kind || "group").family,
+        monogram: lane.monogram || kindMeta(lane.kind || "group").monogram,
+        label: lane.label || lane.id,
+        firstDate: _iso10(lane.firstDate),
+        lastDate: _iso10(lane.lastDate),
+        attackCount: Number(lane.attackCount || 0),
+        ticks: _ticksFromMap(tickMap),
+        synthetic: Boolean(lane.synthetic),
+        lens: lane.lens || "lineage",
+        meta: Object.assign({}, lane.meta || {}),
+        _tickMap: tickMap,
+      };
+      laneMap.set(copy.id, copy);
+      return copy;
+    }
+    existing.firstDate = _minDate(existing.firstDate, _iso10(lane.firstDate));
+    existing.lastDate = _maxDate(existing.lastDate, _iso10(lane.lastDate));
+    if (Number(lane.attackCount || 0) > existing.attackCount) {
+      existing.attackCount = Number(lane.attackCount || 0);
+    }
+    for (const t of lane.ticks || []) {
+      if (!t || !t.ym) continue;
+      const cur = existing._tickMap.get(t.ym) || 0;
+      if (Number(t.count || 0) > cur) existing._tickMap.set(t.ym, Number(t.count || 0));
+    }
+    existing.ticks = _ticksFromMap(existing._tickMap);
+    if (existing.synthetic && !lane.synthetic) existing.synthetic = false;
+    if (lane.meta) Object.assign(existing.meta, lane.meta);
+    return existing;
+  }
+
+  function _finalizeLane(lane) {
+    return {
+      id: lane.id,
+      kind: lane.kind,
+      family: lane.family,
+      monogram: lane.monogram,
+      label: lane.label,
+      firstDate: lane.firstDate,
+      lastDate: lane.lastDate,
+      attackCount: lane.attackCount,
+      ticks: lane.ticks,
+      synthetic: lane.synthetic,
+      lens: lane.lens,
+      meta: lane.meta,
+    };
+  }
+
+  function _makeTimeArc(opts) {
+    const gs = gradeStyle(opts.grade || (opts.inferred ? "inferred" : "attributed"));
+    const fromDate = _iso10(opts.fromDate);
+    const toDate = _iso10(opts.toDate);
+    const lagDays = opts.lagDays != null
+      ? opts.lagDays
+      : (fromDate && toDate ? daysBetween(fromDate, toDate) : null);
+    return {
+      id: opts.id,
+      fromLaneId: opts.fromLaneId,
+      toLaneId: opts.toLaneId,
+      fromEntityId: opts.fromEntityId !== undefined ? opts.fromEntityId : opts.fromLaneId,
+      toEntityId: opts.toEntityId !== undefined ? opts.toEntityId : opts.toLaneId,
+      fromDate,
+      toDate,
+      predicate: opts.predicate,
+      label: opts.label,
+      grade: gs.grade,
+      gradeStyle: gs.style,
+      inferred: Boolean(opts.inferred || gs.grade === "inferred"),
+      lagDays,
+      rule: opts.rule || null,
+      lens: opts.lens,
+      claims: Array.isArray(opts.claims) ? opts.claims : [],
+    };
+  }
+
+  function _formatLagShort(lagDays) {
+    if (lagDays == null || !Number.isFinite(lagDays)) return "";
+    if (lagDays === 0) return "0d";
+    return lagDays > 0 ? `+${lagDays}d` : `${lagDays}d`;
+  }
+
+  function _buildGroupActivity(rows, startYm, endYm) {
+    const stats = new Map();
+    for (const r of rows) {
+      if (!r || !Array.isArray(r.groups)) continue;
+      const d = _iso10(r.date);
+      const ym = d ? d.slice(0, 7) : null;
+      for (const gid of r.groups) {
+        if (!gid) continue;
+        let st = stats.get(gid);
+        if (!st) {
+          st = { count: 0, firstDate: null, lastDate: null, ymMap: new Map() };
+          stats.set(gid, st);
+        }
+        st.count++;
+        if (d) {
+          st.firstDate = _minDate(st.firstDate, d);
+          st.lastDate = _maxDate(st.lastDate, d);
+          if ((!startYm || ym >= startYm) && (!endYm || ym <= endYm)) {
+            st.ymMap.set(ym, (st.ymMap.get(ym) || 0) + 1);
+          }
+        }
+      }
+    }
+    return stats;
+  }
+
+  function _buildLineageLens(entities, dict, rows, startDate, endDate, maxLanes) {
+    const groups = entities.groups || {};
+    const groupStats = _buildGroupActivity(rows, startDate.slice(0, 7), endDate.slice(0, 7));
+    const rebrandEdges = [];
+    const rebrandParticipants = new Set();
+
+    for (const [gid, g] of Object.entries(groups)) {
+      if (!g) continue;
+      const preds = Array.isArray(g.rebrand_of) ? g.rebrand_of : (g.rebrand_of ? [g.rebrand_of] : []);
+      for (const prev of preds) {
+        if (!prev || prev === gid) continue;
+        rebrandParticipants.add(prev);
+        rebrandParticipants.add(gid);
+        rebrandEdges.push({ prev, next: gid });
+      }
+    }
+
+    const makeGroupLane = (gid) => {
+      const g = groups[gid] || {};
+      const st = groupStats.get(gid) || { count: 0, firstDate: null, lastDate: null, ymMap: new Map() };
+      const firstDate = _minDate(_iso10(g.first), st.firstDate);
+      const lastDate = _maxDate(_iso10(g.last), st.lastDate);
+      return {
+        id: gid,
+        kind: "group",
+        family: "adversary",
+        monogram: "G",
+        label: g.name || dictLabel(gid, dict),
+        firstDate,
+        lastDate,
+        attackCount: st.count,
+        ticks: _ticksFromMap(st.ymMap),
+        synthetic: false,
+        lens: "lineage",
+        meta: { state: g.state || null, rebrandOf: Array.isArray(g.rebrand_of) ? g.rebrand_of : [] },
+      };
+    };
+
+    const candidateIds = [...rebrandParticipants].sort((a, b) => {
+      const ca = (groupStats.get(a) && groupStats.get(a).count) || 0;
+      const cb = (groupStats.get(b) && groupStats.get(b).count) || 0;
+      return cb - ca || a.localeCompare(b);
+    });
+
+    const chosenIds = new Set(candidateIds.slice(0, maxLanes));
+    if (chosenIds.size < Math.min(maxLanes, 6)) {
+      const activeExtra = [...groupStats.entries()]
+        .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
+        .map(([gid]) => gid);
+      for (const gid of activeExtra) {
+        if (chosenIds.size >= Math.min(maxLanes, 8)) break;
+        chosenIds.add(gid);
+      }
+    }
+
+    const lanes = [...chosenIds].map(makeGroupLane);
+    const laneById = new Map(lanes.map((l) => [l.id, l]));
+    const arcs = [];
+    for (const re of rebrandEdges) {
+      if (!chosenIds.has(re.prev) || !chosenIds.has(re.next)) continue;
+      const pLane = laneById.get(re.prev);
+      const nLane = laneById.get(re.next);
+      const fromDate = pLane.lastDate || pLane.firstDate || startDate;
+      const toDate = nLane.firstDate || nLane.lastDate || fromDate;
+      arcs.push(_makeTimeArc({
+        id: `ta:lineage:${re.prev}->${re.next}`,
+        fromLaneId: re.prev,
+        toLaneId: re.next,
+        fromEntityId: re.next,
+        toEntityId: re.prev,
+        fromDate,
+        toDate,
+        predicate: "rebrandOf",
+        label: `${pLane.label} → ${nLane.label} (rebrand)`,
+        grade: "attributed",
+        inferred: false,
+        lens: "lineage",
+        claims: [{ srcname: "Group lineage", note: "rebrand_of", date: toDate }],
+      }));
+    }
+    return { lanes, arcs };
+  }
+
+  function _buildKevLens(entities, dict, rows, startDate, endDate, maxLanes) {
+    const vulns = entities.vulns || {};
+    const groups = entities.groups || {};
+    const groupStats = _buildGroupActivity(rows, startDate.slice(0, 7), endDate.slice(0, 7));
+    const startYm = startDate.slice(0, 7);
+    const endYm = endDate.slice(0, 7);
+
+    const byCve = new Map();
+    for (const r of rows) {
+      if (!r || !Array.isArray(r.vulns) || !r.vulns.length) continue;
+      const d = _iso10(r.date);
+      const ym = d ? d.slice(0, 7) : null;
+      for (const vid of r.vulns) {
+        const v = vulns[vid];
+        if (!v || !v.kev) continue;
+        let entry = byCve.get(vid);
+        if (!entry) {
+          entry = {
+            vid,
+            kevDate: _iso10(v.kev),
+            count: 0,
+            earliestDate: null,
+            latestDate: null,
+            earliestRow: null,
+            ymMap: new Map(),
+            grade: r.vuln_grade || r.group_grade || "attributed",
+          };
+          byCve.set(vid, entry);
+        }
+        entry.count++;
+        entry.grade = _bestGrade(entry.grade, r.vuln_grade || r.group_grade || "attributed");
+        if (d) {
+          if (!entry.earliestDate || d < entry.earliestDate) {
+            entry.earliestDate = d;
+            entry.earliestRow = r;
+          }
+          entry.latestDate = _maxDate(entry.latestDate, d);
+          if ((!startYm || ym >= startYm) && (!endYm || ym <= endYm)) {
+            entry.ymMap.set(ym, (entry.ymMap.get(ym) || 0) + 1);
+          }
+        } else if (!entry.earliestRow) {
+          entry.earliestRow = r;
+        }
+      }
+    }
+
+    const sortedCves = [...byCve.values()].sort((a, b) => {
+      const va = vulns[a.vid] || {};
+      const vb = vulns[b.vid] || {};
+      return b.count - a.count
+        || Number(vb.cvss || 0) - Number(va.cvss || 0)
+        || Number(vb.epss || 0) - Number(va.epss || 0)
+        || a.vid.localeCompare(b.vid);
+    });
+
+    const laneMap = new Map();
+    const arcs = [];
+    for (const c of sortedCves) {
+      if (laneMap.size >= maxLanes) break;
+      const v = vulns[c.vid] || {};
+      const r = c.earliestRow;
+      let peerLane = null;
+      if (r && Array.isArray(r.groups) && r.groups.length) {
+        const gid = r.groups[0];
+        const g = groups[gid] || {};
+        const st = groupStats.get(gid) || { count: 1, firstDate: c.earliestDate, lastDate: c.latestDate, ymMap: new Map() };
+        peerLane = {
+          id: gid,
+          kind: "group",
+          family: "adversary",
+          monogram: "G",
+          label: g.name || dictLabel(gid, dict),
+          firstDate: _minDate(_iso10(g.first), st.firstDate),
+          lastDate: _maxDate(_iso10(g.last), st.lastDate),
+          attackCount: st.count,
+          ticks: _ticksFromMap(st.ymMap),
+          synthetic: false,
+          lens: "kev",
+          meta: { state: g.state || null },
+        };
+      } else if (r) {
+        const isNamed = Boolean(r.named && r.victim);
+        const safeLabel = victimDisplay(r, dict);
+        const ymMap = new Map();
+        const rd = _iso10(r.date);
+        if (rd) ymMap.set(rd.slice(0, 7), 1);
+        peerLane = {
+          id: isNamed && r.id ? r.id : `anon-kev:${c.vid}`,
+          kind: "attack",
+          family: "context",
+          monogram: "ATK",
+          label: safeLabel,
+          firstDate: rd || c.kevDate,
+          lastDate: rd || c.kevDate,
+          attackCount: 1,
+          ticks: _ticksFromMap(ymMap),
+          synthetic: !isNamed,
+          lens: "kev",
+          meta: { named: isNamed },
+        };
+      }
+
+      const needed = (laneMap.has(c.vid) ? 0 : 1) + (peerLane && !laneMap.has(peerLane.id) ? 1 : 0);
+      if (laneMap.size + needed > maxLanes && laneMap.size > 0) continue;
+
+      const cveLane = {
+        id: c.vid,
+        kind: "vuln",
+        family: "exposure",
+        monogram: "CVE",
+        label: v.cve || c.vid,
+        firstDate: _minDate(c.kevDate, c.earliestDate),
+        lastDate: _maxDate(c.kevDate, c.latestDate),
+        attackCount: c.count,
+        ticks: _ticksFromMap(c.ymMap),
+        synthetic: false,
+        lens: "kev",
+        meta: { kev: c.kevDate, cvss: v.cvss, epss: v.epss, ransomware: Boolean(v.ransomware) },
+      };
+      _mergeLane(laneMap, cveLane);
+      if (peerLane) {
+        _mergeLane(laneMap, peerLane);
+        const lagDays = c.kevDate && c.earliestDate ? daysBetween(c.kevDate, c.earliestDate) : null;
+        arcs.push(_makeTimeArc({
+          id: `ta:kev:${c.vid}->${peerLane.id}`,
+          fromLaneId: c.vid,
+          toLaneId: peerLane.id,
+          fromEntityId: c.vid,
+          toEntityId: peerLane.synthetic ? null : peerLane.id,
+          fromDate: c.kevDate,
+          toDate: c.earliestDate || c.kevDate,
+          predicate: "exploits",
+          label: `${cveLane.label} KEV → ${peerLane.label}${lagDays != null ? ` (${_formatLagShort(lagDays)})` : ""}`,
+          grade: c.grade,
+          inferred: false,
+          lagDays,
+          lens: "kev",
+          claims: [{ srcname: "CISA KEV / incident link", date: c.earliestDate || c.kevDate, note: lagDays != null ? `KEV lag ${lagDays}d` : null }],
+        }));
+      }
+    }
+    return { lanes: [...laneMap.values()].map(_finalizeLane), arcs };
+  }
+
+  function _buildLagLens(dict, rows, maxLanes) {
+    const rowById = new Map();
+    for (const r of rows) {
+      if (!r || !r.id) continue;
+      const rid = String(r.id);
+      rowById.set(rid, r);
+      if (!rid.startsWith("attack/")) rowById.set(`attack/${rid}`, r);
+      else rowById.set(rid.slice(7), r);
+    }
+
+    const laneMap = new Map();
+    const arcs = [];
+    const seenArcIds = new Set();
+    let pairIdx = 0;
+
+    for (const r of rows) {
+      if (!r || !Array.isArray(r.later_reported) || !r.later_reported.length) continue;
+      for (const rawTargetId of r.later_reported) {
+        if (laneMap.size >= maxLanes) break;
+        const tid = String(rawTargetId || "");
+        const target = rowById.get(tid) || null;
+        pairIdx++;
+
+        const srcNamed = Boolean(r.named && r.victim);
+        const dstNamed = Boolean(target && target.named && target.victim);
+        const srcBase = victimDisplay(r, dict);
+        const dstBase = target ? victimDisplay(target, dict) : (srcNamed ? "Regulator report" : victimDisplay(r, dict));
+        const sameName = srcBase === dstBase;
+        const srcLabel = sameName ? `${srcBase} (leak)` : srcBase;
+        const dstLabel = sameName ? `${dstBase} (regulator)` : dstBase;
+
+        const srcId = srcNamed && r.id ? String(r.id) : `anon-lag-src:${pairIdx}`;
+        const dstId = dstNamed && target && target.id ? String(target.id) : `anon-lag-dst:${pairIdx}`;
+        if (srcId === dstId) continue;
+        const arcId = `ta:lag:${srcId}->${dstId}`;
+        if (seenArcIds.has(arcId)) continue;
+
+        const fromDate = _iso10(r.date);
+        const toDate = _iso10(target && target.date) || fromDate;
+        const lagDays = fromDate && toDate ? daysBetween(fromDate, toDate) : null;
+
+        const needed = (laneMap.has(srcId) ? 0 : 1) + (laneMap.has(dstId) ? 0 : 1);
+        if (laneMap.size + needed > maxLanes && laneMap.size > 0) continue;
+
+        seenArcIds.add(arcId);
+        const srcYm = new Map();
+        if (fromDate) srcYm.set(fromDate.slice(0, 7), 1);
+        const dstYm = new Map();
+        if (toDate) dstYm.set(toDate.slice(0, 7), 1);
+
+        _mergeLane(laneMap, {
+          id: srcId,
+          kind: "attack",
+          family: "context",
+          monogram: "ATK",
+          label: srcLabel,
+          firstDate: fromDate,
+          lastDate: fromDate,
+          attackCount: 1,
+          ticks: _ticksFromMap(srcYm),
+          synthetic: !srcNamed,
+          lens: "lag",
+          meta: { named: srcNamed, role: "leak-site" },
+        });
+        _mergeLane(laneMap, {
+          id: dstId,
+          kind: "attack",
+          family: "context",
+          monogram: "ATK",
+          label: dstLabel,
+          firstDate: toDate,
+          lastDate: toDate,
+          attackCount: 1,
+          ticks: _ticksFromMap(dstYm),
+          synthetic: !dstNamed,
+          lens: "lag",
+          meta: { named: dstNamed, role: "regulator" },
+        });
+
+        arcs.push(_makeTimeArc({
+          id: arcId,
+          fromLaneId: srcId,
+          toLaneId: dstId,
+          fromEntityId: srcNamed ? srcId : null,
+          toEntityId: dstNamed ? dstId : null,
+          fromDate,
+          toDate,
+          predicate: "laterReportedAs",
+          label: `${srcLabel} → ${dstLabel}${lagDays != null ? ` (${_formatLagShort(lagDays)})` : ""}`,
+          grade: "inferred",
+          inferred: true,
+          lagDays,
+          rule: "later_reported",
+          lens: "lag",
+          claims: [{ rule: "later_reported", date: toDate, note: lagDays != null ? `Lag ${lagDays} days` : "Inferred leak-to-regulator link" }],
+        }));
+      }
+    }
+
+    return { lanes: [...laneMap.values()].map(_finalizeLane), arcs };
+  }
+
+  function _buildAiLens(entities, dict, rows, startDate, endDate, maxLanes) {
+    const groups = entities.groups || {};
+    const groupStats = _buildGroupActivity(rows, startDate.slice(0, 7), endDate.slice(0, 7));
+    const startYm = startDate.slice(0, 7);
+    const endYm = endDate.slice(0, 7);
+
+    const roleLabels = new Map(TIMEARCS_AI_ROLES.map((r) => [r.id, r.label]));
+    const roleData = new Map();
+
+    for (const r of rows) {
+      if (!r || !Array.isArray(r.ai_roles) || !r.ai_roles.length) continue;
+      const d = _iso10(r.date);
+      const ym = d ? d.slice(0, 7) : null;
+      const rGroups = Array.isArray(r.groups) ? r.groups : [];
+      for (const rawRole of r.ai_roles) {
+        if (!rawRole) continue;
+        const aid = String(rawRole).startsWith("ai-role/") ? String(rawRole) : `ai-role/${rawRole}`;
+        let st = roleData.get(aid);
+        if (!st) {
+          st = {
+            id: aid,
+            label: roleLabels.get(aid) || dictLabel(aid, dict),
+            count: 0,
+            firstDate: null,
+            lastDate: null,
+            ymMap: new Map(),
+            links: new Map(),
+          };
+          roleData.set(aid, st);
+        }
+        st.count++;
+        if (d) {
+          st.firstDate = _minDate(st.firstDate, d);
+          st.lastDate = _maxDate(st.lastDate, d);
+          if ((!startYm || ym >= startYm) && (!endYm || ym <= endYm)) {
+            st.ymMap.set(ym, (st.ymMap.get(ym) || 0) + 1);
+          }
+        }
+        if (rGroups.length) {
+          for (const gid of rGroups) {
+            if (!gid) continue;
+            let lk = st.links.get(gid);
+            if (!lk) {
+              lk = { id: gid, kind: "group", count: 0, firstDate: d, lastDate: d, grade: r.group_grade || r.victim_grade || "attributed", row: r };
+              st.links.set(gid, lk);
+            }
+            lk.count++;
+            lk.firstDate = _minDate(lk.firstDate, d);
+            lk.lastDate = _maxDate(lk.lastDate, d);
+            lk.grade = _bestGrade(lk.grade, r.group_grade || r.victim_grade || "attributed");
+          }
+        } else if (r.named && r.victim && r.id) {
+          let lk = st.links.get(r.id);
+          if (!lk) {
+            lk = { id: r.id, kind: "attack", count: 1, firstDate: d, lastDate: d, grade: r.victim_grade || "claimed", row: r };
+            st.links.set(r.id, lk);
+          }
+        }
+      }
+    }
+
+    const laneMap = new Map();
+    const arcs = [];
+    const roleOrder = [
+      ...TIMEARCS_AI_ROLES.map((x) => x.id).filter((id) => roleData.has(id)),
+      ...[...roleData.keys()].filter((id) => !roleLabels.has(id)).sort(),
+    ];
+
+    for (const aid of roleOrder) {
+      if (laneMap.size >= maxLanes) break;
+      const st = roleData.get(aid);
+      _mergeLane(laneMap, {
+        id: st.id,
+        kind: "ai_role",
+        family: "behaviour",
+        monogram: "AI",
+        label: st.label,
+        firstDate: st.firstDate,
+        lastDate: st.lastDate,
+        attackCount: st.count,
+        ticks: _ticksFromMap(st.ymMap),
+        synthetic: false,
+        lens: "ai",
+        meta: { roleId: st.id },
+      });
+    }
+
+    for (const aid of roleOrder) {
+      const st = roleData.get(aid);
+      const topLinks = [...st.links.values()].sort((a, b) => b.count - a.count || a.id.localeCompare(b.id)).slice(0, 3);
+      for (const lk of topLinks) {
+        if (!laneMap.has(lk.id) && laneMap.size >= maxLanes) continue;
+        if (lk.kind === "group") {
+          const g = groups[lk.id] || {};
+          const gst = groupStats.get(lk.id) || { count: lk.count, firstDate: lk.firstDate, lastDate: lk.lastDate, ymMap: new Map() };
+          _mergeLane(laneMap, {
+            id: lk.id,
+            kind: "group",
+            family: "adversary",
+            monogram: "G",
+            label: g.name || dictLabel(lk.id, dict),
+            firstDate: _minDate(_iso10(g.first), gst.firstDate),
+            lastDate: _maxDate(_iso10(g.last), gst.lastDate),
+            attackCount: gst.count,
+            ticks: _ticksFromMap(gst.ymMap),
+            synthetic: false,
+            lens: "ai",
+            meta: { state: g.state || null },
+          });
+        } else {
+          const ymMap = new Map();
+          if (lk.firstDate) ymMap.set(lk.firstDate.slice(0, 7), 1);
+          _mergeLane(laneMap, {
+            id: lk.id,
+            kind: "attack",
+            family: "context",
+            monogram: "ATK",
+            label: victimDisplay(lk.row, dict),
+            firstDate: lk.firstDate,
+            lastDate: lk.lastDate,
+            attackCount: lk.count,
+            ticks: _ticksFromMap(ymMap),
+            synthetic: false,
+            lens: "ai",
+            meta: { named: true },
+          });
+        }
+        const peerLabel = laneMap.get(lk.id).label;
+        arcs.push(_makeTimeArc({
+          id: `ta:ai:${aid}->${lk.id}`,
+          fromLaneId: aid,
+          toLaneId: lk.id,
+          fromDate: lk.firstDate || st.firstDate,
+          toDate: lk.lastDate || lk.firstDate || st.lastDate,
+          predicate: "aiRole",
+          label: `${st.label} → ${peerLabel}`,
+          grade: lk.grade,
+          inferred: false,
+          lens: "ai",
+          claims: [{ srcname: "Incident AI role claim", date: lk.firstDate || st.firstDate }],
+        }));
+      }
+    }
+
+    return { lanes: [...laneMap.values()].map(_finalizeLane), arcs };
+  }
+
+  function buildTimeArcsModel(index, data, opts = {}) {
+    const safeData = data && typeof data === "object" ? data : {};
+    const entities = safeData.entities || {};
+    const dict = safeData.dict || {};
+    const meta = safeData.meta || {};
+    const rows = Array.isArray(opts.rows)
+      ? opts.rows
+      : (Array.isArray(safeData.rows) ? safeData.rows : []);
+    const rawFocus = String(opts.focus || "all").toLowerCase();
+    const focus = TIMEARCS_FOCUS_KEYS.includes(rawFocus) ? rawFocus : "all";
+    const showInferred = opts.showInferred !== undefined
+      ? Boolean(opts.showInferred)
+      : Boolean(index && index.showInferred);
+    const maxLanes = Math.max(1, Math.min(48, Number(opts.maxLanes || 18)));
+
+    const startDate = TIMEARCS_START;
+    const rawEnd = _iso10(opts.anchorDate) || _iso10(index && index.anchor) || _iso10(meta.last_date) || _anchorDate(rows, meta) || "2026-12-31";
+    const endDate = rawEnd >= startDate ? rawEnd : "2026-12-31";
+
+    if (focus === "lag" && !showInferred) {
+      return {
+        startDate,
+        endDate,
+        focus,
+        lanes: [],
+        arcs: [],
+        needsInferred: true,
+        counts: { totalLanes: 0, totalArcs: 0, statedArcs: 0, inferredArcs: 0 },
+      };
+    }
+
+    let finalLanes = [];
+    let finalArcs = [];
+
+    if (focus === "lineage") {
+      const res = _buildLineageLens(entities, dict, rows, startDate, endDate, maxLanes);
+      finalLanes = res.lanes;
+      finalArcs = res.arcs;
+    } else if (focus === "kev") {
+      const res = _buildKevLens(entities, dict, rows, startDate, endDate, maxLanes);
+      finalLanes = res.lanes;
+      finalArcs = res.arcs;
+    } else if (focus === "lag") {
+      const res = _buildLagLens(dict, rows, maxLanes);
+      finalLanes = res.lanes;
+      finalArcs = res.arcs;
+    } else if (focus === "ai") {
+      const res = _buildAiLens(entities, dict, rows, startDate, endDate, maxLanes);
+      finalLanes = res.lanes;
+      finalArcs = res.arcs;
+    } else {
+      const buckets = [
+        _buildLineageLens(entities, dict, rows, startDate, endDate, maxLanes),
+        _buildKevLens(entities, dict, rows, startDate, endDate, maxLanes),
+        _buildAiLens(entities, dict, rows, startDate, endDate, maxLanes),
+      ];
+      if (showInferred) {
+        buckets.push(_buildLagLens(dict, rows, maxLanes));
+      }
+      const laneBySource = new Map();
+      for (const b of buckets) {
+        for (const l of b.lanes) laneBySource.set(`${l.lens}:${l.id}`, l);
+      }
+
+      const laneMap = new Map();
+      const arcMap = new Map();
+      const maxArcLen = Math.max(0, ...buckets.map((b) => b.arcs.length));
+      for (let i = 0; i < maxArcLen; i++) {
+        for (const b of buckets) {
+          const arc = b.arcs[i];
+          if (!arc) continue;
+          if (arc.inferred && !showInferred) continue;
+          if (arcMap.has(arc.id)) continue;
+          const srcLane = laneBySource.get(`${arc.lens}:${arc.fromLaneId}`);
+          const dstLane = laneBySource.get(`${arc.lens}:${arc.toLaneId}`);
+          if (!srcLane || !dstLane) continue;
+          const needed = (laneMap.has(srcLane.id) ? 0 : 1) + (laneMap.has(dstLane.id) ? 0 : 1);
+          if (laneMap.size + needed > maxLanes) continue;
+          _mergeLane(laneMap, srcLane);
+          _mergeLane(laneMap, dstLane);
+          arcMap.set(arc.id, arc);
+        }
+      }
+      if (laneMap.size < maxLanes) {
+        const maxLaneLen = Math.max(0, ...buckets.map((b) => b.lanes.length));
+        for (let i = 0; i < maxLaneLen && laneMap.size < maxLanes; i++) {
+          for (const b of buckets) {
+            const l = b.lanes[i];
+            if (!l || laneMap.size >= maxLanes) continue;
+            if (!laneMap.has(l.id)) _mergeLane(laneMap, l);
+          }
+        }
+      }
+      finalLanes = [...laneMap.values()].map(_finalizeLane);
+      finalArcs = [...arcMap.values()].filter((a) => laneMap.has(a.fromLaneId) && laneMap.has(a.toLaneId));
+    }
+
+    if (!showInferred) {
+      finalArcs = finalArcs.filter((a) => !a.inferred);
+      const activeLaneIds = new Set();
+      for (const a of finalArcs) {
+        activeLaneIds.add(a.fromLaneId);
+        activeLaneIds.add(a.toLaneId);
+      }
+      finalLanes = finalLanes.filter((l) => activeLaneIds.has(l.id) || (Array.isArray(l.ticks) && l.ticks.length > 0));
+    }
+
+    const inferredArcs = finalArcs.filter((a) => a.inferred).length;
+    const statedArcs = finalArcs.length - inferredArcs;
+
+    return {
+      startDate,
+      endDate,
+      focus,
+      lanes: finalLanes,
+      arcs: finalArcs,
+      needsInferred: false,
+      counts: {
+        totalLanes: finalLanes.length,
+        totalArcs: finalArcs.length,
+        statedArcs,
+        inferredArcs,
+      },
+    };
+  }
+
   // ------------------------------------------------------------------ Interactive State & Undo/Redo
 
   const _state = {
-    subMode: "focal", // "focal" | "paths"
+    subMode: "focal", // "focal" | "paths" | "timearcs"
     layout: "layers", // "layers" | "force" | "matrix"
     seedIds: [],
     expandedIds: [],
@@ -1180,13 +2387,28 @@
     layoutPos: {},
     pathFrom: "",
     pathTo: "",
+    pathAlign: "left", // "left" | "pivot"
+    timearcsFocus: "all", // "all" | "lineage" | "kev" | "lag" | "ai"
     pivotLens: "map",
     showTable: false,
+    combos: [],
+    openPortNodeId: null,
+    openPortFacetKey: null,
+    openPortSearch: "",
+    openClaimEdgeId: null,
   };
 
   let _undoStack = [];
   let _redoStack = [];
   let _lastMount = null;
+  let _pendingRestoreFocus = null;
+
+  function _clearOpenPopovers() {
+    _state.openPortNodeId = null;
+    _state.openPortFacetKey = null;
+    _state.openPortSearch = "";
+    _state.openClaimEdgeId = null;
+  }
 
   function _snapshot() {
     return {
@@ -1200,6 +2422,9 @@
       hiddenGrades: [..._state.hiddenGrades],
       pathFrom: _state.pathFrom,
       pathTo: _state.pathTo,
+      pathAlign: _state.pathAlign,
+      timearcsFocus: _state.timearcsFocus,
+      combos: _state.combos.map(_cloneCombo),
     };
   }
 
@@ -1214,6 +2439,10 @@
     _state.hiddenGrades = [...snap.hiddenGrades];
     _state.pathFrom = snap.pathFrom || "";
     _state.pathTo = snap.pathTo || "";
+    _state.pathAlign = snap.pathAlign === "pivot" ? "pivot" : "left";
+    _state.timearcsFocus = TIMEARCS_FOCUS_KEYS.includes(snap.timearcsFocus) ? snap.timearcsFocus : "all";
+    _state.combos = Array.isArray(snap.combos) ? snap.combos.map(_cloneCombo) : [];
+    _clearOpenPopovers();
   }
 
   function _pushUndo() {
@@ -1230,6 +2459,39 @@
     }
   }
 
+  function unpackComboSupernode(comboId, count = 5) {
+    const idx = _state.combos.findIndex((c) => c.id === comboId);
+    if (idx === -1) return { comboId, promotedIds: [], remainingCount: 0, removed: false };
+    _pushUndo();
+    const combo = _state.combos[idx];
+    const n = Math.max(1, Number(count || 5));
+    const promotedIds = combo.memberIds.slice(0, n);
+    const remainingIds = combo.memberIds.slice(n);
+    _state.seedIds = [...new Set(_state.seedIds.concat(promotedIds))];
+    let removed = false;
+    if (!remainingIds.length) {
+      _state.combos.splice(idx, 1);
+      _state.selectedIds = _state.selectedIds.filter((id) => id !== comboId);
+      removed = true;
+    } else {
+      combo.memberIds = remainingIds;
+      combo.gradeCounts = _recomputeGradeCounts(remainingIds, combo.memberGrades);
+      combo.label = `${remainingIds.length} ${_kindPlural(combo.neighborKind)}`;
+    }
+    _rerenderLast();
+    return { comboId, promotedIds, remainingCount: remainingIds.length, removed };
+  }
+
+  function _dissolveComboSupernode(comboId) {
+    const idx = _state.combos.findIndex((c) => c.id === comboId);
+    if (idx === -1) return false;
+    _pushUndo();
+    _state.combos.splice(idx, 1);
+    _state.selectedIds = _state.selectedIds.filter((id) => id !== comboId);
+    _rerenderLast();
+    return true;
+  }
+
   function setSeed(idOrIds) {
     const ids = Array.isArray(idOrIds)
       ? [...new Set(idOrIds.filter(Boolean).map(String))]
@@ -1240,19 +2502,23 @@
     _state.seedIds = ids;
     _state.expandedIds = [...ids];
     _state.collapsedIds = [];
+    _state.combos = [];
     _state.layoutPos = {};
+    _clearOpenPopovers();
     _rerenderLast();
   }
 
   function setLayout(layout) {
     if (layout !== "layers" && layout !== "force" && layout !== "matrix") return;
     _state.layout = layout;
+    _clearOpenPopovers();
     _rerenderLast();
   }
 
   function setSubMode(subMode) {
-    if (subMode !== "focal" && subMode !== "paths") return;
+    if (subMode !== "focal" && subMode !== "paths" && subMode !== "timearcs") return;
     _state.subMode = subMode;
+    _clearOpenPopovers();
     _rerenderLast();
   }
 
@@ -1260,6 +2526,7 @@
     if (!_undoStack.length) return false;
     _redoStack.push(_snapshot());
     _applySnapshot(_undoStack.pop());
+    _clearOpenPopovers();
     _rerenderLast();
     return true;
   }
@@ -1268,6 +2535,7 @@
     if (!_redoStack.length) return false;
     _undoStack.push(_snapshot());
     _applySnapshot(_redoStack.pop());
+    _clearOpenPopovers();
     _rerenderLast();
     return true;
   }
@@ -1292,6 +2560,249 @@
   function clearSelection() {
     _state.selectedIds = [];
     _rerenderLast();
+  }
+
+  function _buildPathNodeChips(node) {
+    const chips = [];
+    const m = node.meta || {};
+    if (node.isKev) chips.push(_chip("KEV", "is-kev"));
+    if (node.kind === "vuln") {
+      if (m.cvss != null && m.cvss !== "") chips.push(_chip(`CVSS ${m.cvss}`, "mono"));
+      if (m.epss != null && m.epss !== "") {
+        const epssNum = Number(m.epss);
+        if (Number.isFinite(epssNum)) {
+          const pct = Math.round(epssNum * (epssNum <= 1 ? 100 : 1));
+          chips.push(_chip(`EPSS ${pct}%`, "mono"));
+        }
+      }
+    } else if (node.kind === "package") {
+      if (m.ecosystem) chips.push(_chip(String(m.ecosystem)));
+      if (m.malicious) chips.push(_chip("malicious", "is-disputed"));
+    } else if (node.kind === "group") {
+      if (m.state) chips.push(_chip(String(m.state)));
+    }
+    if (node.attackCount > 0 && !HUB_TRANSIT_EXCLUDED_KINDS.has(node.kind)) {
+      chips.push(_chip(`${fmt.format(node.attackCount)} atk`, "mono"));
+    }
+    return chips;
+  }
+
+  function _computePivotColumns(scoredRoutes, maxCols) {
+    const bridgeCol = new Map();
+    for (const r of scoredRoutes) {
+      const len = r.nodes.length;
+      const shared = new Set(r.sharedBridgeIds || []);
+      for (let i = 1; i < len - 1; i++) {
+        const nid = r.nodes[i];
+        if (!shared.has(nid)) continue;
+        const prev = bridgeCol.get(nid);
+        if (prev === undefined || i > prev) {
+          bridgeCol.set(nid, Math.max(1, Math.min(maxCols - 2, i)));
+        }
+      }
+    }
+
+    return scoredRoutes.map((r) => {
+      const len = r.nodes.length;
+      if (len <= 1) return [0];
+      if (len === 2) return [0, maxCols - 1];
+      if (len >= maxCols) return r.nodes.map((_, i) => i);
+
+      const cols = new Array(len);
+      cols[0] = 0;
+      cols[len - 1] = maxCols - 1;
+      const shared = new Set(r.sharedBridgeIds || []);
+      // First pin any shared bridge nodes to their canonical slot while keeping strict ascending order.
+      for (let i = 1; i < len - 1; i++) {
+        if (shared.has(r.nodes[i]) && bridgeCol.has(r.nodes[i])) {
+          const target = bridgeCol.get(r.nodes[i]);
+          const minAllowed = i;
+          const maxAllowed = (maxCols - 1) - (len - 1 - i);
+          cols[i] = Math.max(minAllowed, Math.min(maxAllowed, target));
+        }
+      }
+      // Distribute remaining intermediate nodes evenly inside each unassigned gap.
+      let start = 0;
+      while (start < len - 1) {
+        let end = start + 1;
+        while (end < len - 1 && cols[end] === undefined) end++;
+        const gapCount = end - start - 1;
+        if (gapCount > 0) {
+          const span = cols[end] - cols[start];
+          for (let k = 1; k <= gapCount; k++) {
+            const ideal = Math.round(cols[start] + (span * k) / (gapCount + 1));
+            const minSlot = cols[start] + k;
+            const maxSlot = cols[end] - (gapCount - k + 1);
+            cols[start + k] = Math.max(minSlot, Math.min(maxSlot, ideal));
+          }
+        }
+        start = end;
+      }
+      return cols;
+    });
+  }
+
+  function _renderPathCardNode(node, isShared, slotCol, isPivot, store) {
+    const openNode = () => store.setInspector({ kind: node.kind, id: node.id, label: node.label });
+    const chips = _buildPathNodeChips(node);
+    const cardAttrs = {
+      class: `path-card-node net-fam-${node.family}${isShared ? " is-shared-bridge" : ""}`,
+      "data-node-id": node.id,
+      "data-col": String(slotCol),
+      role: "button",
+      tabindex: "0",
+      "aria-label": `${node.label} (${kindMeta(node.kind).label})${isShared ? ", shared bridge" : ""}`,
+      onclick: openNode,
+      onkeydown: _onActivateKey(openNode),
+    };
+    if (isPivot) cardAttrs.style = `grid-column: ${slotCol * 2 + 1};`;
+
+    return el("div", cardAttrs,
+      el("span", { class: "path-card-stripe", "aria-hidden": "true" }),
+      el("div", { class: "path-card-head" },
+        el("span", { class: "path-card-mono mono", text: node.monogram }),
+        el("span", { class: "path-card-kind", text: kindMeta(node.kind).label })
+      ),
+      el("div", { class: "path-card-title", text: node.label }),
+      chips.length ? el("div", { class: "path-card-chips" }, chips) : null,
+      isShared ? el("span", { class: "path-shared-badge", text: "⑂ Shared bridge" }) : null
+    );
+  }
+
+  function _renderPathConnector(step, fromCol, toCol, isPivot, store) {
+    const gs = gradeStyle(step.grade);
+    const openEdge = () => store.setInspector({
+      kind: "edge",
+      from: step.from,
+      to: step.to,
+      predicate: step.predicate,
+      grade: step.grade,
+      label: step.label,
+      claims: step.claims || [],
+    });
+    const attrs = {
+      class: `path-step-connector net-edge-${gs.style}${step.disputed ? " is-disputed" : ""}`,
+      "data-grade": step.grade,
+      "data-grade-style": gs.style,
+      "data-from": step.from,
+      "data-to": step.to,
+      role: "button",
+      tabindex: "0",
+      "aria-label": `${step.label || step.verb} (${gs.label}${step.disputed ? ", disputed" : ""})`,
+      onclick: openEdge,
+      onkeydown: _onActivateKey(openEdge),
+    };
+    if (isPivot) attrs.style = `grid-column: ${fromCol * 2 + 2} / ${toCol * 2 + 1};`;
+
+    return el("div", attrs,
+      el("span", {
+        class: "path-connector-label",
+        text: `${gs.glyph}${step.disputed ? " ⚡" : ""} ${step.verb}`,
+      }),
+      el("span", { class: "path-connector-track", "aria-hidden": "true" },
+        el("span", { class: `path-connector-line is-${gs.style}${step.disputed ? " is-disputed" : ""}` }),
+        el("span", { class: "path-connector-arrow", text: "→" })
+      )
+    );
+  }
+
+  function _renderPathMetrics(route) {
+    const wStyle = route.weakestStyle || gradeStyle(route.weakestGrade);
+    const hasExposure = route.maxEpss !== null || route.kevCount > 0;
+    const exposureParts = [];
+    if (route.maxEpss !== null) exposureParts.push(`${Math.round(route.maxEpss * 100)}% EPSS`);
+    if (route.kevCount > 0) exposureParts.push(`${route.kevCount} KEV`);
+    const exposureText = hasExposure ? exposureParts.join(" · ") : "–";
+
+    const conflictText = route.hasDisputed
+      ? `⚡ ${route.disputedSteps} disputed step${route.disputedSteps === 1 ? "" : "s"}`
+      : "Clean";
+
+    return el("div", { class: "path-metrics", role: "group", "aria-label": `Route ${route.rank} metrics` },
+      el("div", { class: "path-metric" },
+        el("span", { class: "path-metric-label", text: "Weakest Evidence" }),
+        el("span", { class: `path-metric-val grade-text-${wStyle.grade}`, text: `${wStyle.glyph} ${wStyle.label}` })
+      ),
+      el("div", { class: "path-metric" },
+        el("span", { class: "path-metric-label", text: "Incident Volume" }),
+        el("div", { class: "path-metric-bar-row" },
+          el("span", { class: "path-metric-val mono", text: fmt.format(route.incidentVolume) }),
+          el("span", { class: "path-sparkbar", "aria-hidden": "true" },
+            el("span", { class: "path-sparkbar-fill is-volume", style: `width: ${route.volumePct}%;` })
+          )
+        )
+      ),
+      el("div", { class: "path-metric" },
+        el("span", { class: "path-metric-label", text: "Peak Exposure" }),
+        el("div", { class: "path-metric-bar-row" },
+          el("span", { class: "path-metric-val mono", text: exposureText }),
+          route.maxEpss !== null
+            ? el("span", { class: "path-sparkbar", "aria-hidden": "true" },
+                el("span", { class: "path-sparkbar-fill is-exposure", style: `width: ${route.epssPct}%;` })
+              )
+            : null
+        )
+      ),
+      el("div", { class: "path-metric" },
+        el("span", { class: "path-metric-label", text: "Conflict Status" }),
+        el("span", { class: `path-metric-val${route.hasDisputed ? " is-disputed" : " is-clean"}`, text: conflictText })
+      )
+    );
+  }
+
+  function _renderPathProvenance(route, index, store) {
+    const claimLabel = `${route.claimCount} claim${route.claimCount === 1 ? "" : "s"}`;
+    const items = route.steps.map((step) => {
+      const gs = gradeStyle(step.grade);
+      const fromNode = index.nodes.get(step.from);
+      const toNode = index.nodes.get(step.to);
+      const fromLabel = fromNode ? fromNode.label : step.from;
+      const toLabel = toNode ? toNode.label : step.to;
+      const claims = Array.isArray(step.claims) ? step.claims : [];
+      const openEdge = () => store.setInspector({
+        kind: "edge",
+        from: step.from,
+        to: step.to,
+        predicate: step.predicate,
+        grade: step.grade,
+        label: step.label,
+        claims,
+      });
+
+      const claimRows = claims.length
+        ? el("ul", { class: "path-prov-claims" },
+            claims.map((c) => {
+              const parts = [
+                c.srcname || c.rule || "Source claim",
+                c.date ? String(c.date).slice(0, 10) : null,
+                c.rule && c.srcname ? `rule: ${c.rule}` : null,
+                c.note || null,
+              ].filter(Boolean);
+              return el("li", { class: "path-prov-claim", text: parts.join(" · ") });
+            })
+          )
+        : el("p", { class: "card-note path-prov-empty", text: "No attached source claims recorded." });
+
+      return el("li", { class: "path-prov-step" },
+        el("div", { class: "path-prov-step-head" },
+          el("span", { class: "path-prov-step-title", text: `${fromLabel} —${step.verb}→ ${toLabel}` }),
+          el("span", { class: `badge grade-${gs.grade}`, text: `${gs.glyph} ${gs.label}` }),
+          step.disputed ? el("span", { class: "badge path-conflict-chip is-disputed", text: "⚡ Disputed" }) : null,
+          el("button", {
+            type: "button",
+            class: "btn btn-ghost btn-sm path-prov-inspect-btn",
+            text: "Inspect edge →",
+            onclick: openEdge,
+          })
+        ),
+        claimRows
+      );
+    });
+
+    return el("details", { class: "path-provenance" },
+      el("summary", { text: `Show step provenance (${claimLabel})` }),
+      el("ol", { class: "path-prov-list" }, items)
+    );
   }
 
   function _renderPathsSection(index, store, onUpdate) {
@@ -1362,6 +2873,33 @@
       },
     });
 
+    const isPivot = _state.pathAlign === "pivot";
+    const setAlign = (next) => {
+      const normalized = next === "pivot" ? "pivot" : "left";
+      if (_state.pathAlign === normalized) return;
+      _pushUndo();
+      _state.pathAlign = normalized;
+      onUpdate();
+    };
+    const alignSwitch = el("div", { class: "path-align-switch segmented", role: "group", "aria-label": "Route alignment" },
+      el("button", {
+        type: "button",
+        class: `path-align-btn${!isPivot ? " is-active" : ""}`,
+        "data-align": "left",
+        "aria-pressed": String(!isPivot),
+        text: "Left-Aligned",
+        onclick: () => setAlign("left"),
+      }),
+      el("button", {
+        type: "button",
+        class: `path-align-btn${isPivot ? " is-active" : ""}`,
+        "data-align": "pivot",
+        "aria-pressed": String(isPivot),
+        text: "Pivot-Aligned",
+        onclick: () => setAlign("pivot"),
+      })
+    );
+
     const presetRow = presets.length
       ? el("div", { class: "path-presets", role: "group", "aria-label": "Curated path presets" },
           el("span", { class: "kpi-label", text: "Presets" }),
@@ -1388,107 +2926,94 @@
         el("label", { class: "path-field" }, el("span", { class: "scope-label", text: "To (B)" }), toSelect),
         findBtn
       ),
-      presetRow,
-      el("p", { class: "card-note", text: "Searches up to 5 hops for up to 3 diverse routes. Broad taxonomy hubs (country, category, vendor, size-band) are excluded from intermediate transit hops." })
+      el("div", { class: "path-controls-meta" },
+        presetRow || el("span", null),
+        alignSwitch
+      ),
+      el("p", { class: "card-note", text: "Searches up to 5 hops for up to 5 ranked diverse routes. Broad taxonomy hubs (country, category, vendor, size-band) are excluded from intermediate transit hops." })
     );
 
     const resultParts = [];
     if (_state.pathFrom && _state.pathTo && _state.pathFrom !== _state.pathTo) {
       const res = findCausalPaths(index, _state.pathFrom, _state.pathTo, {
         maxHops: MAX_PATH_HOPS,
-        maxRoutes: MAX_PATH_ROUTES,
+        maxRoutes: 5,
         hiddenGrades: _state.hiddenGrades,
       });
 
       if (res.routes.length) {
-        const cards = res.routes.map((route, rIdx) => {
+        const scored = scorePathfinderRoutes(index, res.routes);
+        const maxCols = Math.max(2, ...scored.map((r) => r.nodes.length));
+        const pivotColsByRoute = isPivot ? _computePivotColumns(scored, maxCols) : null;
+
+        const cards = scored.map((route, rIdx) => {
           const wStyle = route.weakestStyle || gradeStyle(route.weakestGrade);
-          const svgW = Math.max(540, route.nodes.length * 165);
-          const svgH = 128;
-          const rSvg = svgEl("svg", {
-            class: "path-route-svg",
-            viewBox: `0 0 ${svgW} ${svgH}`,
-            role: "img",
-            "aria-label": `Route ${rIdx + 1}: ${route.hops} hops, weakest evidence ${wStyle.label}`,
-          });
+          const sharedSet = new Set(route.sharedBridgeIds || []);
+          const colSlots = isPivot ? pivotColsByRoute[rIdx] : route.nodes.map((_, i) => i);
 
-          const stepX = (svgW - 140) / Math.max(1, route.nodes.length - 1);
-          route.steps.forEach((step, sIdx) => {
-            const x1 = 70 + sIdx * stepX;
-            const x2 = 70 + (sIdx + 1) * stepX;
-            const gs = gradeStyle(step.grade);
-            const openRouteEdge = () => store.setInspector({
-              kind: "edge",
-              from: step.from,
-              to: step.to,
-              predicate: step.predicate,
-              grade: step.grade,
-              label: step.label,
-              claims: step.claims,
-            });
-            const line = svgEl("line", {
-              class: `net-edge net-edge-${gs.style}${step.disputed ? " is-disputed" : ""}`,
-              x1: String(x1),
-              y1: "54",
-              x2: String(x2),
-              y2: "54",
-              "stroke-dasharray": gs.dasharray,
-              "data-grade": step.grade,
-              "data-grade-style": gs.style,
-              "data-from": step.from,
-              "data-to": step.to,
-              role: "button",
-              tabindex: "0",
-              "aria-label": `${step.label || step.verb} (${gs.label}${step.disputed ? ", disputed" : ""})`,
-              onclick: openRouteEdge,
-              onkeydown: _onActivateKey(openRouteEdge),
-            });
-            rSvg.appendChild(line);
-            rSvg.appendChild(svgEl("text", {
-              x: String((x1 + x2) / 2),
-              y: "38",
-              "text-anchor": "middle",
-              "font-size": "12",
-              class: "path-step-verb",
-              text: `${gs.glyph}${step.disputed ? "!" : ""} ${step.verb}`,
-            }));
-          });
-
+          const stripItems = [];
           route.nodes.forEach((nid, nIdx) => {
-            const n = index.nodes.get(nid) || { id: nid, kind: "attack", family: "context", monogram: "?", label: nid };
-            const cx = 70 + nIdx * stepX;
-            const openRouteNode = () => store.setInspector({ kind: n.kind, id: n.id, label: n.label });
-            const ng = svgEl("g", {
-              class: `net-node net-fam-${n.family}`,
-              transform: `translate(${cx},54)`,
-              "data-node-id": n.id,
-              role: "button",
-              tabindex: "0",
-              "aria-label": `${n.label} (${n.kind})`,
-              onclick: openRouteNode,
-              onkeydown: _onActivateKey(openRouteNode),
-            });
-            ng.appendChild(svgEl("circle", { r: "15", class: "net-node-circle" }));
-            ng.appendChild(svgEl("text", { y: "4", "text-anchor": "middle", "font-size": "12", class: "mono net-node-glyph", text: n.monogram }));
-            ng.appendChild(svgEl("text", { y: "34", "text-anchor": "middle", "font-size": "12", class: "net-node-label", text: _shortLabel(n.label, 18) }));
-            rSvg.appendChild(ng);
+            const n = index.nodes.get(nid) || { id: nid, kind: "attack", family: "context", monogram: "?", label: nid, meta: {} };
+            const isShared = nIdx > 0 && nIdx < route.nodes.length - 1 && sharedSet.has(n.id);
+            stripItems.push(_renderPathCardNode(n, isShared, colSlots[nIdx], isPivot, store));
+            if (nIdx < route.steps.length) {
+              stripItems.push(_renderPathConnector(route.steps[nIdx], colSlots[nIdx], colSlots[nIdx + 1], isPivot, store));
+            }
           });
 
-          const stepSummary = route.steps.map((s) => `${s.from} —${s.verb}→ ${s.to} (${s.grade})`).join(" · ");
-          return el("article", { class: "path-route-card card" },
+          const stripAttrs = {
+            class: `path-strip${isPivot ? " is-pivot-aligned" : ""}`,
+            role: "group",
+            "aria-label": `Route ${route.rank} pathway strip`,
+          };
+          if (isPivot) {
+            stripAttrs.style = `--path-cols: ${maxCols}; grid-template-columns: repeat(${Math.max(1, maxCols * 2 - 1)}, minmax(0, auto));`;
+          }
+
+          const openCanvasBtn = el("button", {
+            type: "button",
+            class: "btn btn-ghost btn-sm path-open-canvas-btn",
+            text: "Open Route on Card Canvas →",
+            onclick: () => {
+              _pushUndo();
+              _state.subMode = "focal";
+              _state.seedIds = [...route.nodes];
+              _state.expandedIds = [];
+              _state.collapsedIds = [];
+              _state.combos = [];
+              _state.layoutPos = {};
+              _clearOpenPopovers();
+              onUpdate();
+            },
+          });
+
+          return el("article", { class: "path-route-card card", "data-rank": String(route.rank) },
             el("div", { class: "path-route-head" },
-              el("h3", { text: `Route ${rIdx + 1} · ${route.hops} hop${route.hops === 1 ? "" : "s"}` }),
-              el("span", {
-                class: `badge grade-${wStyle.grade} path-weakest-badge`,
-                "data-grade-style": wStyle.style,
-                text: `${wStyle.glyph} Weakest link: ${wStyle.label}`,
-              })
+              el("div", { class: "path-route-head-main" },
+                el("span", { class: "badge mono path-rank-badge", text: `#${route.rank}` }),
+                el("h3", { text: `Route ${route.rank} · ${route.hops} hop${route.hops === 1 ? "" : "s"}` }),
+                el("span", {
+                  class: `badge grade-${wStyle.grade} path-weakest-badge`,
+                  "data-grade-style": wStyle.style,
+                  text: `${wStyle.glyph} Weakest link: ${wStyle.label}`,
+                }),
+                el("span", {
+                  class: `badge path-conflict-chip${route.hasDisputed ? " is-disputed" : " is-clean"}`,
+                  text: route.hasDisputed
+                    ? `⚡ Disputed (${route.disputedSteps})`
+                    : "Clean",
+                })
+              ),
+              openCanvasBtn
             ),
-            el("div", { class: "viz-svg-wrap" }, rSvg),
-            el("p", { class: "card-note mono path-step-text", text: stepSummary })
+            el("div", { class: "path-strip-wrap" },
+              el("div", stripAttrs, stripItems)
+            ),
+            _renderPathMetrics(route),
+            _renderPathProvenance(route, index, store)
           );
         });
-        resultParts.push(el("div", { class: "path-routes" }, cards));
+        resultParts.push(el("div", { class: `path-routes${isPivot ? " is-pivot-aligned" : ""}` }, cards));
       } else if (res.frontier) {
         const blockedList = res.frontier.blockedHubClasses.length
           ? res.frontier.blockedHubClasses.join(", ")
@@ -1502,10 +3027,901 @@
         );
       }
     } else {
-      resultParts.push(el("div", { class: "empty-state", text: "Choose two distinct entities above or pick a curated preset to trace up to 3 diverse routes." }));
+      resultParts.push(el("div", { class: "empty-state", text: "Choose two distinct entities above or pick a curated preset to trace up to 5 ranked diverse routes." }));
     }
 
     return el("div", { class: "path-workspace" }, controls, resultParts);
+  }
+
+  // ------------------------------------------------------------------ Knowledge Cards & Port Popover
+
+  function _shortPurl(purl) {
+    const s = String(purl || "").replace(/^pkg:/, "");
+    return s.length > 26 ? s.slice(0, 25) + "…" : s;
+  }
+
+  function _chip(text, cls = "") {
+    return el("span", { class: `net-chip${cls ? " " + cls : ""}`, text });
+  }
+
+  function _buildCardBadges(node) {
+    const badges = [];
+    if (node.isOverflow || node.isCluster) return badges;
+    if (node.isKev) badges.push(_chip("KEV", "is-kev"));
+    if (node.disputed || (node.meta && node.meta.disputed)) badges.push(_chip("⚡ Disputed", "is-disputed"));
+    if (node.inferred) badges.push(_chip("◇ Inferred", "is-inferred"));
+    else if (node.grade && node.kind === "attack") {
+      const gs = gradeStyle(node.grade);
+      badges.push(_chip(gs.glyph, `grade-${gs.grade}`));
+    }
+    return badges;
+  }
+
+  function _buildCardChips(node, dict) {
+    const chips = [];
+    const extras = [];
+    const m = node.meta || {};
+
+    if (node.kind === "group") {
+      if (node.attackCount) chips.push(_chip(`${fmt.format(node.attackCount)} atk`, "mono"));
+      if (m.state) chips.push(_chip(String(m.state)));
+      if (Array.isArray(m.aliases) && m.aliases.length) chips.push(_chip(`${m.aliases.length} alias${m.aliases.length === 1 ? "" : "es"}`));
+      if (Array.isArray(m.rebrandOf) && m.rebrandOf.length) chips.push(_chip("rebrand", "is-rebrand"));
+      if (m.first || m.last) extras.push(_chip(`${m.first || "?"}–${m.last || "present"}`, "mono"));
+    } else if (node.kind === "vuln") {
+      if (m.cvss != null && m.cvss !== "") chips.push(_chip(`CVSS ${m.cvss}`, "mono"));
+      if (m.epss != null && m.epss !== "") {
+        const epssNum = Number(m.epss);
+        if (Number.isFinite(epssNum)) {
+          const pct = Math.round(epssNum * (epssNum <= 1 ? 100 : 1));
+          chips.push(_chip(`EPSS ${pct}%`, "mono"));
+        }
+      }
+      if (node.attackCount) chips.push(_chip(`${fmt.format(node.attackCount)} atk`, "mono"));
+      if (m.vendor || m.product) extras.push(_chip([m.vendor, m.product].filter(Boolean).join(" / ")));
+    } else if (node.kind === "package") {
+      if (m.ecosystem) chips.push(_chip(String(m.ecosystem)));
+      if (m.malicious) chips.push(_chip("malicious", "is-disputed"));
+      if (m.cveCount) chips.push(_chip(`${m.cveCount} CVE`, "mono"));
+      if (m.purl) extras.push(_chip(_shortPurl(m.purl), "mono"));
+    } else if (node.kind === "attack") {
+      if (m.date) chips.push(_chip(String(m.date).slice(0, 10), "mono"));
+      if (m.sector) chips.push(_chip(dictLabel(m.sector, dict)));
+      if (m.country) chips.push(_chip(String(m.country)));
+      if (node.grade) {
+        const gs = gradeStyle(node.grade);
+        extras.push(_chip(`${gs.glyph} ${gs.label}`, `grade-${gs.grade}`));
+      }
+      if (m.disputedCount) extras.push(_chip(`⚡ ${m.disputedCount} disputed`, "is-disputed"));
+    } else if (node.kind === "technique" || node.kind === "mitigation" || node.kind === "software") {
+      if (m.mitreId) chips.push(_chip(String(m.mitreId), "mono"));
+      if (Array.isArray(m.tactics) && m.tactics.length) extras.push(_chip(m.tactics.slice(0, 2).join(", ")));
+      if (node.attackCount) chips.push(_chip(`${fmt.format(node.attackCount)} atk`, "mono"));
+      else if (node.degree) chips.push(_chip(`${node.degree} links`, "mono"));
+    } else if (node.kind === "campaign") {
+      if (node.attackCount) chips.push(_chip(`${fmt.format(node.attackCount)} atk`, "mono"));
+      if (m.first || m.last) extras.push(_chip(`${m.first || "?"}–${m.last || "?"}`, "mono"));
+    } else if (node.kind === "sector" || node.kind === "country" || node.kind === "entry" || node.kind === "ai_role" || node.kind === "directing-party" || node.kind === "weakness" || node.kind === "category") {
+      if (node.attackCount) chips.push(_chip(`${fmt.format(node.attackCount)} atk`, "mono"));
+      if (node.degree) extras.push(_chip(`${node.degree} links`, "mono"));
+    }
+    return { chips, extras };
+  }
+
+  function _renderPortPopover(node, p, index, opts, onClose, onAddIds, onCreateCombo, width, height) {
+    const facets = getPredicatePorts(index, node.id, {
+      hiddenFamilies: opts.hiddenFamilies,
+      hiddenGrades: opts.hiddenGrades,
+      includedIds: opts.includedIds,
+    });
+    const popW = 296;
+    const sx = p.x * _state.zoom + _state.panX;
+    const sy = p.y * _state.zoom + _state.panY;
+    const halfW = (CARD_W / 2) * _state.zoom;
+    const halfH = (CARD_H / 2) * _state.zoom;
+    const rawLeft = sx + halfW + 10;
+    const popLeft = rawLeft + popW > width ? Math.max(8, sx - halfW - popW - 10) : Math.max(8, rawLeft);
+    const popTop = Math.max(8, Math.min(Math.max(8, height - 260), sy - halfH));
+
+    const closeAndFocus = (evt) => {
+      if (evt && evt.stopPropagation) evt.stopPropagation();
+      onClose();
+    };
+
+    const facetEls = facets.map((facet) => {
+      const isOpen = _state.openPortFacetKey === facet.key;
+      const facetBtn = el("button", {
+        type: "button",
+        class: `net-port-facet${isOpen ? " is-active" : ""}`,
+        "data-facet-key": facet.key,
+        "data-predicate": facet.predicate,
+        "data-direction": facet.direction,
+        "aria-expanded": String(isOpen),
+        onclick: (evt) => {
+          if (evt && evt.stopPropagation) evt.stopPropagation();
+          _state.openPortFacetKey = isOpen ? null : facet.key;
+          _state.openPortSearch = "";
+          if (opts.onRerender) opts.onRerender();
+        },
+      },
+        el("span", { class: "net-port-facet-label", text: facet.label }),
+        el("span", { class: "net-port-facet-count mono", text: `${facet.totalCount}` + (facet.hiddenCount < facet.totalCount ? ` (${facet.hiddenCount} hidden)` : "") })
+      );
+
+      if (!isOpen) return el("div", { class: "net-port-facet-item" }, facetBtn);
+
+      const listEl = el("div", { class: "net-port-neighbors" });
+      const buildNeighborRows = (qStr) => {
+        const q = String(qStr || "").trim().toLowerCase();
+        const matched = q
+          ? facet.neighbors.filter((nb) => nb.label.toLowerCase().includes(q) || nb.id.toLowerCase().includes(q))
+          : facet.neighbors;
+        const rows = matched.slice(0, 20).map((nb) =>
+          el("div", { class: "net-port-neighbor", "data-neighbor-id": nb.id },
+            el("span", { class: "net-port-neighbor-label", text: nb.label }),
+            el("button", {
+              type: "button",
+              class: "btn btn-ghost btn-sm net-port-add-one",
+              "data-neighbor-id": nb.id,
+              disabled: !nb.hidden,
+              text: nb.hidden ? "+ Add" : "Shown",
+              onclick: (evt) => {
+                if (evt && evt.stopPropagation) evt.stopPropagation();
+                onAddIds([nb.id]);
+              },
+            })
+          )
+        );
+        if (!rows.length) rows.push(el("p", { class: "card-note net-port-empty", text: "No matching links." }));
+        listEl.replaceChildren(...rows);
+      };
+
+      const searchInput = el("input", {
+        type: "search",
+        class: "net-port-search",
+        "aria-label": `Filter ${facet.label}`,
+        placeholder: "Filter links…",
+        value: _state.openPortSearch || "",
+        oninput: (evt) => {
+          _state.openPortSearch = (evt && evt.target && evt.target.value) || "";
+          buildNeighborRows(_state.openPortSearch);
+        },
+        onclick: (evt) => { if (evt && evt.stopPropagation) evt.stopPropagation(); },
+      });
+      buildNeighborRows(_state.openPortSearch);
+
+      const hiddenTop5 = facet.neighbors.filter((nb) => nb.hidden).slice(0, 5).map((nb) => nb.id);
+      const batchActions = el("div", { class: "net-port-batch" },
+        el("button", {
+          type: "button",
+          class: "btn btn-sm net-port-add-top5",
+          disabled: hiddenTop5.length === 0,
+          text: "+ Add top 5 by DOI",
+          onclick: (evt) => {
+            if (evt && evt.stopPropagation) evt.stopPropagation();
+            if (hiddenTop5.length) onAddIds(hiddenTop5);
+          },
+        }),
+        facet.totalCount >= 3
+          ? el("button", {
+              type: "button",
+              class: "btn btn-sm net-port-create-combo",
+              text: `+ Combo (${facet.totalCount})`,
+              onclick: (evt) => {
+                if (evt && evt.stopPropagation) evt.stopPropagation();
+                if (onCreateCombo) onCreateCombo(facet);
+              },
+            })
+          : null
+      );
+
+      return el("div", { class: "net-port-facet-item is-open" },
+        facetBtn,
+        el("div", { class: "net-port-facet-body" }, searchInput, batchActions, listEl)
+      );
+    });
+
+    return el("div", {
+      class: "net-port-popover",
+      role: "dialog",
+      "aria-label": `Links from ${node.label}`,
+      "data-node-id": node.id,
+      style: `--pop-left: ${Math.round(popLeft)}px; --pop-top: ${Math.round(popTop)}px; --pop-width: ${popW}px;`,
+      onmousedown: (evt) => { if (evt && evt.stopPropagation) evt.stopPropagation(); },
+      onclick: (evt) => { if (evt && evt.stopPropagation) evt.stopPropagation(); },
+      onkeydown: (evt) => {
+        if (evt && evt.key === "Escape") {
+          if (typeof evt.preventDefault === "function") evt.preventDefault();
+          if (typeof evt.stopPropagation === "function") evt.stopPropagation();
+          onClose();
+        }
+      },
+    },
+      el("div", { class: "net-port-head" },
+        el("strong", { text: `Links · ${node.label}` }),
+        el("button", {
+          type: "button",
+          class: "btn btn-ghost btn-sm net-port-close",
+          "aria-label": "Close links menu",
+          text: "×",
+          onclick: closeAndFocus,
+        })
+      ),
+      facetEls.length
+        ? el("div", { class: "net-port-list" }, facetEls)
+        : el("p", { class: "card-note", text: "No visible links under active filters." })
+    );
+  }
+
+  function _renderClaimQuickCard(edge, mx, my, onClose, onInspect, width, height) {
+    const gs = gradeStyle(edge.grade);
+    const claims = Array.isArray(edge.claims) ? edge.claims : [];
+    const statedCount = Number.isFinite(edge.statedCount)
+      ? edge.statedCount
+      : claims.filter((c) => String(c.g || "").toLowerCase() !== "inferred").length;
+    const inferredCount = Number.isFinite(edge.inferredCount)
+      ? edge.inferredCount
+      : claims.filter((c) => String(c.g || "").toLowerCase() === "inferred").length;
+
+    const qcW = 280;
+    const sx = mx * _state.zoom + _state.panX;
+    const sy = my * _state.zoom + _state.panY;
+    const viewW = Math.min(width, Math.max(320, width));
+    const viewH = Math.max(240, height);
+    const left = Math.max(8, Math.min(Math.max(8, viewW - qcW - 8), Math.round(sx - qcW / 2)));
+    const top = Math.max(8, Math.min(Math.max(8, viewH - 200), Math.round(sy + 18)));
+
+    const sampleItems = claims.slice(0, 3).map((c) => {
+      const cGrade = String(c.g || "claimed").toLowerCase();
+      const sourceLabel = c.srcname || (c.rule ? `rule:${c.rule}` : "Source claim");
+      const metaParts = [sourceLabel, c.date ? String(c.date).slice(0, 10) : ""].filter(Boolean);
+      return el("li", { class: `net-claim-sample${cGrade === "inferred" ? " is-inferred" : ""}` },
+        el("span", { class: `grade-${cGrade}`, text: `${CKG.gradeGlyph(cGrade)} ` }),
+        el("span", { text: metaParts.join(" · ") })
+      );
+    });
+
+    return el("div", {
+      class: "net-claim-quickcard",
+      role: "dialog",
+      "aria-label": `Claims for ${edge.label}`,
+      "data-edge-id": edge.id,
+      style: `--pop-left: ${left}px; --pop-top: ${top}px; --pop-width: ${qcW}px;`,
+      onmousedown: (evt) => { if (evt && evt.stopPropagation) evt.stopPropagation(); },
+      onclick: (evt) => { if (evt && evt.stopPropagation) evt.stopPropagation(); },
+      onkeydown: (evt) => {
+        if (evt && evt.key === "Escape") {
+          if (typeof evt.preventDefault === "function") evt.preventDefault();
+          if (typeof evt.stopPropagation === "function") evt.stopPropagation();
+          onClose();
+        }
+      },
+    },
+      el("div", { class: "net-claim-qc-head" },
+        el("strong", { text: `${gs.glyph} ${edge.verbFwd || edge.predicate}` }),
+        el("button", {
+          type: "button",
+          class: "btn btn-ghost btn-sm net-claim-qc-close",
+          "aria-label": "Close claim summary",
+          text: "×",
+          onclick: (evt) => {
+            if (evt && evt.stopPropagation) evt.stopPropagation();
+            onClose();
+          },
+        })
+      ),
+      el("div", { class: "net-claim-qc-counts" },
+        el("span", { class: "net-chip mono", text: `${statedCount} stated` }),
+        inferredCount > 0 ? el("span", { class: "net-chip is-inferred mono", text: `◇ ${inferredCount} inferred` }) : null,
+        edge.disputed ? el("span", { class: "net-chip is-disputed", text: "⚡ disputed" }) : null
+      ),
+      sampleItems.length
+        ? el("ul", { class: "net-claim-qc-list" }, sampleItems)
+        : el("p", { class: "card-note", text: "Summary link — open Inspector for full claim provenance." }),
+      el("button", {
+        type: "button",
+        class: "btn btn-sm net-claim-open-inspector",
+        text: "Open full dossier in Inspector →",
+        onclick: (evt) => {
+          if (evt && evt.stopPropagation) evt.stopPropagation();
+          onInspect();
+        },
+      })
+    );
+  }
+
+  // ------------------------------------------------------------------ TimeArcs UI
+
+  const TIMEARCS_FOCUS_SPECS = Object.freeze([
+    { key: "all", label: "All Causal Arcs" },
+    { key: "lineage", label: "Actor Lineage" },
+    { key: "kev", label: "KEV Velocity" },
+    { key: "lag", label: "Leak → Regulator Lag ◇" },
+    { key: "ai", label: "AI Emergence" },
+  ]);
+
+  function _activateOnKey(evt, fn) {
+    if (!evt) return;
+    if (evt.key === "Enter" || evt.key === " ") {
+      if (evt.preventDefault) evt.preventDefault();
+      fn();
+    }
+  }
+
+  function _buildTimeArcsCsv(model) {
+    const headers = [
+      "record_type",
+      "lens",
+      "id",
+      "from_label",
+      "predicate",
+      "to_label",
+      "from_date",
+      "to_date",
+      "lag_days",
+      "grade",
+      "inferred",
+      "rule",
+      "attack_count",
+    ];
+    const laneById = new Map(model.lanes.map((l) => [l.id, l]));
+    const rows = [];
+    for (const lane of model.lanes) {
+      rows.push([
+        "lane",
+        lane.lens,
+        lane.synthetic ? "" : lane.id,
+        lane.label,
+        "",
+        "",
+        lane.firstDate || "",
+        lane.lastDate || "",
+        "",
+        "",
+        "false",
+        "",
+        lane.attackCount,
+      ]);
+    }
+    for (const arc of model.arcs) {
+      const fromLane = laneById.get(arc.fromLaneId);
+      const toLane = laneById.get(arc.toLaneId);
+      rows.push([
+        "arc",
+        arc.lens,
+        arc.id,
+        fromLane ? fromLane.label : (arc.fromEntityId || ""),
+        arc.predicate,
+        toLane ? toLane.label : (arc.toEntityId || ""),
+        arc.fromDate || "",
+        arc.toDate || "",
+        arc.lagDays != null ? arc.lagDays : "",
+        arc.grade,
+        arc.inferred ? "true" : "false",
+        arc.rule || "",
+        "",
+      ]);
+    }
+    return toCsv(headers, rows);
+  }
+
+  function _renderTimeArcsSvg(model, store) {
+    const lanes = model.lanes;
+    const arcs = model.arcs;
+    const laneW = 304;
+    const plotW = 820;
+    const padRight = 44;
+    const headerH = 44;
+    const pitch = 40;
+    const padBottom = 28;
+    const totalW = laneW + plotW + padRight;
+    const totalH = headerH + lanes.length * pitch + padBottom;
+
+    const startMs = Date.parse(`${model.startDate}T00:00:00Z`);
+    const endMs = Date.parse(`${model.endDate}T00:00:00Z`);
+    const spanMs = Math.max(86400000, endMs - startMs);
+
+    const xOfDate = (iso) => {
+      const t = iso ? Date.parse(`${String(iso).slice(0, 10)}T00:00:00Z`) : NaN;
+      const clamped = Number.isNaN(t) ? startMs : Math.max(startMs, Math.min(endMs, t));
+      return laneW + ((clamped - startMs) / spanMs) * plotW;
+    };
+
+    const startYear = Number(model.startDate.slice(0, 4)) || 2020;
+    const endYear = Number(model.endDate.slice(0, 4)) || 2026;
+    const yearEls = [];
+    for (let yr = startYear; yr <= endYear; yr++) {
+      const x = xOfDate(`${yr}-01-01`);
+      yearEls.push(
+        svgEl("line", {
+          class: "timearcs-gridline",
+          x1: x,
+          y1: headerH - 8,
+          x2: x,
+          y2: totalH - padBottom + 6,
+        }),
+        svgEl("text", {
+          class: "timearcs-year-label",
+          x: x,
+          y: 22,
+          "text-anchor": "middle",
+          text: String(yr),
+        })
+      );
+    }
+
+    const laneY = new Map();
+    const laneById = new Map();
+    lanes.forEach((l, idx) => {
+      laneY.set(l.id, headerH + idx * pitch + pitch / 2);
+      laneById.set(l.id, l);
+    });
+
+    const maxTick = Math.max(1, ...lanes.flatMap((l) => (l.ticks || []).map((t) => Number(t.count || 0))));
+    const laneNodes = [];
+    const arcNodes = [];
+
+    const setSpotlight = (activeLaneId) => {
+      if (!activeLaneId) {
+        for (const elNode of laneNodes) {
+          elNode.classList.remove("is-spotlight", "is-dimmed");
+        }
+        for (const elArc of arcNodes) {
+          elArc.classList.remove("is-spotlight", "is-dimmed");
+        }
+        return;
+      }
+      const connected = new Set([activeLaneId]);
+      for (const a of arcs) {
+        if (a.fromLaneId === activeLaneId) connected.add(a.toLaneId);
+        if (a.toLaneId === activeLaneId) connected.add(a.fromLaneId);
+      }
+      for (const elNode of laneNodes) {
+        const lid = elNode.getAttribute("data-lane-id");
+        elNode.classList.toggle("is-spotlight", connected.has(lid));
+        elNode.classList.toggle("is-dimmed", !connected.has(lid));
+      }
+      for (const elArc of arcNodes) {
+        const hit = elArc.getAttribute("data-from-lane") === activeLaneId
+          || elArc.getAttribute("data-to-lane") === activeLaneId;
+        elArc.classList.toggle("is-spotlight", hit);
+        elArc.classList.toggle("is-dimmed", !hit);
+      }
+    };
+
+    const arcLayerChildren = [];
+    for (const arc of arcs) {
+      const y1 = laneY.get(arc.fromLaneId);
+      const y2 = laneY.get(arc.toLaneId);
+      if (y1 == null || y2 == null) continue;
+      const x1 = xOfDate(arc.fromDate || model.startDate);
+      const x2 = xOfDate(arc.toDate || arc.fromDate || model.endDate);
+      const dy = Math.abs(y2 - y1);
+      const dx = x2 - x1;
+      let d;
+      let midX;
+      let midY;
+      if (dy < 1) {
+        const lift = Math.max(18, Math.min(44, Math.abs(dx) * 0.25 + 18));
+        d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${(y1 - lift).toFixed(1)}, ${x2.toFixed(1)} ${(y2 - lift).toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+        midX = (x1 + x2) / 2;
+        midY = y1 - lift * 0.75;
+      } else {
+        const bulge = Math.max(26, Math.min(92, dy * 0.32 + Math.abs(dx) * 0.08));
+        const dir = x2 >= x1 ? 1 : -1;
+        const c1x = Math.min(totalW - 12, Math.max(laneW + 4, x1 + bulge * dir * 0.65));
+        const c2x = Math.min(totalW - 12, Math.max(laneW + 4, x2 + bulge * dir * 0.65));
+        d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${c1x.toFixed(1)} ${y1.toFixed(1)}, ${c2x.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+        midX = (x1 + 3 * c1x + 3 * c2x + x2) / 8;
+        midY = (y1 + y2) / 2;
+      }
+
+      const gs = gradeStyle(arc.grade);
+      const fromLane = laneById.get(arc.fromLaneId);
+      const toLane = laneById.get(arc.toLaneId);
+      const hasSyntheticEndpoint = arc.fromEntityId === null || arc.toEntityId === null;
+      const lagTxt = arc.lagDays != null ? ` (${_formatLagShort(arc.lagDays)})` : "";
+      const tipText = `${fromLane ? fromLane.label : arc.fromLaneId} → ${toLane ? toLane.label : arc.toLaneId} · ${arc.predicate} · ${gs.glyph} ${gs.label}${lagTxt}${hasSyntheticEndpoint ? " (anonymous endpoint — not navigable)" : ""}`;
+      const openArc = () => {
+        if (hasSyntheticEndpoint) return;
+        store.setInspector({
+          kind: "edge",
+          from: arc.fromEntityId,
+          to: arc.toEntityId,
+          predicate: arc.predicate,
+          grade: arc.grade,
+          label: arc.label,
+          claims: arc.claims || [],
+        });
+      };
+
+      const arcAttrs = {
+        class: `timearcs-arc grade-${gs.grade}${arc.inferred ? " is-inferred" : ""}${hasSyntheticEndpoint ? " is-synthetic" : ""}`,
+        d,
+        fill: "none",
+        "data-arc-id": arc.id,
+        "data-from-lane": arc.fromLaneId,
+        "data-to-lane": arc.toLaneId,
+        "data-grade-style": gs.style,
+        "aria-label": tipText,
+        onmouseenter: (evt) => {
+          showTip(tipText, evt);
+          arcEl.classList.add("is-spotlight");
+        },
+        onmouseleave: () => {
+          hideTip();
+          arcEl.classList.remove("is-spotlight");
+        },
+      };
+      if (!hasSyntheticEndpoint) {
+        arcAttrs.role = "button";
+        arcAttrs.tabindex = "0";
+        arcAttrs.onclick = openArc;
+        arcAttrs.onkeydown = (evt) => _activateOnKey(evt, openArc);
+        arcAttrs.onfocus = () => arcEl.classList.add("is-spotlight");
+        arcAttrs.onblur = () => arcEl.classList.remove("is-spotlight");
+      }
+      if (gs.dasharray) arcAttrs["stroke-dasharray"] = gs.dasharray;
+      const arcEl = svgEl("path", arcAttrs);
+      arcNodes.push(arcEl);
+      arcLayerChildren.push(arcEl);
+
+      // Endpoint markers
+      arcLayerChildren.push(
+        svgEl("circle", {
+          class: `timearcs-arc-dot is-start grade-${gs.grade}`,
+          cx: x1.toFixed(1),
+          cy: y1.toFixed(1),
+          r: 3.5,
+          "aria-hidden": "true",
+        }),
+        svgEl("circle", {
+          class: `timearcs-arc-dot is-end grade-${gs.grade}`,
+          cx: x2.toFixed(1),
+          cy: y2.toFixed(1),
+          r: 3.5,
+          "aria-hidden": "true",
+        })
+      );
+
+      if (arc.inferred) {
+        arcLayerChildren.push(
+          svgEl("text", {
+            class: "timearcs-arc-glyph",
+            x: midX.toFixed(1),
+            y: (midY + 4).toFixed(1),
+            "text-anchor": "middle",
+            "aria-hidden": "true",
+            text: "◇",
+          })
+        );
+      }
+    }
+
+    const laneLayerChildren = [];
+    for (const lane of lanes) {
+      const y = laneY.get(lane.id);
+      const fm = FAMILY_META[lane.family] || FAMILY_META.context;
+      const spanStart = lane.firstDate ? xOfDate(lane.firstDate) : laneW;
+      const spanEnd = lane.lastDate ? xOfDate(lane.lastDate) : spanStart;
+      const spanW = Math.max(6, spanEnd - spanStart);
+      const displayLabel = _shortLabel(lane.label, 38);
+      const tipText = `${lane.label} · ${lane.monogram} · ${lane.attackCount} attack${lane.attackCount === 1 ? "" : "s"}${lane.firstDate ? ` · ${lane.firstDate}` : ""}${lane.lastDate && lane.lastDate !== lane.firstDate ? ` to ${lane.lastDate}` : ""}${lane.synthetic ? " (anonymous summary — not navigable)" : ""}`;
+      const openLane = () => {
+        if (lane.synthetic) return;
+        store.setInspector({ kind: lane.kind, id: lane.id, label: lane.label });
+      };
+
+      const tickEls = (lane.ticks || []).map((t) => {
+        const tx = xOfDate(`${t.ym}-15`);
+        const th = Math.max(5, Math.min(20, 4 + Math.round((Number(t.count || 0) / maxTick) * 16)));
+        return svgEl("rect", {
+          class: "timearcs-tick",
+          x: (tx - 2).toFixed(1),
+          y: (y - th / 2).toFixed(1),
+          width: 4,
+          height: th,
+          rx: 1.5,
+          fill: fm.color,
+          "aria-hidden": "true",
+        });
+      });
+
+      const laneAttrs = {
+        class: `timearcs-lane${lane.synthetic ? " is-synthetic" : ""}`,
+        "data-lane-id": lane.id,
+        "data-family": lane.family,
+        "aria-label": tipText,
+        onmouseenter: (evt) => {
+          showTip(tipText, evt);
+          setSpotlight(lane.id);
+        },
+        onmouseleave: () => {
+          hideTip();
+          setSpotlight(null);
+        },
+      };
+      if (!lane.synthetic) {
+        laneAttrs.role = "button";
+        laneAttrs.tabindex = "0";
+        laneAttrs.onclick = openLane;
+        laneAttrs.onkeydown = (evt) => _activateOnKey(evt, openLane);
+        laneAttrs.onfocus = () => setSpotlight(lane.id);
+        laneAttrs.onblur = () => setSpotlight(null);
+      }
+
+      const laneGroup = svgEl("g", laneAttrs,
+        svgEl("rect", {
+          class: "timearcs-lane-bg",
+          x: 0,
+          y: (y - pitch / 2 + 2).toFixed(1),
+          width: totalW,
+          height: pitch - 4,
+          rx: 4,
+        }),
+        svgEl("line", {
+          class: "timearcs-lane-guide",
+          x1: laneW,
+          y1: y.toFixed(1),
+          x2: laneW + plotW,
+          y2: y.toFixed(1),
+        }),
+        svgEl("circle", {
+          class: "timearcs-lane-dot",
+          cx: 16,
+          cy: y.toFixed(1),
+          r: 5,
+          fill: fm.color,
+          "aria-hidden": "true",
+        }),
+        svgEl("text", {
+          class: "timearcs-lane-mono",
+          x: 28,
+          y: (y + 4).toFixed(1),
+          text: lane.monogram,
+        }),
+        svgEl("text", {
+          class: "timearcs-lane-label",
+          x: 64,
+          y: (y + 4).toFixed(1),
+          text: displayLabel,
+        }),
+        svgEl("rect", {
+          class: "timearcs-span",
+          x: spanStart.toFixed(1),
+          y: (y - 3).toFixed(1),
+          width: spanW.toFixed(1),
+          height: 6,
+          rx: 3,
+          fill: fm.color,
+          "aria-hidden": "true",
+        }),
+        tickEls
+      );
+
+      laneNodes.push(laneGroup);
+      laneLayerChildren.push(laneGroup);
+    }
+
+    return svgEl("svg", {
+      class: "timearcs-svg",
+      viewBox: `0 0 ${totalW} ${totalH}`,
+      role: "img",
+      "aria-label": `TimeArcs temporal-causal swimlanes (${model.startDate.slice(0, 4)}–${model.endDate.slice(0, 4)}), ${lanes.length} swimlanes and ${arcs.length} causal arcs.`,
+    },
+      svgEl("g", { class: "timearcs-grid-layer" }, yearEls),
+      svgEl("g", { class: "timearcs-lane-layer" }, laneLayerChildren),
+      svgEl("g", { class: "timearcs-arc-layer" }, arcLayerChildren)
+    );
+  }
+
+  function _renderTimeArcsTableFallback(model, store) {
+    const laneById = new Map(model.lanes.map((l) => [l.id, l]));
+    return el("details", { class: "timearcs-table-fallback card" },
+      el("summary", { text: `Accessible Swimlane & Arc Table (${model.lanes.length} lanes · ${model.arcs.length} arcs)` }),
+      el("div", { class: "table-wrap" },
+        el("table", { class: "data" },
+          el("caption", { class: "sr-only", text: "Plotted TimeArcs swimlanes" }),
+          el("thead", null,
+            el("tr", null,
+              el("th", { scope: "col", text: "Swimlane" }),
+              el("th", { scope: "col", text: "Type" }),
+              el("th", { scope: "col", text: "Lens" }),
+              el("th", { scope: "col", text: "Active Span" }),
+              el("th", { scope: "col", text: "Attacks" }),
+              el("th", { scope: "col", text: "Action" })
+            )
+          ),
+          el("tbody", null,
+            model.lanes.map((lane) =>
+              el("tr", null,
+                el("td", { text: lane.label }),
+                el("td", { text: lane.monogram }),
+                el("td", { text: lane.lens }),
+                el("td", { text: lane.firstDate ? `${lane.firstDate} → ${lane.lastDate || lane.firstDate}` : "–" }),
+                el("td", { class: "mono", text: fmt.format(lane.attackCount || 0) }),
+                el("td", null,
+                  lane.synthetic
+                    ? el("span", { class: "card-note", text: "Anonymous" })
+                    : el("button", {
+                        type: "button",
+                        class: "btn btn-ghost btn-sm",
+                        text: "Inspect",
+                        onclick: () => store.setInspector({ kind: lane.kind, id: lane.id, label: lane.label }),
+                      })
+                )
+              )
+            )
+          )
+        )
+      ),
+      model.arcs.length
+        ? el("div", { class: "table-wrap" },
+            el("table", { class: "data" },
+              el("caption", { class: "sr-only", text: "Plotted TimeArcs causal arcs" }),
+              el("thead", null,
+                el("tr", null,
+                  el("th", { scope: "col", text: "From" }),
+                  el("th", { scope: "col", text: "Predicate" }),
+                  el("th", { scope: "col", text: "To" }),
+                  el("th", { scope: "col", text: "Window" }),
+                  el("th", { scope: "col", text: "Evidence" }),
+                  el("th", { scope: "col", text: "Action" })
+                )
+              ),
+              el("tbody", null,
+                model.arcs.map((arc) => {
+                  const gs = gradeStyle(arc.grade);
+                  const fromLane = laneById.get(arc.fromLaneId);
+                  const toLane = laneById.get(arc.toLaneId);
+                  const hasSyntheticEndpoint = arc.fromEntityId === null || arc.toEntityId === null;
+                  const winTxt = `${arc.fromDate || "–"} → ${arc.toDate || "–"}${arc.lagDays != null ? ` (${_formatLagShort(arc.lagDays)})` : ""}`;
+                  return el("tr", null,
+                    el("td", { text: fromLane ? fromLane.label : (arc.fromEntityId || "–") }),
+                    el("td", { text: arc.predicate }),
+                    el("td", { text: toLane ? toLane.label : (arc.toEntityId || "–") }),
+                    el("td", { class: "mono", text: winTxt }),
+                    el("td", { text: `${gs.glyph} ${gs.label}` }),
+                    el("td", null,
+                      hasSyntheticEndpoint
+                        ? el("span", { class: "card-note", text: "Anonymous link" })
+                        : el("button", {
+                            type: "button",
+                            class: "btn btn-ghost btn-sm",
+                            text: "Inspect",
+                            onclick: () => store.setInspector({
+                              kind: "edge",
+                              from: arc.fromEntityId,
+                              to: arc.toEntityId,
+                              predicate: arc.predicate,
+                              grade: arc.grade,
+                              label: arc.label,
+                              claims: arc.claims || [],
+                            }),
+                          })
+                    )
+                  );
+                })
+              )
+            )
+          )
+        : null
+    );
+  }
+
+  function _renderTimeArcsSection(index, data, filteredRows, store, onUpdate) {
+    const st = store.getState();
+    const model = buildTimeArcsModel(index, data, {
+      rows: filteredRows,
+      focus: _state.timearcsFocus,
+      showInferred: st.showInferred,
+      anchorDate: index.anchor,
+      maxLanes: 18,
+    });
+
+    const seedableIds = model.lanes
+      .filter((l) => !l.synthetic && l.id)
+      .map((l) => l.id)
+      .slice(0, 12);
+
+    const setFocus = (nextFocus) => {
+      const norm = TIMEARCS_FOCUS_KEYS.includes(nextFocus) ? nextFocus : "all";
+      if (_state.timearcsFocus === norm) return;
+      _pushUndo();
+      _state.timearcsFocus = norm;
+      onUpdate();
+    };
+
+    const focusSwitch = el("div", {
+      class: "timearcs-focus-switch segmented",
+      role: "group",
+      "aria-label": "TimeArcs focus lens",
+    }, TIMEARCS_FOCUS_SPECS.map((spec) => {
+      const active = _state.timearcsFocus === spec.key;
+      return el("button", {
+        type: "button",
+        class: `timearcs-focus-btn${active ? " is-active" : ""}`,
+        "data-focus": spec.key,
+        "aria-pressed": String(active),
+        text: spec.label,
+        onclick: () => setFocus(spec.key),
+      });
+    }));
+
+    const csvBtn = el("button", {
+      type: "button",
+      class: "btn btn-ghost btn-sm timearcs-csv-btn",
+      text: "CSV",
+      onclick: () => Viz.downloadCsv("timearcs.csv", _buildTimeArcsCsv(model)),
+    });
+
+    const sendCanvasBtn = el("button", {
+      type: "button",
+      class: "btn btn-ghost btn-sm timearcs-send-canvas-btn",
+      disabled: seedableIds.length === 0,
+      text: "Send Swimlanes to Card Canvas →",
+      onclick: () => {
+        if (!seedableIds.length) return;
+        _pushUndo();
+        _state.seedIds = [...seedableIds];
+        _state.expandedIds = [];
+        _state.collapsedIds = [];
+        _state.combos = [];
+        _state.layoutPos = {};
+        _state.subMode = "focal";
+        onUpdate();
+      },
+    });
+
+    const controls = el("div", { class: "timearcs-controls card" },
+      el("div", { class: "timearcs-controls-row" },
+        focusSwitch,
+        el("div", { class: "timearcs-actions" }, csvBtn, sendCanvasBtn)
+      ),
+      el("div", { class: "timearcs-summary-row" },
+        el("span", { class: "badge mono", text: `${model.startDate.slice(0, 4)}–${model.endDate.slice(0, 4)}` }),
+        el("span", { class: "badge mono", text: `${model.counts.totalLanes} lanes · ${model.counts.totalArcs} arcs` }),
+        el("span", { class: "badge mono", text: `${model.counts.statedArcs} stated · ◇ ${model.counts.inferredArcs} inferred` }),
+        el("span", { class: "card-note", text: "Hover or focus a swimlane to spotlight its causal arcs. Dashed ◇ arcs are rule-inferred leads." })
+      )
+    );
+
+    let body;
+    if (model.needsInferred) {
+      body = el("div", { class: "timearcs-inferred-prompt card empty-state" },
+        el("h3", { text: "Inferred Leads Required for Leak-Site → Regulator Lag" }),
+        el("p", {
+          class: "card-note",
+          text: "later_reported links connect ransomware leak-site claims to subsequent regulator breach reports by rule rather than direct source statement. They are hidden by default so inferred leads are never mixed with stated evidence.",
+        }),
+        el("button", {
+          type: "button",
+          class: "btn btn-primary btn-sm timearcs-enable-inferred-btn",
+          text: "Enable Inferred Leads (◇)",
+          onclick: () => {
+            store.setShowInferred(true);
+            if (typeof onUpdate === "function") onUpdate();
+          },
+        })
+      );
+    } else if (!model.lanes.length) {
+      body = el("div", { class: "timearcs-empty card empty-state" },
+        el("h3", { text: "No swimlanes match this lens and scope" }),
+        el("p", { class: "card-note", text: "Try switching the TimeArcs focus lens or widening the global filters." })
+      );
+    } else {
+      body = el("div", { class: "timearcs-body" },
+        el("div", { class: "timearcs-chart-card card" },
+          _renderTimeArcsSvg(model, store)
+        ),
+        _renderTimeArcsTableFallback(model, store)
+      );
+    }
+
+    return el("section", { class: "timearcs-shell", "aria-label": "TimeArcs temporal-causal swimlanes" },
+      controls,
+      body
+    );
   }
 
   // ------------------------------------------------------------------ Render Graph Mode
@@ -1537,6 +3953,7 @@
       _state.seedIds = [incomingFocus];
       _state.expandedIds = [incomingFocus];
       _state.collapsedIds = [];
+      _state.combos = [];
       _state.layoutPos = {};
       _state.subMode = "focal";
     }
@@ -1544,6 +3961,8 @@
       hs.subview = st.subview;
       if (st.subview === "paths") {
         _state.subMode = "paths";
+      } else if (st.subview === "timearcs") {
+        _state.subMode = "timearcs";
       } else if (st.subview === "neighborhood") {
         _state.subMode = "focal";
       } else if (st.subview === "layers" || st.subview === "force" || st.subview === "matrix") {
@@ -1583,12 +4002,13 @@
 
     const header = el("div", { class: "section-header" },
       el("h2", { text: "Graph" }),
-      el("p", { class: "section-sub", text: "Degree-of-Interest neighborhood explorer & multi-hop Causal Path finder. Edges encode certainty via stroke pattern (solid = confirmed/attributed, dotted = claimed/speculative, dashed ◇ = inferred)." })
+      el("p", { class: "section-sub", text: "Knowledge Card neighborhood explorer, Pathfinder ranked multi-hop pathways & TimeArcs (2020–2026) swimlanes. Edges encode certainty via stroke pattern (solid = confirmed/attributed, dotted = claimed/speculative, dashed ◇ = inferred)." })
     );
 
     const modeSpecs = [
       { key: "focal", label: "Focal Neighborhood" },
       { key: "paths", label: "Connect A → B" },
+      { key: "timearcs", label: "TimeArcs (2020–2026)" },
     ];
     const activateMode = (nextMode) => {
       if (_state.subMode === nextMode) return;
@@ -1634,12 +4054,57 @@
         "aria-labelledby": "net-mode-tab-focal",
         hidden: true,
       });
+      const hiddenTimeArcsPanel = el("div", {
+        id: "net-mode-panel-timearcs",
+        role: "tabpanel",
+        "aria-labelledby": "net-mode-tab-timearcs",
+        hidden: true,
+      });
       container.replaceChildren(
         el("div", { class: "net-shell" },
           header,
           pathToolbar,
           hiddenFocalPanel,
-          pathsPanel
+          pathsPanel,
+          hiddenTimeArcsPanel
+        )
+      );
+      return;
+    }
+
+    if (_state.subMode === "timearcs") {
+      const taToolbar = el("div", { class: "net-toolbar", role: "toolbar", "aria-label": "Graph controls" },
+        modeSwitcher,
+        el("div", { class: "net-toolbar-group" },
+          el("span", { class: "net-counter badge mono", text: `${index.counts.totalNodes} indexed · ${index.counts.totalEdges} edges` }),
+          el("button", { type: "button", class: "btn btn-ghost btn-sm net-undo", disabled: _undoStack.length === 0, text: "Undo", onclick: () => undoGraph() }),
+          el("button", { type: "button", class: "btn btn-ghost btn-sm net-redo", disabled: _redoStack.length === 0, text: "Redo", onclick: () => redoGraph() })
+        )
+      );
+      const hiddenFocalPanel = el("div", {
+        id: "net-mode-panel-focal",
+        role: "tabpanel",
+        "aria-labelledby": "net-mode-tab-focal",
+        hidden: true,
+      });
+      const hiddenPathsPanel = el("div", {
+        id: "net-mode-panel-paths",
+        role: "tabpanel",
+        "aria-labelledby": "net-mode-tab-paths",
+        hidden: true,
+      });
+      const timearcsPanel = el("div", {
+        id: "net-mode-panel-timearcs",
+        role: "tabpanel",
+        "aria-labelledby": "net-mode-tab-timearcs",
+      }, _renderTimeArcsSection(index, data, filteredRows, store, () => renderGraph(container, ctx)));
+      container.replaceChildren(
+        el("div", { class: "net-shell" },
+          header,
+          taToolbar,
+          hiddenFocalPanel,
+          hiddenPathsPanel,
+          timearcsPanel
         )
       );
       return;
@@ -1656,14 +4121,135 @@
       maxNodes: DEFAULT_MAX_NODES,
     });
 
-    const width = 960;
+    // Compute effective visible Combo Supernodes without mutating _state.combos destructively
+    const hiddenFamSet = new Set(_state.hiddenFamilies || []);
+    const hiddenGradeSet = new Set(_state.hiddenGrades || []);
+    const _effectiveCombo = (c) => {
+      if (!c || !Array.isArray(c.memberIds) || !c.memberIds.length) return null;
+      const parentNode = index.nodes.get(c.parentId);
+      if (!parentNode || hiddenFamSet.has(parentNode.family)) return null;
+      const dir = c.direction === "rev" ? "rev" : "fwd";
+      const adjByNeighbor = new Map();
+      for (const entry of index.adj.get(c.parentId) || []) {
+        if (!entry || !entry.edge) continue;
+        if (entry.edge.predicate !== c.predicate) continue;
+        const eDir = entry.direction === "rev" ? "rev" : "fwd";
+        if (eDir !== dir) continue;
+        adjByNeighbor.set(entry.neighbor, entry.edge);
+      }
+      const visibleIds = [];
+      const visibleGrades = {};
+      for (const mid of c.memberIds) {
+        const nb = index.nodes.get(mid);
+        if (!nb || hiddenFamSet.has(nb.family)) continue;
+        const adjEdge = adjByNeighbor.get(mid);
+        if (!adjEdge) continue;
+        const g = String(adjEdge.grade || (c.memberGrades && c.memberGrades[mid]) || "claimed").toLowerCase();
+        if (!st.showInferred && g === "inferred") continue;
+        if (hiddenGradeSet.has(gradeStyle(g).style)) continue;
+        visibleIds.push(mid);
+        visibleGrades[mid] = g;
+      }
+      if (!visibleIds.length) return null;
+      const gc = _recomputeGradeCounts(visibleIds, visibleGrades);
+      const statedCount = gc.confirmed + gc.attributed + gc.claimed + gc.speculative;
+      const inferredCount = gc.inferred;
+      let edgeGrade;
+      if (inferredCount > 0 && statedCount === 0) edgeGrade = "inferred";
+      else if (gc.confirmed > 0) edgeGrade = "confirmed";
+      else if (gc.attributed > 0) edgeGrade = "attributed";
+      else if (gc.claimed > 0) edgeGrade = "claimed";
+      else edgeGrade = "speculative";
+      const edgeGs = gradeStyle(edgeGrade);
+      return Object.assign({}, c, {
+        label: `${visibleIds.length} ${_kindPlural(c.neighborKind)}`,
+        memberIds: visibleIds,
+        memberGrades: visibleGrades,
+        gradeCounts: gc,
+        edgeGrade: edgeGs.grade,
+        edgeGradeStyle: edgeGs.style,
+        edgeInferred: edgeGs.grade === "inferred",
+        statedCount,
+        inferredCount,
+      });
+    };
+    const activeCombos = _state.combos.map(_effectiveCombo).filter(Boolean);
+    if (activeCombos.length && !_state.groupByType) {
+      const seedSetNow = new Set(_state.seedIds);
+      const hiddenByCombo = new Set();
+      for (const c of activeCombos) {
+        for (const mid of c.memberIds) {
+          if (!seedSetNow.has(mid)) hiddenByCombo.add(mid);
+        }
+      }
+      subgraph.nodes = subgraph.nodes.filter((n) => !hiddenByCombo.has(n.id));
+      const keptNodeIds = new Set(subgraph.nodes.map((n) => n.id));
+      subgraph.edges = subgraph.edges.filter((e) => keptNodeIds.has(e.from) && keptNodeIds.has(e.to));
+      for (const c of activeCombos) {
+        if (!keptNodeIds.has(c.parentId)) continue;
+        const km = kindMeta(c.neighborKind);
+        subgraph.nodes.push({
+          id: c.id,
+          kind: "combo",
+          neighborKind: c.neighborKind,
+          family: km.family,
+          monogram: "∑",
+          label: c.label,
+          count: c.memberIds.length,
+          parentId: c.parentId,
+          predicate: c.predicate,
+          direction: c.direction,
+          memberIds: c.memberIds,
+          gradeCounts: c.gradeCounts,
+          topSectors: c.topSectors,
+          topCountries: c.topCountries,
+          isCombo: true,
+          isOverflow: false,
+          isCluster: false,
+          degree: c.memberIds.length,
+          doi: 1.5,
+          doiHint: false,
+        });
+        keptNodeIds.add(c.id);
+        const fromId = c.direction === "rev" ? c.id : c.parentId;
+        const toId = c.direction === "rev" ? c.parentId : c.id;
+        subgraph.edges.push({
+          id: `edge:${c.id}`,
+          from: fromId,
+          to: toId,
+          predicate: c.predicate,
+          verbFwd: c.verb || c.predicate,
+          verbRev: c.verb || c.predicate,
+          grade: c.edgeGrade,
+          gradeStyle: c.edgeGradeStyle,
+          inferred: c.edgeInferred,
+          disputed: false,
+          isComboEdge: true,
+          label: `${c.verb || c.predicate} ${c.label}`,
+          claims: [],
+          weight: c.memberIds.length,
+          statedCount: c.statedCount,
+          inferredCount: c.inferredCount,
+        });
+      }
+      // Also drop any +N more overflow node whose hiddenIds are completely covered by an active combo
+      const allComboMembers = new Set();
+      for (const c of activeCombos) for (const mid of c.memberIds) allComboMembers.add(mid);
+      subgraph.nodes = subgraph.nodes.filter((n) => !n.isOverflow || !(n.hiddenIds || []).every((hid) => allComboMembers.has(hid)));
+      const afterIds = new Set(subgraph.nodes.map((n) => n.id));
+      subgraph.edges = subgraph.edges.filter((e) => afterIds.has(e.from) && afterIds.has(e.to));
+    }
+
+    const width = STAGE_WIDTH;
     const colCounts = [0, 0, 0, 0, 0];
     for (const n of subgraph.nodes) {
-      const km = kindMeta(n.foldedKind || n.targetKind || n.kind);
+      const km = kindMeta(n.foldedKind || n.targetKind || n.neighborKind || n.kind);
       colCounts[Math.max(0, Math.min(4, km.col))]++;
     }
     const maxColLen = Math.max(1, ...colCounts);
-    const height = _state.layout === "layers" ? Math.max(560, (maxColLen - 1) * 70 + 160) : 560;
+    const height = _state.layout === "layers"
+      ? Math.max(640, (maxColLen - 1) * 168 + 230)
+      : Math.max(680, Math.ceil(Math.sqrt(Math.max(1, subgraph.nodes.length))) * 220);
     const tier = zoomTier(_state.zoom);
     const positions = _state.layout === "force"
       ? layoutForceNeighborhood(subgraph.nodes, subgraph.edges, width, height, _state.pinnedPos, _state.layoutPos)
@@ -1892,26 +4478,25 @@
     } else {
       const svg = svgEl("svg", {
         class: "net-svg",
+        width: String(width),
+        height: String(height),
         viewBox: `0 0 ${width} ${height}`,
         role: "img",
         "aria-label": `Graph showing ${subgraph.nodes.length} nodes and ${subgraph.edges.length} edges`,
       });
 
-      const viewportG = svgEl("g", {
-        class: "net-viewport",
-        transform: `translate(${_state.panX},${_state.panY}) scale(${_state.zoom})`,
-      });
+      const viewportG = svgEl("g", { class: "net-viewport" });
 
       // Column headers in Causal Layers mode
       if (_state.layout === "layers") {
         const layerLabels = ["Adversary / Campaign", "Intrusion / Context", "Exposure / Weak Point", "Behaviour / Arsenal", "Defence"];
-        const padX = 104;
+        const padX = Math.min(124, Math.max(108, Math.round(width * 0.096)));
         const colStep = (width - padX * 2) / 4;
         const headerG = svgEl("g", { class: "net-layer-headers", "aria-hidden": "true" });
         layerLabels.forEach((lbl, idx) => {
           headerG.appendChild(svgEl("text", {
             x: String(padX + idx * colStep),
-            y: "24",
+            y: "28",
             "text-anchor": "middle",
             "font-size": "12",
             class: "net-layer-title",
@@ -1929,16 +4514,18 @@
         neighborsById.set(n.id, new Set([n.id]));
       }
 
+      const claimPillsMeta = [];
       const edgeLayer = svgEl("g", { class: "net-edges" });
       for (const edge of subgraph.edges) {
         const p1 = positions.get(edge.from);
         const p2 = positions.get(edge.to);
         if (!p1 || !p2) continue;
         const gs = gradeStyle(edge.grade);
+        const geom = _edgePathData(p1, p2, _state.layout);
         const edgeGroup = svgEl("g", { class: "net-edge-group" });
         const openEdge = (evt) => {
           if (evt && evt.stopPropagation) evt.stopPropagation();
-          if (edge.isOverflowEdge) return;
+          if (edge.isOverflowEdge || edge.isComboEdge) return;
           store.setInspector({
             kind: "edge",
             from: edge.from,
@@ -1949,12 +4536,10 @@
             claims: edge.claims || [],
           });
         };
-        const line = svgEl("line", {
+        const pathEl = svgEl("path", {
           class: `net-edge net-edge-${gs.style}${edge.disputed ? " is-disputed" : ""}${edge.isOverflowEdge ? " is-overflow-edge" : ""}`,
-          x1: String(p1.x),
-          y1: String(p1.y),
-          x2: String(p2.x),
-          y2: String(p2.y),
+          d: geom.d,
+          fill: "none",
           "stroke-dasharray": gs.dasharray,
           "data-edge-id": edge.id,
           "data-grade": edge.grade,
@@ -1967,11 +4552,8 @@
           onclick: openEdge,
           onkeydown: _onActivateKey(openEdge),
         });
-        edgeGroup.appendChild(line);
+        edgeGroup.appendChild(pathEl);
 
-        // Non-color certainty glyph on non-overflow edges at mid & high zoom (and inferred/disputed at low zoom)
-        const mx = Math.round((p1.x + p2.x) / 2);
-        const my = Math.round((p1.y + p2.y) / 2);
         if (!edge.isOverflowEdge && (tier === "mid" || tier === "high" || edge.inferred || edge.disputed)) {
           const badgeText = [
             CKG.gradeGlyph(edge.grade),
@@ -1980,14 +4562,18 @@
           ].filter(Boolean).join(" ");
           if (badgeText) {
             edgeGroup.appendChild(svgEl("text", {
-              x: String(mx),
-              y: String(my - 4),
+              x: String(geom.mx),
+              y: String(geom.my - 4),
               "text-anchor": "middle",
               "font-size": "12",
+              "aria-hidden": "true",
               class: `net-edge-badge${edge.disputed ? " is-disputed" : ""}`,
               text: badgeText,
             }));
           }
+        }
+        if (!edge.isOverflowEdge && !edge.isComboEdge) {
+          claimPillsMeta.push({ edge, geom, gs, openEdge });
         }
         edgeLayer.appendChild(edgeGroup);
 
@@ -1997,13 +4583,19 @@
         if (neighborsById.has(edge.to)) neighborsById.get(edge.to).add(edge.from);
       }
       viewportG.appendChild(edgeLayer);
+      svg.appendChild(viewportG);
+
+      const marqueeRect = svgEl("rect", { class: "net-marquee", hidden: true });
+      svg.appendChild(marqueeRect);
 
       const applySpotlight = (nodeId) => {
+        const pills = cardLayer ? [...cardLayer.querySelectorAll(".net-claim-pill")] : [];
         if (!nodeId) {
           for (const nd of nodeDomById.values()) nd.classList.remove("is-dimmed", "is-spotlight");
           for (const list of edgeDomByNode.values()) {
             for (const eg of list) eg.classList.remove("is-dimmed", "is-spotlight");
           }
+          for (const pl of pills) pl.classList.remove("is-spotlight");
           return;
         }
         const keep = neighborsById.get(nodeId) || new Set([nodeId]);
@@ -2012,22 +4604,36 @@
           nd.classList.toggle("is-dimmed", !keep.has(id));
         }
         const activeEdges = new Set(edgeDomByNode.get(nodeId) || []);
+        const activeEdgeIds = new Set();
         for (const list of edgeDomByNode.values()) {
           for (const eg of list) {
             const on = activeEdges.has(eg);
             eg.classList.toggle("is-spotlight", on);
             eg.classList.toggle("is-dimmed", !on);
+            if (on) {
+              const ln = eg.querySelector && eg.querySelector("[data-edge-id]");
+              if (ln) activeEdgeIds.add(ln.getAttribute("data-edge-id"));
+            }
           }
+        }
+        for (const pl of pills) {
+          pl.classList.toggle("is-spotlight", activeEdgeIds.has(pl.getAttribute("data-edge-id")));
         }
       };
 
       const selectedSet = new Set(_state.selectedIds);
-      const nodeLayer = svgEl("g", { class: "net-nodes" });
+      const includedIdList = subgraph.nodes.filter((n) => !n.isOverflow && !n.isCluster && !n.isCombo).map((n) => n.id);
+      const dict = (data && data.dict) || {};
+      const cardLayer = el("div", { class: "net-card-layer" });
+
+      let openPopoverEl = null;
       for (const node of subgraph.nodes) {
         const p = positions.get(node.id);
         if (!p) continue;
         const isExpanded = _state.expandedIds.includes(node.id) && !_state.collapsedIds.includes(node.id);
         const isSelected = selectedSet.has(node.id);
+        const isCombo = Boolean(node.isCombo);
+        const isSummary = Boolean(node.isOverflow || node.isCluster || isCombo);
         const activateNode = (evt) => {
           if (evt && evt.stopPropagation) evt.stopPropagation();
           if (node.isOverflow) {
@@ -2053,12 +4659,21 @@
             return;
           }
           _state.selectedIds = [node.id];
-          store.setInspector({ kind: node.kind, id: node.id, label: node.label });
+          if (!isCombo) {
+            store.setInspector({ kind: node.kind, id: node.id, label: node.label });
+          }
           renderGraph(container, ctx);
         };
-        const g = svgEl("g", {
-          class: `net-node net-fam-${node.family}${node.isSeed ? " is-seed" : ""}${node.isOverflow ? " is-overflow" : ""}${node.isCluster ? " is-cluster" : ""}${isSelected ? " is-selected" : ""}${p.pinned ? " is-pinned" : ""}`,
-          transform: `translate(${p.x},${p.y})`,
+
+        const km = kindMeta(node.kind);
+        const { chips, extras } = isSummary ? { chips: [], extras: [] } : _buildCardChips(node, dict);
+        const badges = isCombo
+          ? [_chip(`${node.count || 0}`, "mono is-combo-count")]
+          : _buildCardBadges(node);
+
+        const cardEl = el("div", {
+          class: `net-node net-card net-fam-${node.family}${node.isSeed ? " is-seed" : ""}${node.isOverflow ? " is-overflow" : ""}${node.isCluster ? " is-cluster" : ""}${isCombo ? " is-combo" : ""}${isSelected ? " is-selected" : ""}${p.pinned ? " is-pinned" : ""}`,
+          style: `left: ${Math.round(p.x - CARD_W / 2)}px; top: ${Math.round(p.y - CARD_H / 2)}px; width: ${CARD_W}px;`,
           "data-node-id": node.id,
           "data-kind": node.kind,
           "data-family": node.family,
@@ -2071,7 +4686,7 @@
           onmouseleave: () => applySpotlight(null),
           onfocus: () => applySpotlight(node.id),
           onblur: () => applySpotlight(null),
-          onmousedown: _state.layout === "force" && !node.isOverflow && !node.isCluster
+          onmousedown: _state.layout === "force" && !isSummary
             ? (evt) => {
                 if (!evt || evt.shiftKey) return;
                 if (evt.stopPropagation) evt.stopPropagation();
@@ -2084,10 +4699,10 @@
                   const dx = ((me.clientX || 0) - startX) / Math.max(0.4, _state.zoom);
                   const dy = ((me.clientY || 0) - startY) / Math.max(0.4, _state.zoom);
                   if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
-                  const nx = Math.max(40, Math.min(width - 40, Math.round(origX + dx)));
-                  const ny = Math.max(40, Math.min(height - 40, Math.round(origY + dy)));
+                  const nx = Math.max(CARD_W / 2 + 8, Math.min(width - CARD_W / 2 - 8, Math.round(origX + dx)));
+                  const ny = Math.max(CARD_H / 2 + 8, Math.min(height - CARD_H / 2 - 8, Math.round(origY + dy)));
                   _state.pinnedPos[node.id] = { x: nx, y: ny };
-                  g.setAttribute("transform", `translate(${nx},${ny})`);
+                  cardEl.setAttribute("style", `left: ${Math.round(nx - CARD_W / 2)}px; top: ${Math.round(ny - CARD_H / 2)}px; width: ${CARD_W}px;`);
                 };
                 const onUp = () => {
                   if (typeof root.removeEventListener === "function") {
@@ -2106,79 +4721,237 @@
           onkeydown: _onActivateKey(activateNode),
         });
 
-        g.appendChild(svgEl("circle", {
-          r: node.isSeed ? "18" : (node.isOverflow ? "14" : "13"),
-          class: "net-node-circle",
-        }));
-        g.appendChild(svgEl("text", {
-          y: "4",
-          "text-anchor": "middle",
-          "font-size": "12",
-          class: "net-node-glyph mono",
-          text: node.monogram,
-        }));
+        cardEl.appendChild(el("span", { class: "net-card-stripe", "aria-hidden": "true" }));
+        cardEl.appendChild(el("div", { class: "net-card-head" },
+          el("span", { class: "net-card-mono mono", text: node.monogram }),
+          el("span", { class: "net-card-kind", text: km.label }),
+          badges.length ? el("span", { class: "net-card-badges" }, badges) : null
+        ));
+        cardEl.appendChild(el("div", { class: "net-card-title", text: node.label }));
 
-        if (tier === "low") {
-          g.appendChild(svgEl("text", {
-            y: "28",
-            "text-anchor": "middle",
-            "font-size": "12",
-            class: "net-node-count mono",
-            text: String(node.count || node.degree || 0),
-          }));
-        } else {
-          g.appendChild(svgEl("text", {
-            y: "30",
-            "text-anchor": "middle",
-            "font-size": "12",
-            class: "net-node-label",
-            text: tier === "high" ? _shortLabel(node.label, 30) : _shortLabel(node.label, 20),
-          }));
-          if (tier === "high" && !node.isOverflow && !node.isCluster) {
-            const metaLine = [kindMeta(node.kind).label, node.isKev ? "KEV" : "", node.attackCount ? `${node.attackCount} atk` : ""].filter(Boolean).join(" · ");
-            g.appendChild(svgEl("text", {
-              y: "44",
-              "text-anchor": "middle",
-              "font-size": "12",
-              class: "net-node-meta mono",
-              text: metaLine,
+        if (isCombo) {
+          const gc = node.gradeCounts || _emptyGradeCounts();
+          const totalG = Math.max(1, Object.values(gc).reduce((a, b) => a + (b || 0), 0));
+          const gradeSummary = ["confirmed", "attributed", "claimed", "speculative", "inferred"]
+            .filter((g) => gc[g] > 0)
+            .map((g) => `${gc[g]} ${g}`)
+            .join(", ");
+          const barSegs = ["confirmed", "attributed", "claimed", "speculative", "inferred"]
+            .filter((g) => gc[g] > 0)
+            .map((g) => el("span", {
+              class: `net-combo-seg is-${g}`,
+              style: `width: ${Math.max(4, Math.round((gc[g] / totalG) * 100))}%`,
+              title: `${gc[g]} ${g}`,
             }));
+          cardEl.appendChild(el("div", {
+            class: "net-combo-bar",
+            role: "img",
+            "aria-label": `Evidence distribution: ${gradeSummary || "none"}`,
+          }, barSegs));
+
+          const comboChips = [];
+          for (const sec of (node.topSectors || []).slice(0, 2)) {
+            comboChips.push(_chip(sec.label));
+          }
+          for (const cty of (node.topCountries || []).slice(0, 2)) {
+            comboChips.push(_chip(cty.id, "mono"));
+          }
+          if (comboChips.length) {
+            cardEl.appendChild(el("div", { class: "net-card-chips" }, comboChips));
+          }
+          cardEl.appendChild(el("div", { class: "net-card-foot net-combo-foot" },
+            el("button", {
+              type: "button",
+              class: "net-combo-unpack",
+              "data-combo-id": node.id,
+              text: node.count <= 5 ? `Unpack all (${node.count})` : "Unpack top 5",
+              onclick: (evt) => {
+                if (evt && evt.stopPropagation) evt.stopPropagation();
+                unpackComboSupernode(node.id, 5);
+              },
+              onkeydown: _onActivateKey(() => unpackComboSupernode(node.id, 5)),
+            }),
+            el("button", {
+              type: "button",
+              class: "net-combo-dissolve",
+              "data-combo-id": node.id,
+              text: "Dissolve",
+              onclick: (evt) => {
+                if (evt && evt.stopPropagation) evt.stopPropagation();
+                _dissolveComboSupernode(node.id);
+              },
+              onkeydown: _onActivateKey(() => _dissolveComboSupernode(node.id)),
+            })
+          ));
+        } else if (isSummary) {
+          cardEl.appendChild(el("div", { class: "net-card-chips" },
+            _chip(`${node.count || 0} item${node.count === 1 ? "" : "s"}`, "mono")
+          ));
+        } else {
+          if (chips.length || extras.length) {
+            cardEl.appendChild(el("div", { class: "net-card-chips" },
+              chips,
+              extras.length ? el("span", { class: "net-card-extra" }, extras) : null
+            ));
+          }
+          const footChildren = [];
+          if (node.hasHiddenNeighbors || isExpanded) {
+            const toggleExpand = (evt) => {
+              if (evt && evt.stopPropagation) evt.stopPropagation();
+              _pushUndo();
+              if (isExpanded) {
+                _state.expandedIds = _state.expandedIds.filter((x) => x !== node.id);
+                if (!_state.collapsedIds.includes(node.id)) _state.collapsedIds.push(node.id);
+              } else {
+                _state.collapsedIds = _state.collapsedIds.filter((x) => x !== node.id);
+                if (!_state.expandedIds.includes(node.id)) _state.expandedIds.push(node.id);
+              }
+              renderGraph(container, ctx);
+            };
+            footChildren.push(el("button", {
+              type: "button",
+              class: "net-node-expand",
+              "data-node-id": node.id,
+              "aria-label": isExpanded ? `Collapse ${node.label}` : `Expand ${node.label}`,
+              text: isExpanded ? "−" : "+",
+              onclick: toggleExpand,
+              onkeydown: _onActivateKey(toggleExpand),
+            }));
+          }
+          const nodePorts = getPredicatePorts(index, node.id, {
+            hiddenFamilies: _state.hiddenFamilies,
+            hiddenGrades: _state.hiddenGrades,
+            includedIds: includedIdList,
+          });
+          const portOpen = _state.openPortNodeId === node.id;
+          const togglePort = (evt) => {
+            if (evt && evt.stopPropagation) evt.stopPropagation();
+            _state.openPortNodeId = portOpen ? null : node.id;
+            _state.openPortFacetKey = null;
+            _state.openPortSearch = "";
+            if (!portOpen) _state.openClaimEdgeId = null;
+            renderGraph(container, ctx);
+          };
+          footChildren.push(el("button", {
+            type: "button",
+            class: `net-port-trigger${portOpen ? " is-active" : ""}`,
+            "data-node-id": node.id,
+            "aria-haspopup": "dialog",
+            "aria-expanded": String(portOpen),
+            text: `+ Links (${nodePorts.length})`,
+            onclick: togglePort,
+            onkeydown: _onActivateKey(togglePort),
+          }));
+          cardEl.appendChild(el("div", { class: "net-card-foot" }, footChildren));
+
+          if (portOpen) {
+            openPopoverEl = _renderPortPopover(
+              node,
+              p,
+              index,
+              {
+                hiddenFamilies: _state.hiddenFamilies,
+                hiddenGrades: _state.hiddenGrades,
+                includedIds: includedIdList,
+                onRerender: () => renderGraph(container, ctx),
+              },
+              () => {
+                _pendingRestoreFocus = { type: "port", nodeId: node.id };
+                _clearOpenPopovers();
+                renderGraph(container, ctx);
+              },
+              (idsToAdd) => {
+                if (!idsToAdd || !idsToAdd.length) return;
+                _pushUndo();
+                _state.seedIds = [...new Set(_state.seedIds.concat(idsToAdd))];
+                _clearOpenPopovers();
+                renderGraph(container, ctx);
+              },
+              (facet) => {
+                const combo = createComboSupernode(index, node.id, facet.predicate, facet.direction, facet.neighborKind, {
+                  rows: filteredRows,
+                  dict,
+                }, {
+                  hiddenFamilies: _state.hiddenFamilies,
+                  hiddenGrades: _state.hiddenGrades,
+                });
+                if (!combo) return;
+                _pushUndo();
+                _state.combos = _state.combos.filter((c) => c.id !== combo.id).concat(combo);
+                // Ensure members aren't pinned as individual seeds while grouping them
+                const memberSet = new Set(combo.memberIds);
+                _state.seedIds = _state.seedIds.filter((id) => id === node.id || !memberSet.has(id));
+                _clearOpenPopovers();
+                renderGraph(container, ctx);
+              },
+              width,
+              height
+            );
           }
         }
 
-        if (!node.isOverflow && !node.isCluster && (node.hasHiddenNeighbors || isExpanded)) {
-          const toggleExpand = (evt) => {
-            if (evt && evt.stopPropagation) evt.stopPropagation();
-            _pushUndo();
-            if (isExpanded) {
-              _state.expandedIds = _state.expandedIds.filter((x) => x !== node.id);
-              if (!_state.collapsedIds.includes(node.id)) _state.collapsedIds.push(node.id);
-            } else {
-              _state.collapsedIds = _state.collapsedIds.filter((x) => x !== node.id);
-              if (!_state.expandedIds.includes(node.id)) _state.expandedIds.push(node.id);
-            }
-            renderGraph(container, ctx);
-          };
-          const expBadge = svgEl("g", {
-            class: "net-node-expand",
-            "data-node-id": node.id,
-            role: "button",
-            tabindex: "0",
-            "aria-label": isExpanded ? `Collapse ${node.label}` : `Expand ${node.label}`,
-            transform: "translate(14,-14)",
-            onclick: toggleExpand,
-            onkeydown: _onActivateKey(toggleExpand),
-          });
-          expBadge.appendChild(svgEl("circle", { r: "8", class: "net-expand-bg" }));
-          expBadge.appendChild(svgEl("text", { y: "4", "text-anchor": "middle", "font-size": "12", text: isExpanded ? "−" : "+" }));
-          g.appendChild(expBadge);
-        }
-
-        nodeLayer.appendChild(g);
-        nodeDomById.set(node.id, g);
+        cardLayer.appendChild(cardEl);
+        nodeDomById.set(node.id, cardEl);
       }
-      viewportG.appendChild(nodeLayer);
-      svg.appendChild(viewportG);
+
+      // Render clickable HTML Claim Pills at cubic-bezier edge midpoints
+      let openQuickCardEl = null;
+      const densePills = claimPillsMeta.length > 16;
+      for (const item of claimPillsMeta) {
+        const { edge, geom, gs, openEdge } = item;
+        const count = Number.isFinite(edge.weight) && edge.weight > 0
+          ? edge.weight
+          : Math.max(1, (edge.claims || []).length);
+        const pillText = `${gs.glyph} ${edge.verbFwd || edge.predicate} · ${count}${edge.disputed ? " ⚡ disputed" : ""}`;
+        const isQcOpen = _state.openClaimEdgeId === edge.id;
+        const isHighSignal = edge.disputed || edge.inferred || isQcOpen || selectedSet.has(edge.from) || selectedSet.has(edge.to);
+        const passiveDense = densePills && !isHighSignal;
+        const toggleClaimCard = (evt) => {
+          if (evt && evt.stopPropagation) evt.stopPropagation();
+          _state.openClaimEdgeId = isQcOpen ? null : edge.id;
+          if (!isQcOpen) {
+            _state.openPortNodeId = null;
+            _state.openPortFacetKey = null;
+            _state.openPortSearch = "";
+          }
+          renderGraph(container, ctx);
+        };
+        cardLayer.appendChild(el("button", {
+          type: "button",
+          class: `net-claim-pill grade-${gs.grade}${edge.disputed ? " is-disputed" : ""}${edge.inferred ? " is-inferred" : ""}${isQcOpen ? " is-active" : ""}${passiveDense ? " is-passive-dense" : ""}`,
+          style: `left: ${geom.mx}px; top: ${geom.my}px;`,
+          "data-edge-id": edge.id,
+          "data-grade": edge.grade,
+          "data-grade-style": gs.style,
+          "aria-haspopup": "dialog",
+          "aria-expanded": String(isQcOpen),
+          text: pillText,
+          onmousedown: (evt) => { if (evt && evt.stopPropagation) evt.stopPropagation(); },
+          onclick: toggleClaimCard,
+          onkeydown: _onActivateKey(toggleClaimCard),
+        }));
+        if (isQcOpen) {
+          openQuickCardEl = _renderClaimQuickCard(
+            edge,
+            geom.mx,
+            geom.my,
+            () => {
+              _pendingRestoreFocus = { type: "claim", edgeId: edge.id };
+              _clearOpenPopovers();
+              renderGraph(container, ctx);
+            },
+            () => openEdge(),
+            width,
+            height
+          );
+        }
+      }
+
+      const stageStyle = () => `width: ${width}px; height: ${height}px; transform: translate(${_state.panX}px, ${_state.panY}px) scale(${_state.zoom}); transform-origin: 0 0;`;
+      const stageInner = el("div", {
+        class: "net-stage-inner",
+        style: stageStyle(),
+      }, svg, cardLayer);
 
       // Corner minimap reflecting viewport rectangle inside graph bounds
       const mmW = 148;
@@ -2196,7 +4969,7 @@
         minimap.appendChild(svgEl("circle", {
           cx: String(p.x),
           cy: String(p.y),
-          r: n.isSeed ? "12" : "8",
+          r: n.isSeed ? "14" : "10",
           class: `net-minimap-dot net-fam-${n.family}`,
         }));
       }
@@ -2213,19 +4986,42 @@
       });
       minimap.appendChild(minimapViewport);
 
-      const marqueeRect = svgEl("rect", { class: "net-marquee", hidden: true });
-      svg.appendChild(marqueeRect);
+      let lastPanned = false;
+      const canvasChildren = [stageInner, minimap];
+      if (openPopoverEl) canvasChildren.push(openPopoverEl);
+      if (openQuickCardEl) canvasChildren.push(openQuickCardEl);
 
       canvasSection = el("div", {
         class: "net-canvas-wrap card",
         "data-layout": _state.layout,
         "data-zoom-tier": tier,
+        onkeydown: (evt) => {
+          if (evt && evt.key === "Escape" && (_state.openPortNodeId || _state.openClaimEdgeId)) {
+            if (typeof evt.preventDefault === "function") evt.preventDefault();
+            if (typeof evt.stopPropagation === "function") evt.stopPropagation();
+            _pendingRestoreFocus = _state.openPortNodeId
+              ? { type: "port", nodeId: _state.openPortNodeId }
+              : { type: "claim", edgeId: _state.openClaimEdgeId };
+            _clearOpenPopovers();
+            renderGraph(container, ctx);
+          }
+        },
+        onclick: () => {
+          if (lastPanned) {
+            lastPanned = false;
+            return;
+          }
+          if (_state.openPortNodeId || _state.openClaimEdgeId) {
+            _clearOpenPopovers();
+            renderGraph(container, ctx);
+          }
+        },
         onwheel: (evt) => {
           if (evt && typeof evt.preventDefault === "function") evt.preventDefault();
           const delta = evt && evt.deltaY > 0 ? -0.15 : 0.15;
           _state.zoom = Math.max(0.4, Math.min(2.4, Number((_state.zoom + delta).toFixed(2))));
           const z = Math.max(0.4, _state.zoom);
-          viewportG.setAttribute("transform", `translate(${_state.panX},${_state.panY}) scale(${_state.zoom})`);
+          stageInner.setAttribute("style", stageStyle());
           zoomReadout.textContent = `${Math.round(_state.zoom * 100)}%`;
           canvasSection.setAttribute("data-zoom-tier", zoomTier(_state.zoom));
           minimapViewport.setAttribute("x", String(Math.round((-_state.panX) / z)));
@@ -2234,20 +5030,21 @@
           minimapViewport.setAttribute("height", String(Math.round(height / z)));
         },
         onmousedown: (evt) => {
-          if (!evt || typeof svg.getBoundingClientRect !== "function") return;
-          const rect = svg.getBoundingClientRect();
+          if (!evt || typeof canvasSection.getBoundingClientRect !== "function") return;
+          const rect = canvasSection.getBoundingClientRect();
           if (!rect || !rect.width || !rect.height) return;
-          const toSvgX = (cx) => ((cx - rect.left) / rect.width) * width;
-          const toSvgY = (cy) => ((cy - rect.top) / rect.height) * height;
-          const sx = toSvgX(evt.clientX || 0);
-          const sy = toSvgY(evt.clientY || 0);
+          const z = Math.max(0.4, _state.zoom);
+          const toStageX = (cx) => (cx - rect.left - _state.panX) / z;
+          const toStageY = (cy) => (cy - rect.top - _state.panY) / z;
+          const sx = toStageX(evt.clientX || 0);
+          const sy = toStageY(evt.clientY || 0);
 
           if (evt.shiftKey) {
             // Shift-drag marquee box multi-select
             marqueeRect.hidden = false;
             const onMove = (me) => {
-              const cx = toSvgX(me.clientX || 0);
-              const cy = toSvgY(me.clientY || 0);
+              const cx = toStageX(me.clientX || 0);
+              const cy = toStageY(me.clientY || 0);
               marqueeRect.setAttribute("x", String(Math.min(sx, cx)));
               marqueeRect.setAttribute("y", String(Math.min(sy, cy)));
               marqueeRect.setAttribute("width", String(Math.abs(cx - sx)));
@@ -2259,8 +5056,8 @@
                 root.removeEventListener("mousemove", onMove);
                 root.removeEventListener("mouseup", onUp);
               }
-              const ex = toSvgX(ue.clientX || 0);
-              const ey = toSvgY(ue.clientY || 0);
+              const ex = toStageX(ue.clientX || 0);
+              const ey = toStageY(ue.clientY || 0);
               const x0 = Math.min(sx, ex);
               const x1 = Math.max(sx, ex);
               const y0 = Math.min(sy, ey);
@@ -2271,9 +5068,7 @@
                 if (n.isOverflow || n.isCluster) continue;
                 const p = positions.get(n.id);
                 if (!p) continue;
-                const px = p.x * _state.zoom + _state.panX;
-                const py = p.y * _state.zoom + _state.panY;
-                if (px >= x0 && px <= x1 && py >= y0 && py <= y1) hits.push(n.id);
+                if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) hits.push(n.id);
               }
               if (hits.length) {
                 _state.selectedIds = [...new Set(_state.selectedIds.concat(hits))];
@@ -2286,23 +5081,32 @@
             }
           } else {
             // Background drag pan
+            const startClientX = evt.clientX || 0;
+            const startClientY = evt.clientY || 0;
             const startPanX = _state.panX;
             const startPanY = _state.panY;
             let panned = false;
+            lastPanned = false;
             const onMove = (me) => {
-              const dx = toSvgX(me.clientX || 0) - sx;
-              const dy = toSvgY(me.clientY || 0) - sy;
+              const dx = (me.clientX || 0) - startClientX;
+              const dy = (me.clientY || 0) - startClientY;
               if (Math.abs(dx) > 3 || Math.abs(dy) > 3) panned = true;
               _state.panX = Math.round(startPanX + dx);
               _state.panY = Math.round(startPanY + dy);
-              viewportG.setAttribute("transform", `translate(${_state.panX},${_state.panY}) scale(${_state.zoom})`);
+              stageInner.setAttribute("style", stageStyle());
             };
             const onUp = () => {
               if (typeof root.removeEventListener === "function") {
                 root.removeEventListener("mousemove", onMove);
                 root.removeEventListener("mouseup", onUp);
               }
-              if (panned) renderGraph(container, ctx);
+              if (panned) {
+                lastPanned = true;
+                renderGraph(container, ctx);
+              } else if (_state.openPortNodeId || _state.openClaimEdgeId) {
+                _clearOpenPopovers();
+                renderGraph(container, ctx);
+              }
             };
             if (typeof root.addEventListener === "function") {
               root.addEventListener("mousemove", onMove);
@@ -2310,7 +5114,7 @@
             }
           }
         },
-      }, svg, minimap);
+      }, canvasChildren);
     }
 
     // Collapsible Accessible Node / Edge Table
@@ -2335,7 +5139,7 @@
                 el("td", { text: kindMeta(n.kind).label }),
                 el("td", { class: "n", text: fmt.format(n.degree || n.count || 0) }),
                 el("td", { class: "net-table-actions" },
-                  !n.isOverflow && !n.isCluster
+                  !n.isOverflow && !n.isCluster && !n.isCombo
                     ? el("button", {
                         type: "button",
                         class: "btn btn-ghost btn-sm",
@@ -2403,7 +5207,7 @@
                     el("td", { text: (index.nodes.get(e.to) && index.nodes.get(e.to).label) || e.to }),
                     el("td", { text: `${gs.glyph} ${gs.label}${e.disputed ? " !" : ""}` }),
                     el("td", null,
-                      !e.isOverflowEdge
+                      !e.isOverflowEdge && !e.isComboEdge
                         ? el("button", {
                             type: "button",
                             class: "btn btn-ghost btn-sm",
@@ -2434,7 +5238,8 @@
       index,
       data,
       store,
-      () => renderGraph(container, ctx)
+      () => renderGraph(container, ctx),
+      activeCombos
     );
 
     const focalPanel = el("div", {
@@ -2454,14 +5259,45 @@
       "aria-labelledby": "net-mode-tab-paths",
       hidden: true,
     });
+    const hiddenTimeArcsPanel = el("div", {
+      id: "net-mode-panel-timearcs",
+      role: "tabpanel",
+      "aria-labelledby": "net-mode-tab-timearcs",
+      hidden: true,
+    });
 
     const shell = el("div", { class: "net-shell" },
       header,
       toolbar,
       focalPanel,
-      hiddenPathsPanel
+      hiddenPathsPanel,
+      hiddenTimeArcsPanel
     );
     container.replaceChildren(shell);
+
+    if (_pendingRestoreFocus && canvasSection) {
+      const rf = _pendingRestoreFocus;
+      _pendingRestoreFocus = null;
+      let targetBtn = null;
+      if (rf.type === "port") {
+        targetBtn = [...canvasSection.querySelectorAll(".net-port-trigger")]
+          .find((b) => b.getAttribute("data-node-id") === rf.nodeId);
+      } else if (rf.type === "claim") {
+        targetBtn = [...canvasSection.querySelectorAll(".net-claim-pill")]
+          .find((b) => b.getAttribute("data-edge-id") === rf.edgeId);
+      }
+      if (targetBtn && typeof targetBtn.focus === "function") {
+        targetBtn.focus();
+      }
+    } else if (canvasSection && (_state.openPortNodeId || _state.openClaimEdgeId)) {
+      const dlg = canvasSection.querySelector(".net-port-popover, .net-claim-quickcard");
+      if (dlg) {
+        const focusTarget = (dlg.querySelector && dlg.querySelector("input, button")) || dlg;
+        if (focusTarget && typeof focusTarget.focus === "function") {
+          focusTarget.focus();
+        }
+      }
+    }
   }
 
   // ------------------------------------------------------------------ Coupled Pivot Shelf
@@ -2476,9 +5312,21 @@
     campaign: "Campaign → Attack / Group",
   });
 
-  function resolveSelectionRows(selectedIds, index, allRows, showInferred = false) {
+  function resolveSelectionRows(selectedIds, index, allRows, showInferred = false, combos = _state.combos) {
     const rows = Array.isArray(allRows) ? allRows : [];
-    const ids = (Array.isArray(selectedIds) ? selectedIds : []).filter((id) => index && index.nodes.has(id));
+    const comboMap = new Map();
+    for (const c of Array.isArray(combos) ? combos : []) {
+      if (c && c.id && Array.isArray(c.memberIds)) comboMap.set(c.id, c);
+    }
+    const expanded = [];
+    for (const rawId of Array.isArray(selectedIds) ? selectedIds : []) {
+      if (comboMap.has(rawId)) {
+        for (const mid of comboMap.get(rawId).memberIds) expanded.push(mid);
+      } else {
+        expanded.push(rawId);
+      }
+    }
+    const ids = [...new Set(expanded)].filter((id) => index && index.nodes.has(id));
     if (!ids.length) {
       return { rows, bridges: [], scopeKinds: [] };
     }
@@ -2612,13 +5460,13 @@
     return `Unnamed ${sec}${loc ? " · " + loc : ""} (redacted)`;
   }
 
-  function _renderPivotShelf(scopeIds, scopeMode, index, data, store, onUpdate) {
+  function _renderPivotShelf(scopeIds, scopeMode, index, data, store, onUpdate, combos = _state.combos) {
     const st = store.getState();
     const dict = (data && data.dict) || {};
     const meta = (data && data.meta) || null;
     const allFiltered = store.filterRows();
     const resolved = scopeIds && scopeIds.length
-      ? resolveSelectionRows(scopeIds, index, allFiltered, st.showInferred)
+      ? resolveSelectionRows(scopeIds, index, allFiltered, st.showInferred, combos)
       : { rows: allFiltered, bridges: [], scopeKinds: [] };
     const scopedRows = resolved.rows;
 
@@ -2857,6 +5705,8 @@
     MAX_GRAPH_UNDO,
     MAX_PATH_HOPS,
     MAX_PATH_ROUTES,
+    CARD_W,
+    CARD_H,
     HUB_TRANSIT_EXCLUDED_KINDS,
     FAMILY_META,
     KIND_META,
@@ -2868,8 +5718,13 @@
     pickDefaultSeeds,
     computeDoiScore,
     buildFocalSubgraph,
+    getPredicatePorts,
+    createComboSupernode,
+    unpackComboSupernode,
     findCausalPaths,
+    scorePathfinderRoutes,
     buildPathPresets,
+    buildTimeArcsModel,
     resolveSelectionRows,
     layoutCausalLayers,
     layoutForceNeighborhood,

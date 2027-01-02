@@ -49,3 +49,4 @@
 | [0048](0048-graph-workspace-pathfinder-and-visual-sparql.md) | Graph Workspace (360° dossiers, multi-hop path finder, visual SPARQL builder), inline dashboard proofs, and /sparql workbench |
 | [0049](0049-graph-lenses-custom-dashboard-and-mcp-server.md) | Graph-driven visualization Lenses, stateless Custom Dashboard, and dual-adapter MCP Endpoint |
 | [0050](0050-clean-slate-investigative-workbench.md) | Clean-slate single-shell investigative workbench (supersedes UI layouts in 0034, 0037, 0046) |
+| [0051](0051-knowledge-card-combos-pathfinder-and-timearcs.md) | Typed Knowledge Cards, Predicate Ports, Combo Supernodes, Pathfinder, and TimeArcs |
