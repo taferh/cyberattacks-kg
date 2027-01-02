@@ -1227,6 +1227,103 @@
     };
   }
 
+  function scorePathfinderRoutes(index, routes) {
+    if (!Array.isArray(routes) || !routes.length) return [];
+
+    // Count how many distinct routes traverse each intermediate node ID.
+    const bridgeRouteCounts = new Map();
+    for (const route of routes) {
+      if (!route || !Array.isArray(route.nodes)) continue;
+      const mids = new Set(route.nodes.slice(1, -1));
+      for (const mid of mids) {
+        bridgeRouteCounts.set(mid, (bridgeRouteCounts.get(mid) || 0) + 1);
+      }
+    }
+
+    const scored = routes.map((route) => {
+      const routeNodes = Array.isArray(route && route.nodes) ? route.nodes : [];
+      const steps = Array.isArray(route && route.steps) ? route.steps : [];
+      const hops = steps.length;
+      const weakestGrade = (route && route.weakestGrade) || _weakestGrade(steps.map((s) => s && s.grade));
+      const weakestRank = gradeRank(weakestGrade);
+
+      const attackIdSet = new Set();
+      let fallbackVolume = 0;
+      let maxEpss = null;
+      let kevCount = 0;
+
+      for (const nid of routeNodes) {
+        const node = index && index.nodes ? index.nodes.get(nid) : null;
+        if (!node) continue;
+        if (node.kind === "vuln") {
+          if (node.isKev === true) kevCount++;
+          const rawEpss = node.meta && node.meta.epss;
+          if (rawEpss !== null && rawEpss !== undefined && rawEpss !== "") {
+            const val = Number(rawEpss);
+            if (Number.isFinite(val)) {
+              const norm = val > 1 ? Math.min(1, val / 100) : Math.max(0, val);
+              if (maxEpss === null || norm > maxEpss) maxEpss = norm;
+            }
+          }
+        }
+        if (HUB_TRANSIT_EXCLUDED_KINDS.has(node.kind)) continue;
+        if (Array.isArray(node.attackIds) && node.attackIds.length > 0) {
+          for (const aid of node.attackIds) {
+            if (aid) attackIdSet.add(aid);
+          }
+        } else if (node.attackCount) {
+          fallbackVolume += Number(node.attackCount) || 0;
+        }
+      }
+
+      const incidentVolume = attackIdSet.size > 0 ? attackIdSet.size : fallbackVolume;
+      let disputedSteps = 0;
+      let claimCount = 0;
+      for (const s of steps) {
+        if (s && s.disputed) disputedSteps++;
+        if (s && Array.isArray(s.claims)) claimCount += s.claims.length;
+      }
+      const hasDisputed = disputedSteps > 0;
+      const sharedBridgeIds = routeNodes
+        .slice(1, -1)
+        .filter((mid, idx, arr) => arr.indexOf(mid) === idx && (bridgeRouteCounts.get(mid) || 0) >= 2);
+
+      return Object.assign({}, route, {
+        nodes: routeNodes,
+        steps,
+        hops,
+        weakestGrade,
+        weakestRank,
+        weakestStyle: (route && route.weakestStyle) || gradeStyle(weakestGrade),
+        incidentVolume,
+        maxEpss,
+        kevCount,
+        hasDisputed,
+        disputedSteps,
+        claimCount,
+        sharedBridgeIds,
+      });
+    });
+
+    scored.sort((a, b) => (
+      a.hops - b.hops
+      || a.weakestRank - b.weakestRank
+      || (a.hasDisputed ? 1 : 0) - (b.hasDisputed ? 1 : 0)
+      || ((b.maxEpss ?? -1) - (a.maxEpss ?? -1))
+      || b.incidentVolume - a.incidentVolume
+      || a.nodes.join("->").localeCompare(b.nodes.join("->"))
+    ));
+
+    const maxVolume = scored.reduce((m, r) => Math.max(m, r.incidentVolume), 0);
+    const maxRouteEpss = scored.reduce((m, r) => Math.max(m, r.maxEpss !== null ? r.maxEpss : 0), 0);
+
+    return scored.map((r, idx) => Object.assign({}, r, {
+      rank: idx + 1,
+      volumePct: maxVolume > 0 ? Math.round((r.incidentVolume / maxVolume) * 100) : 0,
+      epssPct: (r.maxEpss !== null && maxRouteEpss > 0) ? Math.round((r.maxEpss / maxRouteEpss) * 100) : 0,
+    }));
+  }
+
   function buildPathPresets(index) {
     const presets = [];
     const groups = [...index.nodes.values()].filter((n) => n.kind === "group")
@@ -1530,6 +1627,7 @@
     layoutPos: {},
     pathFrom: "",
     pathTo: "",
+    pathAlign: "left", // "left" | "pivot"
     pivotLens: "map",
     showTable: false,
     combos: [],
@@ -1555,6 +1653,7 @@
       hiddenGrades: [..._state.hiddenGrades],
       pathFrom: _state.pathFrom,
       pathTo: _state.pathTo,
+      pathAlign: _state.pathAlign,
       combos: _state.combos.map(_cloneCombo),
     };
   }
@@ -1570,6 +1669,7 @@
     _state.hiddenGrades = [...snap.hiddenGrades];
     _state.pathFrom = snap.pathFrom || "";
     _state.pathTo = snap.pathTo || "";
+    _state.pathAlign = snap.pathAlign === "pivot" ? "pivot" : "left";
     _state.combos = Array.isArray(snap.combos) ? snap.combos.map(_cloneCombo) : [];
   }
 
@@ -1685,6 +1785,246 @@
     _rerenderLast();
   }
 
+  function _buildPathNodeChips(node) {
+    const chips = [];
+    const m = node.meta || {};
+    if (node.isKev) chips.push(_chip("KEV", "is-kev"));
+    if (node.kind === "vuln") {
+      if (m.cvss != null && m.cvss !== "") chips.push(_chip(`CVSS ${m.cvss}`, "mono"));
+      if (m.epss != null && m.epss !== "") {
+        const pct = Math.round(Number(m.epss) * (Number(m.epss) <= 1 ? 100 : 1));
+        chips.push(_chip(`EPSS ${pct}%`, "mono"));
+      }
+    } else if (node.kind === "package") {
+      if (m.ecosystem) chips.push(_chip(String(m.ecosystem)));
+      if (m.malicious) chips.push(_chip("malicious", "is-disputed"));
+    } else if (node.kind === "group") {
+      if (m.state) chips.push(_chip(String(m.state)));
+    }
+    if (node.attackCount > 0 && !HUB_TRANSIT_EXCLUDED_KINDS.has(node.kind)) {
+      chips.push(_chip(`${fmt.format(node.attackCount)} atk`, "mono"));
+    }
+    return chips;
+  }
+
+  function _computePivotColumns(scoredRoutes, maxCols) {
+    const bridgeCol = new Map();
+    for (const r of scoredRoutes) {
+      const len = r.nodes.length;
+      const shared = new Set(r.sharedBridgeIds || []);
+      for (let i = 1; i < len - 1; i++) {
+        const nid = r.nodes[i];
+        if (!shared.has(nid)) continue;
+        const prev = bridgeCol.get(nid);
+        if (prev === undefined || i > prev) {
+          bridgeCol.set(nid, Math.max(1, Math.min(maxCols - 2, i)));
+        }
+      }
+    }
+
+    return scoredRoutes.map((r) => {
+      const len = r.nodes.length;
+      if (len <= 1) return [0];
+      if (len === 2) return [0, maxCols - 1];
+      if (len >= maxCols) return r.nodes.map((_, i) => i);
+
+      const cols = new Array(len);
+      cols[0] = 0;
+      cols[len - 1] = maxCols - 1;
+      const shared = new Set(r.sharedBridgeIds || []);
+      // First pin any shared bridge nodes to their canonical slot while keeping strict ascending order.
+      for (let i = 1; i < len - 1; i++) {
+        if (shared.has(r.nodes[i]) && bridgeCol.has(r.nodes[i])) {
+          const target = bridgeCol.get(r.nodes[i]);
+          const minAllowed = i;
+          const maxAllowed = (maxCols - 1) - (len - 1 - i);
+          cols[i] = Math.max(minAllowed, Math.min(maxAllowed, target));
+        }
+      }
+      // Distribute remaining intermediate nodes evenly inside each unassigned gap.
+      let start = 0;
+      while (start < len - 1) {
+        let end = start + 1;
+        while (end < len - 1 && cols[end] === undefined) end++;
+        const gapCount = end - start - 1;
+        if (gapCount > 0) {
+          const span = cols[end] - cols[start];
+          for (let k = 1; k <= gapCount; k++) {
+            const ideal = Math.round(cols[start] + (span * k) / (gapCount + 1));
+            const minSlot = cols[start] + k;
+            const maxSlot = cols[end] - (gapCount - k + 1);
+            cols[start + k] = Math.max(minSlot, Math.min(maxSlot, ideal));
+          }
+        }
+        start = end;
+      }
+      return cols;
+    });
+  }
+
+  function _renderPathCardNode(node, isShared, slotCol, isPivot, store) {
+    const openNode = () => store.setInspector({ kind: node.kind, id: node.id, label: node.label });
+    const chips = _buildPathNodeChips(node);
+    const cardAttrs = {
+      class: `path-card-node net-fam-${node.family}${isShared ? " is-shared-bridge" : ""}`,
+      "data-node-id": node.id,
+      "data-col": String(slotCol),
+      role: "button",
+      tabindex: "0",
+      "aria-label": `${node.label} (${kindMeta(node.kind).label})${isShared ? ", shared bridge" : ""}`,
+      onclick: openNode,
+      onkeydown: _onActivateKey(openNode),
+    };
+    if (isPivot) cardAttrs.style = `grid-column: ${slotCol * 2 + 1};`;
+
+    return el("div", cardAttrs,
+      el("span", { class: "path-card-stripe", "aria-hidden": "true" }),
+      el("div", { class: "path-card-head" },
+        el("span", { class: "path-card-mono mono", text: node.monogram }),
+        el("span", { class: "path-card-kind", text: kindMeta(node.kind).label })
+      ),
+      el("div", { class: "path-card-title", text: node.label }),
+      chips.length ? el("div", { class: "path-card-chips" }, chips) : null,
+      isShared ? el("span", { class: "path-shared-badge", text: "⑂ Shared bridge" }) : null
+    );
+  }
+
+  function _renderPathConnector(step, fromCol, toCol, isPivot, store) {
+    const gs = gradeStyle(step.grade);
+    const openEdge = () => store.setInspector({
+      kind: "edge",
+      from: step.from,
+      to: step.to,
+      predicate: step.predicate,
+      grade: step.grade,
+      label: step.label,
+      claims: step.claims || [],
+    });
+    const attrs = {
+      class: `path-step-connector net-edge-${gs.style}${step.disputed ? " is-disputed" : ""}`,
+      "data-grade": step.grade,
+      "data-grade-style": gs.style,
+      "data-from": step.from,
+      "data-to": step.to,
+      role: "button",
+      tabindex: "0",
+      "aria-label": `${step.label || step.verb} (${gs.label}${step.disputed ? ", disputed" : ""})`,
+      onclick: openEdge,
+      onkeydown: _onActivateKey(openEdge),
+    };
+    if (isPivot) attrs.style = `grid-column: ${fromCol * 2 + 2} / ${toCol * 2 + 1};`;
+
+    return el("div", attrs,
+      el("span", {
+        class: "path-connector-label",
+        text: `${gs.glyph}${step.disputed ? " ⚡" : ""} ${step.verb}`,
+      }),
+      el("span", { class: "path-connector-track", "aria-hidden": "true" },
+        el("span", { class: `path-connector-line is-${gs.style}${step.disputed ? " is-disputed" : ""}` }),
+        el("span", { class: "path-connector-arrow", text: "→" })
+      )
+    );
+  }
+
+  function _renderPathMetrics(route) {
+    const wStyle = route.weakestStyle || gradeStyle(route.weakestGrade);
+    const hasExposure = route.maxEpss !== null || route.kevCount > 0;
+    const exposureParts = [];
+    if (route.maxEpss !== null) exposureParts.push(`${Math.round(route.maxEpss * 100)}% EPSS`);
+    if (route.kevCount > 0) exposureParts.push(`${route.kevCount} KEV`);
+    const exposureText = hasExposure ? exposureParts.join(" · ") : "–";
+
+    const conflictText = route.hasDisputed
+      ? `⚡ ${route.disputedSteps} disputed step${route.disputedSteps === 1 ? "" : "s"}`
+      : "Clean";
+
+    return el("div", { class: "path-metrics", role: "group", "aria-label": `Route ${route.rank} metrics` },
+      el("div", { class: "path-metric" },
+        el("span", { class: "path-metric-label", text: "Weakest Evidence" }),
+        el("span", { class: `path-metric-val grade-text-${wStyle.grade}`, text: `${wStyle.glyph} ${wStyle.label}` })
+      ),
+      el("div", { class: "path-metric" },
+        el("span", { class: "path-metric-label", text: "Incident Volume" }),
+        el("div", { class: "path-metric-bar-row" },
+          el("span", { class: "path-metric-val mono", text: fmt.format(route.incidentVolume) }),
+          el("span", { class: "path-sparkbar", "aria-hidden": "true" },
+            el("span", { class: "path-sparkbar-fill is-volume", style: `width: ${route.volumePct}%;` })
+          )
+        )
+      ),
+      el("div", { class: "path-metric" },
+        el("span", { class: "path-metric-label", text: "Peak Exposure" }),
+        el("div", { class: "path-metric-bar-row" },
+          el("span", { class: "path-metric-val mono", text: exposureText }),
+          route.maxEpss !== null
+            ? el("span", { class: "path-sparkbar", "aria-hidden": "true" },
+                el("span", { class: "path-sparkbar-fill is-exposure", style: `width: ${route.epssPct}%;` })
+              )
+            : null
+        )
+      ),
+      el("div", { class: "path-metric" },
+        el("span", { class: "path-metric-label", text: "Conflict Status" }),
+        el("span", { class: `path-metric-val${route.hasDisputed ? " is-disputed" : " is-clean"}`, text: conflictText })
+      )
+    );
+  }
+
+  function _renderPathProvenance(route, index, store) {
+    const claimLabel = `${route.claimCount} claim${route.claimCount === 1 ? "" : "s"}`;
+    const items = route.steps.map((step) => {
+      const gs = gradeStyle(step.grade);
+      const fromNode = index.nodes.get(step.from);
+      const toNode = index.nodes.get(step.to);
+      const fromLabel = fromNode ? fromNode.label : step.from;
+      const toLabel = toNode ? toNode.label : step.to;
+      const claims = Array.isArray(step.claims) ? step.claims : [];
+      const openEdge = () => store.setInspector({
+        kind: "edge",
+        from: step.from,
+        to: step.to,
+        predicate: step.predicate,
+        grade: step.grade,
+        label: step.label,
+        claims,
+      });
+
+      const claimRows = claims.length
+        ? el("ul", { class: "path-prov-claims" },
+            claims.map((c) => {
+              const parts = [
+                c.srcname || c.rule || "Source claim",
+                c.date ? String(c.date).slice(0, 10) : null,
+                c.rule && c.srcname ? `rule: ${c.rule}` : null,
+                c.note || null,
+              ].filter(Boolean);
+              return el("li", { class: "path-prov-claim", text: parts.join(" · ") });
+            })
+          )
+        : el("p", { class: "card-note path-prov-empty", text: "No attached source claims recorded." });
+
+      return el("li", { class: "path-prov-step" },
+        el("div", { class: "path-prov-step-head" },
+          el("span", { class: "path-prov-step-title", text: `${fromLabel} —${step.verb}→ ${toLabel}` }),
+          el("span", { class: `badge grade-${gs.grade}`, text: `${gs.glyph} ${gs.label}` }),
+          step.disputed ? el("span", { class: "badge path-conflict-chip is-disputed", text: "⚡ Disputed" }) : null,
+          el("button", {
+            type: "button",
+            class: "btn btn-ghost btn-sm path-prov-inspect-btn",
+            text: "Inspect edge →",
+            onclick: openEdge,
+          })
+        ),
+        claimRows
+      );
+    });
+
+    return el("details", { class: "path-provenance" },
+      el("summary", { text: `Show step provenance (${claimLabel})` }),
+      el("ol", { class: "path-prov-list" }, items)
+    );
+  }
+
   function _renderPathsSection(index, store, onUpdate) {
     const refNodes = [];
     const atkNodes = [];
@@ -1753,6 +2093,33 @@
       },
     });
 
+    const isPivot = _state.pathAlign === "pivot";
+    const setAlign = (next) => {
+      const normalized = next === "pivot" ? "pivot" : "left";
+      if (_state.pathAlign === normalized) return;
+      _pushUndo();
+      _state.pathAlign = normalized;
+      onUpdate();
+    };
+    const alignSwitch = el("div", { class: "path-align-switch segmented", role: "group", "aria-label": "Route alignment" },
+      el("button", {
+        type: "button",
+        class: `path-align-btn${!isPivot ? " is-active" : ""}`,
+        "data-align": "left",
+        "aria-pressed": String(!isPivot),
+        text: "Left-Aligned",
+        onclick: () => setAlign("left"),
+      }),
+      el("button", {
+        type: "button",
+        class: `path-align-btn${isPivot ? " is-active" : ""}`,
+        "data-align": "pivot",
+        "aria-pressed": String(isPivot),
+        text: "Pivot-Aligned",
+        onclick: () => setAlign("pivot"),
+      })
+    );
+
     const presetRow = presets.length
       ? el("div", { class: "path-presets", role: "group", "aria-label": "Curated path presets" },
           el("span", { class: "kpi-label", text: "Presets" }),
@@ -1779,107 +2146,92 @@
         el("label", { class: "path-field" }, el("span", { class: "scope-label", text: "To (B)" }), toSelect),
         findBtn
       ),
-      presetRow,
-      el("p", { class: "card-note", text: "Searches up to 5 hops for up to 3 diverse routes. Broad taxonomy hubs (country, category, vendor, size-band) are excluded from intermediate transit hops." })
+      el("div", { class: "path-controls-meta" },
+        presetRow || el("span", null),
+        alignSwitch
+      ),
+      el("p", { class: "card-note", text: "Searches up to 5 hops for up to 5 ranked diverse routes. Broad taxonomy hubs (country, category, vendor, size-band) are excluded from intermediate transit hops." })
     );
 
     const resultParts = [];
     if (_state.pathFrom && _state.pathTo && _state.pathFrom !== _state.pathTo) {
       const res = findCausalPaths(index, _state.pathFrom, _state.pathTo, {
         maxHops: MAX_PATH_HOPS,
-        maxRoutes: MAX_PATH_ROUTES,
+        maxRoutes: 5,
         hiddenGrades: _state.hiddenGrades,
       });
 
       if (res.routes.length) {
-        const cards = res.routes.map((route, rIdx) => {
+        const scored = scorePathfinderRoutes(index, res.routes);
+        const maxCols = Math.max(2, ...scored.map((r) => r.nodes.length));
+        const pivotColsByRoute = isPivot ? _computePivotColumns(scored, maxCols) : null;
+
+        const cards = scored.map((route, rIdx) => {
           const wStyle = route.weakestStyle || gradeStyle(route.weakestGrade);
-          const svgW = Math.max(540, route.nodes.length * 165);
-          const svgH = 128;
-          const rSvg = svgEl("svg", {
-            class: "path-route-svg",
-            viewBox: `0 0 ${svgW} ${svgH}`,
-            role: "img",
-            "aria-label": `Route ${rIdx + 1}: ${route.hops} hops, weakest evidence ${wStyle.label}`,
-          });
+          const sharedSet = new Set(route.sharedBridgeIds || []);
+          const colSlots = isPivot ? pivotColsByRoute[rIdx] : route.nodes.map((_, i) => i);
 
-          const stepX = (svgW - 140) / Math.max(1, route.nodes.length - 1);
-          route.steps.forEach((step, sIdx) => {
-            const x1 = 70 + sIdx * stepX;
-            const x2 = 70 + (sIdx + 1) * stepX;
-            const gs = gradeStyle(step.grade);
-            const openRouteEdge = () => store.setInspector({
-              kind: "edge",
-              from: step.from,
-              to: step.to,
-              predicate: step.predicate,
-              grade: step.grade,
-              label: step.label,
-              claims: step.claims,
-            });
-            const line = svgEl("line", {
-              class: `net-edge net-edge-${gs.style}${step.disputed ? " is-disputed" : ""}`,
-              x1: String(x1),
-              y1: "54",
-              x2: String(x2),
-              y2: "54",
-              "stroke-dasharray": gs.dasharray,
-              "data-grade": step.grade,
-              "data-grade-style": gs.style,
-              "data-from": step.from,
-              "data-to": step.to,
-              role: "button",
-              tabindex: "0",
-              "aria-label": `${step.label || step.verb} (${gs.label}${step.disputed ? ", disputed" : ""})`,
-              onclick: openRouteEdge,
-              onkeydown: _onActivateKey(openRouteEdge),
-            });
-            rSvg.appendChild(line);
-            rSvg.appendChild(svgEl("text", {
-              x: String((x1 + x2) / 2),
-              y: "38",
-              "text-anchor": "middle",
-              "font-size": "12",
-              class: "path-step-verb",
-              text: `${gs.glyph}${step.disputed ? "!" : ""} ${step.verb}`,
-            }));
-          });
-
+          const stripItems = [];
           route.nodes.forEach((nid, nIdx) => {
-            const n = index.nodes.get(nid) || { id: nid, kind: "attack", family: "context", monogram: "?", label: nid };
-            const cx = 70 + nIdx * stepX;
-            const openRouteNode = () => store.setInspector({ kind: n.kind, id: n.id, label: n.label });
-            const ng = svgEl("g", {
-              class: `net-node net-fam-${n.family}`,
-              transform: `translate(${cx},54)`,
-              "data-node-id": n.id,
-              role: "button",
-              tabindex: "0",
-              "aria-label": `${n.label} (${n.kind})`,
-              onclick: openRouteNode,
-              onkeydown: _onActivateKey(openRouteNode),
-            });
-            ng.appendChild(svgEl("circle", { r: "15", class: "net-node-circle" }));
-            ng.appendChild(svgEl("text", { y: "4", "text-anchor": "middle", "font-size": "12", class: "mono net-node-glyph", text: n.monogram }));
-            ng.appendChild(svgEl("text", { y: "34", "text-anchor": "middle", "font-size": "12", class: "net-node-label", text: _shortLabel(n.label, 18) }));
-            rSvg.appendChild(ng);
+            const n = index.nodes.get(nid) || { id: nid, kind: "attack", family: "context", monogram: "?", label: nid, meta: {} };
+            const isShared = nIdx > 0 && nIdx < route.nodes.length - 1 && sharedSet.has(n.id);
+            stripItems.push(_renderPathCardNode(n, isShared, colSlots[nIdx], isPivot, store));
+            if (nIdx < route.steps.length) {
+              stripItems.push(_renderPathConnector(route.steps[nIdx], colSlots[nIdx], colSlots[nIdx + 1], isPivot, store));
+            }
           });
 
-          const stepSummary = route.steps.map((s) => `${s.from} —${s.verb}→ ${s.to} (${s.grade})`).join(" · ");
-          return el("article", { class: "path-route-card card" },
+          const stripAttrs = {
+            class: `path-strip${isPivot ? " is-pivot-aligned" : ""}`,
+            role: "list",
+            "aria-label": `Route ${route.rank} pathway strip`,
+          };
+          if (isPivot) {
+            stripAttrs.style = `--path-cols: ${maxCols}; grid-template-columns: repeat(${Math.max(1, maxCols * 2 - 1)}, minmax(0, auto));`;
+          }
+
+          const openCanvasBtn = el("button", {
+            type: "button",
+            class: "btn btn-ghost btn-sm path-open-canvas-btn",
+            text: "Open Route on Card Canvas →",
+            onclick: () => {
+              _pushUndo();
+              _state.subMode = "focal";
+              _state.seedIds = [...route.nodes];
+              _state.expandedIds = [];
+              _state.collapsedIds = [];
+              _state.layoutPos = {};
+              onUpdate();
+            },
+          });
+
+          return el("article", { class: "path-route-card card", "data-rank": String(route.rank) },
             el("div", { class: "path-route-head" },
-              el("h3", { text: `Route ${rIdx + 1} · ${route.hops} hop${route.hops === 1 ? "" : "s"}` }),
-              el("span", {
-                class: `badge grade-${wStyle.grade} path-weakest-badge`,
-                "data-grade-style": wStyle.style,
-                text: `${wStyle.glyph} Weakest link: ${wStyle.label}`,
-              })
+              el("div", { class: "path-route-head-main" },
+                el("span", { class: "badge mono path-rank-badge", text: `#${route.rank}` }),
+                el("h3", { text: `Route ${route.rank} · ${route.hops} hop${route.hops === 1 ? "" : "s"}` }),
+                el("span", {
+                  class: `badge grade-${wStyle.grade} path-weakest-badge`,
+                  "data-grade-style": wStyle.style,
+                  text: `${wStyle.glyph} Weakest link: ${wStyle.label}`,
+                }),
+                el("span", {
+                  class: `badge path-conflict-chip${route.hasDisputed ? " is-disputed" : " is-clean"}`,
+                  text: route.hasDisputed
+                    ? `⚡ Disputed (${route.disputedSteps})`
+                    : "Clean",
+                })
+              ),
+              openCanvasBtn
             ),
-            el("div", { class: "viz-svg-wrap" }, rSvg),
-            el("p", { class: "card-note mono path-step-text", text: stepSummary })
+            el("div", { class: "path-strip-wrap" },
+              el("div", stripAttrs, stripItems)
+            ),
+            _renderPathMetrics(route),
+            _renderPathProvenance(route, index, store)
           );
         });
-        resultParts.push(el("div", { class: "path-routes" }, cards));
+        resultParts.push(el("div", { class: `path-routes${isPivot ? " is-pivot-aligned" : ""}` }, cards));
       } else if (res.frontier) {
         const blockedList = res.frontier.blockedHubClasses.length
           ? res.frontier.blockedHubClasses.join(", ")
@@ -1893,7 +2245,7 @@
         );
       }
     } else {
-      resultParts.push(el("div", { class: "empty-state", text: "Choose two distinct entities above or pick a curated preset to trace up to 3 diverse routes." }));
+      resultParts.push(el("div", { class: "empty-state", text: "Choose two distinct entities above or pick a curated preset to trace up to 5 ranked diverse routes." }));
     }
 
     return el("div", { class: "path-workspace" }, controls, resultParts);
@@ -3809,6 +4161,7 @@
     createComboSupernode,
     unpackComboSupernode,
     findCausalPaths,
+    scorePathfinderRoutes,
     buildPathPresets,
     resolveSelectionRows,
     layoutCausalLayers,

@@ -4585,7 +4585,7 @@ const pathStore = CKG.createStore(data.rows);
 pathStore.setMode("graph", "paths");
 pathStore.setExtra("path", "group/g1|M1048");
 CKG.Network.render(panel, { store: pathStore, getData: () => data, cfg: { data: "data/" } });
-const routeEdge = panel.querySelector(".path-route-svg line.net-edge");
+const routeEdge = panel.querySelector(".path-step-connector");
 assert.ok(routeEdge, "extra.path='group/g1|M1048' rendered route edge");
 assert.strictEqual(routeEdge.getAttribute("role"), "button", "path route edge has role=button");
 assert.strictEqual(routeEdge.getAttribute("tabindex"), "0", "path route edge has tabindex=0");
@@ -5219,6 +5219,366 @@ console.log("T26_CYCLE3_OK");
 """
     out = _run_node(script, tmp_path, "t26_cycle3.js")
     assert "T26_CYCLE3_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket27_cycle1_pathfinder_scoring_and_shared_bridges(tmp_path):
+    """Cycle 1: Pure CKG.Network.scorePathfinderRoutes computes metrics, deduplicates attackIds, sorts deterministically, identifies sharedBridgeIds, and normalizes sparkbar percentages."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+
+    script = f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{net_js}
+
+assert.strictEqual(typeof CKG.Network.scorePathfinderRoutes, "function", "scorePathfinderRoutes exported");
+assert.strictEqual(typeof CKG.Network.findCausalPaths, "function", "findCausalPaths still exported");
+assert.deepStrictEqual(CKG.Network.scorePathfinderRoutes(null, []), [], "empty routes returns empty array");
+
+// Build synthetic index exercising every tie-break, attackId dedup, hub exclusion, EPSS/KEV, disputed steps, claimCount, and sharedBridgeIds
+const mkIndex = (nodeEntries) => ({{ nodes: new Map(nodeEntries.map((n) => [n.id, n])) }});
+const idx = mkIndex([
+  {{ id: "group/a", kind: "group", label: "Alpha", attackCount: 2, attackIds: ["atk-1", "atk-2"], meta: {{}} }},
+  {{ id: "group/b", kind: "group", label: "Beta", attackCount: 2, attackIds: ["atk-1", "atk-3"], meta: {{}} }},
+  {{ id: "CVE-1", kind: "vuln", label: "CVE-1", isKev: true, attackCount: 1, attackIds: ["atk-1"], meta: {{ epss: 0.9, cvss: 9.8 }} }},
+  {{ id: "CVE-2", kind: "vuln", label: "CVE-2", isKev: false, attackCount: 1, attackIds: ["atk-4"], meta: {{ epss: 0.45, cvss: 7.5 }} }},
+  {{ id: "T1190", kind: "technique", label: "T1190", attackCount: 5, attackIds: [], meta: {{}} }},
+  {{ id: "M1048", kind: "mitigation", label: "M1048", attackCount: 0, attackIds: [], meta: {{}} }},
+  {{ id: "US", kind: "country", label: "United States", attackCount: 999, attackIds: ["atk-hub-only"], meta: {{}} }},
+  {{ id: "group/no-ids-1", kind: "group", label: "NoIds1", attackCount: 3, attackIds: [], meta: {{}} }},
+  {{ id: "group/no-ids-2", kind: "group", label: "NoIds2", attackCount: 4, attackIds: [], meta: {{}} }},
+]);
+
+const routes = [
+  // rLong: 3 hops, confirmed, clean, shared bridge T1190
+  {{
+    nodes: ["group/a", "CVE-2", "T1190", "M1048"],
+    weakestGrade: "confirmed",
+    steps: [
+      {{ from: "group/a", to: "CVE-2", predicate: "exploits", verb: "exploits", grade: "confirmed", disputed: false, claims: [{{ srcname: "A" }}] }},
+      {{ from: "CVE-2", to: "T1190", predicate: "usesTechnique", verb: "uses technique", grade: "confirmed", disputed: false, claims: [] }},
+      {{ from: "T1190", to: "M1048", predicate: "mitigates", verb: "mitigated by", grade: "confirmed", disputed: false, claims: [{{ srcname: "B" }}] }},
+    ],
+  }},
+  // rClaimed: 2 hops, claimed (weaker than attributed)
+  {{
+    nodes: ["group/a", "T1190", "M1048"],
+    weakestGrade: "claimed",
+    steps: [
+      {{ from: "group/a", to: "T1190", predicate: "usesTechnique", verb: "uses technique", grade: "claimed", disputed: false, claims: [{{ srcname: "C" }}] }},
+      {{ from: "T1190", to: "M1048", predicate: "mitigates", verb: "mitigated by", grade: "confirmed", disputed: false, claims: [{{ srcname: "D" }}] }},
+    ],
+  }},
+  // rDisputed: 2 hops, attributed, disputed (ranks after clean attributed)
+  {{
+    nodes: ["group/a", "CVE-1", "M1048"],
+    weakestGrade: "attributed",
+    steps: [
+      {{ from: "group/a", to: "CVE-1", predicate: "exploits", verb: "exploits", grade: "attributed", disputed: true, claims: [{{ srcname: "E" }}, {{ srcname: "F" }}] }},
+      {{ from: "CVE-1", to: "M1048", predicate: "mitigates", verb: "mitigated by", grade: "confirmed", disputed: false, claims: [{{ srcname: "G" }}] }},
+    ],
+  }},
+  // rBestLowVol: 2 hops, attributed, clean, maxEpss 0.45 (sorts after higher EPSS 0.90)
+  {{
+    nodes: ["group/a", "CVE-2", "M1048"],
+    weakestGrade: "attributed",
+    steps: [
+      {{ from: "group/a", to: "CVE-2", predicate: "exploits", verb: "exploits", grade: "attributed", disputed: false, claims: [{{ srcname: "H" }}] }},
+      {{ from: "CVE-2", to: "M1048", predicate: "mitigates", verb: "mitigated by", grade: "confirmed", disputed: false, claims: [] }},
+    ],
+  }},
+  // rWinner: 2 hops, attributed, clean, maxEpss 0.90, KEV, shared bridge CVE-1, hub endpoint US excluded from volume
+  {{
+    nodes: ["group/a", "CVE-1", "US"],
+    weakestGrade: "attributed",
+    steps: [
+      {{ from: "group/a", to: "CVE-1", predicate: "exploits", verb: "exploits", grade: "attributed", disputed: false, claims: [{{ srcname: "I" }}] }},
+      {{ from: "CVE-1", to: "US", predicate: "targetsCountry", verb: "targets country", grade: "confirmed", disputed: false, claims: [{{ srcname: "J" }}] }},
+    ],
+  }},
+];
+
+const scored = CKG.Network.scorePathfinderRoutes(idx, routes);
+assert.strictEqual(scored.length, 5, "all 5 routes returned");
+
+// Verify exact deterministic sort order:
+// hops ASC -> weakestRank ASC -> hasDisputed ASC -> maxEpss DESC -> incidentVolume DESC
+assert.deepStrictEqual(
+  scored.map((r) => r.rank),
+  [1, 2, 3, 4, 5],
+  "ranks are 1-based sequential after sorting"
+);
+assert.deepStrictEqual(scored[0].nodes, ["group/a", "CVE-1", "US"], "rank #1: 2h, attributed, clean, EPSS 0.90");
+assert.deepStrictEqual(scored[1].nodes, ["group/a", "CVE-2", "M1048"], "rank #2: 2h, attributed, clean, EPSS 0.45");
+assert.deepStrictEqual(scored[2].nodes, ["group/a", "CVE-1", "M1048"], "rank #3: 2h, attributed, disputed");
+assert.deepStrictEqual(scored[3].nodes, ["group/a", "T1190", "M1048"], "rank #4: 2h, claimed");
+assert.deepStrictEqual(scored[4].nodes, ["group/a", "CVE-2", "T1190", "M1048"], "rank #5: 3h");
+
+// Verify deduped incidentVolume & hub exclusion
+// rank #1: group/a [atk-1, atk-2], CVE-1 [atk-1], US [excluded hub!] => distinct set {{atk-1, atk-2}} = 2
+assert.strictEqual(scored[0].incidentVolume, 2, "deduplicates atk-1 across group/a & CVE-1 and excludes hub US");
+assert.strictEqual(scored[0].maxEpss, 0.9, "maxEpss = 0.9");
+assert.strictEqual(scored[0].kevCount, 1, "kevCount = 1");
+assert.strictEqual(scored[0].hasDisputed, false, "clean route hasDisputed = false");
+assert.strictEqual(scored[0].disputedSteps, 0, "disputedSteps = 0");
+assert.strictEqual(scored[0].claimCount, 2, "exact claimCount sum = 2");
+assert.strictEqual(scored[0].epssPct, 100, "epssPct normalized to 100 for max EPSS route");
+
+// rank #2: group/a [atk-1, atk-2], CVE-2 [atk-4] => distinct set {{atk-1, atk-2, atk-4}} = 3 (max volume in set!)
+assert.strictEqual(scored[1].incidentVolume, 3, "distinct attackIds = 3");
+assert.strictEqual(scored[1].volumePct, 100, "volumePct normalized to 100 for max volume route");
+assert.strictEqual(scored[1].epssPct, 50, "epssPct = 50% (0.45 / 0.90)");
+assert.strictEqual(scored[0].volumePct, 67, "volumePct = 67% (2 / 3)");
+
+// rank #3: disputed step count & claimCount
+assert.strictEqual(scored[2].hasDisputed, true, "hasDisputed = true");
+assert.strictEqual(scored[2].disputedSteps, 1, "disputedSteps = 1");
+assert.strictEqual(scored[2].claimCount, 3, "exact claimCount sum = 3");
+
+// rank #4: no vulns => maxEpss null, epssPct 0, kevCount 0
+assert.strictEqual(scored[3].maxEpss, null, "maxEpss is null when no vulns on route");
+assert.strictEqual(scored[3].kevCount, 0, "kevCount is 0 when no vulns");
+assert.strictEqual(scored[3].epssPct, 0, "epssPct is 0 when maxEpss is null");
+
+// sharedBridgeIds: CVE-1 appears in ranks #1 & #3; CVE-2 in #2 & #5; T1190 in #4 & #5
+assert.deepStrictEqual(scored[0].sharedBridgeIds, ["CVE-1"], "CVE-1 flagged as shared bridge");
+assert.deepStrictEqual(scored[1].sharedBridgeIds, ["CVE-2"], "CVE-2 flagged as shared bridge");
+assert.deepStrictEqual(scored[2].sharedBridgeIds, ["CVE-1"], "CVE-1 flagged on both routes");
+assert.deepStrictEqual(scored[3].sharedBridgeIds, ["T1190"], "T1190 flagged as shared bridge");
+assert.deepStrictEqual(scored[4].sharedBridgeIds.sort(), ["CVE-2", "T1190"], "both bridges flagged on rank #5");
+
+// Fallback to sum(attackCount) when no attackIds exist on route
+const noIdScored = CKG.Network.scorePathfinderRoutes(idx, [
+  {{ nodes: ["group/no-ids-1", "group/no-ids-2"], weakestGrade: "attributed", steps: [{{ from: "group/no-ids-1", to: "group/no-ids-2", predicate: "rebrandOf", verb: "rebrand of", grade: "attributed", disputed: false, claims: [] }}] }},
+]);
+assert.strictEqual(noIdScored[0].incidentVolume, 7, "falls back to sum of attackCount when attackIds empty");
+assert.strictEqual(noIdScored[0].claimCount, 0, "exact claimCount = 0 when steps have empty claims");
+assert.deepStrictEqual(noIdScored[0].sharedBridgeIds, [], "single route has no shared bridges");
+
+// Default findCausalPaths maxRoutes remains 3 (backward compat)
+const realData = {{
+  meta: {{ last_date: "2026-10-15" }},
+  dict: {{ "group/a": "A" }},
+  rows: [],
+  entities: {{
+    groups: {{ "group/a": {{ name: "A", techniques: ["T1", "T2", "T3", "T4"] }} }},
+    vulns: {{}}, packages: {{}},
+    techniques: {{
+      T1: {{ id: "T1", name: "T1", mitigations: ["M1"] }},
+      T2: {{ id: "T2", name: "T2", mitigations: ["M1"] }},
+      T3: {{ id: "T3", name: "T3", mitigations: ["M1"] }},
+      T4: {{ id: "T4", name: "T4", mitigations: ["M1"] }},
+    }},
+    mitigations: {{ M1: {{ id: "M1", name: "M1" }} }},
+    software: {{}}, campaigns: {{}}, weaknesses: {{}}, categories: {{}},
+  }},
+  campaigns: [],
+}};
+const realIdx = CKG.Network.buildGraphIndex(realData);
+assert.strictEqual(CKG.Network.findCausalPaths(realIdx, "group/a", "M1").routes.length, 3, "default maxRoutes stays 3");
+assert.strictEqual(CKG.Network.findCausalPaths(realIdx, "group/a", "M1", {{ maxRoutes: 5 }}).routes.length, 4, "caller can request maxRoutes: 5");
+
+console.log("T27_CYCLE1_OK");
+"""
+    out = _run_node(script, tmp_path, "t27_cycle1.js")
+    assert "T27_CYCLE1_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket27_cycle2_pathfinder_ui_alignment_sparkbars_and_handoff(tmp_path):
+    """Cycle 2: Upgraded Pathfinder UI renders ranked rows, alignment toggle (left/pivot persisted in undo snapshot), Knowledge-Card strips with shared-bridge badges, directed-predicate connectors, sparkbars panel, expandable provenance details, and 1-click Open Route on Card Canvas handoff."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+    css = (SITE / "style.css").read_text(encoding="utf-8")
+
+    tiny_fonts = [m.group(0) for m in re.finditer(r"font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)px", css) if float(m.group(1)) < 12]
+    assert not tiny_fonts, f"font-size below 12px found: {tiny_fonts}"
+
+    script = f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{net_js}
+
+// Graph with 2-hop and 3-hop paths + a CVE (with KEV/CVSS/EPSS) + disputed edge + claim metadata + >3 routes
+const data = {{
+  meta: {{ last_date: "2026-10-15" }},
+  dict: {{
+    "group/alpha": "Alpha APT",
+    "group/beta": "Beta Gang",
+    "sector/health": "Healthcare",
+    "pkg/libssl": "libssl",
+  }},
+  rows: [
+    {{
+      id: "atk-1", date: "2026-10-01", victim: "Central Hospital Network System", named: true,
+      victim_grade: "confirmed", sector: "sector/health", country: "US",
+      groups: ["group/alpha"], group_grade: "attributed", types: ["ransomware"],
+      entry: [], vulns: ["CVE-2026-1111"], vuln_grade: "confirmed",
+      vulns_inferred: [], techniques: ["T1190"], ai_roles: [],
+      later_reported: [], disputed: ["attackedBy"],
+    }},
+    {{
+      id: "atk-2", date: "2026-10-05", victim: "Metro Clinic", named: true,
+      victim_grade: "claimed", sector: "sector/health", country: "DE",
+      groups: ["group/alpha"], group_grade: "claimed", types: ["ransomware"],
+      entry: [], vulns: ["CVE-2026-2222"], vuln_grade: "claimed",
+      vulns_inferred: [], techniques: ["T1059"], ai_roles: [],
+      later_reported: [], disputed: [],
+    }},
+  ],
+  entities: {{
+    groups: {{
+      "group/alpha": {{
+        name: "Alpha APT", state: "RU",
+        techniques: ["T1190", "T1059", "T1078", "T1566"],
+        cves: {{ "CVE-2026-1111": "confirmed", "CVE-2026-2222": "claimed" }},
+      }},
+      "group/beta": {{ name: "Beta Gang", state: "CN" }},
+    }},
+    vulns: {{
+      "CVE-2026-1111": {{ cve: "CVE-2026-1111", cvss: 9.8, epss: 0.91, kev: "2026-01-12", packages: ["pkg/libssl"] }},
+      "CVE-2026-2222": {{ cve: "CVE-2026-2222", cvss: 7.4, epss: 0.30 }},
+    }},
+    packages: {{ "pkg/libssl": {{ name: "libssl", ecosystem: "deb", vulns: ["CVE-2026-1111"] }} }},
+    techniques: {{
+      T1190: {{ id: "T1190", name: "Exploit Public App", mitigations: ["M1048"] }},
+      T1059: {{ id: "T1059", name: "Command Interpreter", mitigations: ["M1048"] }},
+      T1078: {{ id: "T1078", name: "Valid Accounts", mitigations: ["M1048"] }},
+      T1566: {{ id: "T1566", name: "Phishing", mitigations: ["M1048"] }},
+    }},
+    mitigations: {{ M1048: {{ id: "M1048", name: "Application Isolation" }} }},
+    software: {{}}, campaigns: {{}}, weaknesses: {{}}, categories: {{}},
+  }},
+  campaigns: [],
+}};
+
+const store = CKG.createStore(data.rows);
+store.setMode("graph", "paths");
+const panel = env.doc.getElementById("panel-graph");
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/" }} }};
+CKG.Network.render(panel, ctx);
+
+// 1. Controls, Alignment Toggle (default left), and tracing group/alpha -> M1048 (up to 5 routes!)
+assert.ok(panel.querySelector(".path-align-switch"), "alignment toggle rendered");
+const alignLeftBtn = panel.querySelector('.path-align-btn[data-align="left"]');
+const alignPivotBtn = panel.querySelector('.path-align-btn[data-align="pivot"]');
+assert.ok(alignLeftBtn && alignPivotBtn, "left and pivot alignment buttons present");
+assert.strictEqual(alignLeftBtn.getAttribute("aria-pressed"), "true", "default alignment is left");
+
+const fromSel = panel.querySelector(".path-from");
+const toSel = panel.querySelector(".path-to");
+fromSel.value = "group/alpha";
+fromSel.dispatchEvent(new Event("change", {{ bubbles: true }}));
+toSel.value = "M1048";
+toSel.dispatchEvent(new Event("change", {{ bubbles: true }}));
+panel.querySelector(".path-find-btn").click();
+
+const routeCards = panel.querySelectorAll(".path-route-card");
+assert.strictEqual(routeCards.length, 4, "Pathfinder UI requests maxRoutes: 5 (gets all 4 diverse routes)");
+assert.ok(routeCards[0].textContent.includes("#1"), "rank badge #1 rendered");
+assert.ok(routeCards[0].querySelector(".path-weakest-badge"), "weakest-link badge preserved");
+assert.ok(routeCards[0].textContent.includes("Clean") || routeCards[0].textContent.includes("Disputed"), "conflict chip rendered in header");
+
+// 2. Knowledge-Card strip, unwrapped title, connector click -> edge inspector, node click -> entity inspector
+const cardStrip = routeCards[0].querySelector(".path-strip");
+assert.ok(cardStrip, ".path-strip rendered");
+const cardNodes = cardStrip.querySelectorAll(".path-card-node");
+assert.ok(cardNodes.length >= 3, "HTML .path-card-node elements rendered for route nodes");
+assert.ok(cardNodes[0].querySelector(".path-card-stripe"), "class stripe rendered on path card");
+assert.ok(cardNodes[0].querySelector(".path-card-mono"), "monogram rendered on path card");
+assert.ok(cardNodes[0].querySelector(".path-card-title").textContent.includes("Alpha APT"), "full unwrapped title rendered");
+assert.ok(cardNodes[0].textContent.includes("atk"), "key chip rendered on path card");
+
+// Clicking a card node opens entity Inspector
+cardNodes[0].click();
+assert.strictEqual(store.getState().inspectorTarget.kind, "group", "clicking path card opens entity inspector");
+assert.strictEqual(store.getState().inspectorTarget.id, "group/alpha");
+
+// Clicking a connector opens edge Inspector
+const connectors = cardStrip.querySelectorAll(".path-step-connector");
+assert.ok(connectors.length >= 2, "directed-predicate connectors rendered");
+assert.ok(connectors[0].getAttribute("data-grade-style"), "connector exposes stroke-style data attribute");
+connectors[0].click();
+assert.strictEqual(store.getState().inspectorTarget.kind, "edge", "clicking connector opens edge inspector");
+assert.strictEqual(store.getState().inspectorTarget.from, "group/alpha");
+
+// 3. Juxtaposed Quantitative Sparkbars Panel
+const metricsPanel = routeCards[0].querySelector(".path-metrics");
+assert.ok(metricsPanel, ".path-metrics panel rendered");
+assert.ok(metricsPanel.textContent.includes("Weakest Evidence"), "Weakest Evidence metric shown");
+assert.ok(metricsPanel.textContent.includes("Incident Volume"), "Incident Volume metric shown");
+assert.ok(metricsPanel.querySelector(".path-sparkbar"), "proportional horizontal .path-sparkbar rendered");
+assert.ok(metricsPanel.textContent.includes("Peak Exposure"), "Peak Exposure metric shown");
+assert.ok(metricsPanel.textContent.includes("Conflict Status"), "Conflict Status metric shown");
+
+// 4. Expandable Step Provenance (<details class="path-provenance">)
+const prov = routeCards[0].querySelector("details.path-provenance");
+assert.ok(prov, "expandable <details class='path-provenance'> rendered");
+const provSummary = prov.querySelector("summary");
+assert.ok(provSummary && /Show step provenance \\(\\d+ claims?\\)/.test(provSummary.textContent), `provenance summary matches spec, got: ${{provSummary && provSummary.textContent}}`);
+assert.ok(prov.textContent.includes("ATT&CK"), "claim source name listed inside provenance");
+const inspectEdgeBtn = prov.querySelector(".path-prov-inspect-btn");
+assert.ok(inspectEdgeBtn && inspectEdgeBtn.textContent.includes("Inspect edge"), "Inspect edge button present");
+inspectEdgeBtn.click();
+assert.strictEqual(store.getState().inspectorTarget.kind, "edge", "provenance Inspect edge opens edge inspector");
+
+// 5. Pivot-Aligned mode toggle + Undo persistence
+panel.querySelector('.path-align-btn[data-align="pivot"]').click();
+assert.strictEqual(panel.querySelector('.path-align-btn[data-align="pivot"]').getAttribute("aria-pressed"), "true", "pivot button active");
+assert.ok(panel.querySelector(".path-routes.is-pivot-aligned") || panel.querySelector(".path-strip.is-pivot-aligned"), "is-pivot-aligned class applied");
+const pivotStrip = panel.querySelector(".path-strip.is-pivot-aligned");
+assert.ok(pivotStrip, "pivot strip has .is-pivot-aligned");
+const pivotCards = pivotStrip.querySelectorAll(".path-card-node");
+assert.strictEqual(pivotCards[0].getAttribute("data-col"), "0", "start node pinned to col 0");
+assert.ok(pivotCards[pivotCards.length - 1].getAttribute("data-col") !== null, "end node carries explicit data-col");
+
+// Undo reverts alignment back to left!
+panel.querySelector(".net-undo").click();
+assert.strictEqual(panel.querySelector('.path-align-btn[data-align="left"]').getAttribute("aria-pressed"), "true", "Undo reverts pathAlign back to left");
+
+// 6. Test shared-bridge badge & CVE/KEV chip & disputed chip via route through atk-1 -> CVE-2026-1111
+const fSel = panel.querySelector(".path-from");
+const tSel = panel.querySelector(".path-to");
+fSel.value = "group/alpha";
+fSel.dispatchEvent(new Event("change", {{ bubbles: true }}));
+tSel.value = "pkg/libssl";
+tSel.dispatchEvent(new Event("change", {{ bubbles: true }}));
+panel.querySelector(".path-find-btn").click();
+const sslRoute = panel.querySelector(".path-route-card");
+assert.ok(sslRoute && sslRoute.textContent.includes("KEV"), "CVE card shows KEV chip and Peak Exposure shows KEV");
+assert.ok(sslRoute.textContent.includes("91%"), "Peak Exposure shows Max EPSS 91%");
+
+// 7. Open Route on Card Canvas -> switches straight to focal canvas with route.nodes as seeds!
+const expectedSeedCount = sslRoute.querySelectorAll(".path-card-node").length;
+const openCanvasBtn = sslRoute.querySelector(".path-open-canvas-btn");
+assert.ok(openCanvasBtn && openCanvasBtn.textContent.includes("Open Route on Card Canvas"), "Open Route on Card Canvas button rendered");
+openCanvasBtn.click();
+
+assert.ok(panel.querySelector(".net-canvas-wrap .net-stage-inner"), "switched straight to Card Canvas");
+const canvasCards = panel.querySelectorAll(".net-card-layer .net-card");
+assert.strictEqual(canvasCards.length, expectedSeedCount, "route nodes placed directly as seeds on Card Canvas");
+assert.ok(panel.querySelector('.net-card[data-node-id="group/alpha"]'), "start node on Card Canvas");
+assert.ok(panel.querySelector('.net-card[data-node-id="pkg/libssl"]'), "end node on Card Canvas");
+
+// Undo returns to Pathfinder!
+panel.querySelector(".net-undo").click();
+assert.ok(panel.querySelector(".path-routes"), "Undo returns from Card Canvas back to Pathfinder");
+
+console.log("T27_CYCLE2_OK");
+"""
+    out = _run_node(script, tmp_path, "t27_cycle2.js")
+    assert "T27_CYCLE2_OK" in out
 
 
 
