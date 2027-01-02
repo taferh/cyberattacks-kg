@@ -6029,10 +6029,10 @@ def test_review_fixes_ticket26_27_28(tmp_path):
         "popover/quickcard CSS must consume --pop-left, --pop-top, --pop-width"
     )
 
-    # 4a. .net-card has max-height: 132px safety at mid zoom, removed at high zoom
+    # 4a. .net-card has max-height: 156px safety at mid zoom, removed at high zoom
     m_card = re.search(r"\.net-card\s*\{[^}]*\}", css)
-    assert m_card and "max-height: 132px" in m_card.group(0) and "overflow: hidden" in m_card.group(0), (
-        ".net-card must have max-height: 132px and overflow: hidden"
+    assert m_card and "max-height: 156px" in m_card.group(0) and "overflow: hidden" in m_card.group(0), (
+        ".net-card must have max-height: 156px and overflow: hidden"
     )
     assert re.search(r'\[data-zoom-tier="high"\]\s*\.net-card\s*\{[^}]*max-height:\s*none', css), (
         "high zoom must lift .net-card max-height restriction"

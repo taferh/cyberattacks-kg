@@ -1370,7 +1370,7 @@
       list.sort((a, b) => (b.isSeed ? 1 : 0) - (a.isSeed ? 1 : 0) || (b.doi || 0) - (a.doi || 0) || a.label.localeCompare(b.label));
       const x = padX + c * colStep;
       const availH = Math.max(140, height - headerClearance - padBottom);
-      const stepY = list.length > 1 ? Math.max(144, Math.min(168, availH / (list.length - 1))) : 0;
+      const stepY = list.length > 1 ? Math.max(168, Math.min(184, availH / (list.length - 1))) : 0;
       const totalH = stepY * Math.max(0, list.length - 1);
       const startY = Math.max(headerClearance, headerClearance + (availH - totalH) / 2);
       list.forEach((n, idx) => {
@@ -1544,7 +1544,7 @@
     // Post-relaxation overlap separation pass ensuring cards never overlap.
     // Anchored (pinned or priorPos-held) nodes stay put when pushed against movable nodes.
     const minDX = CARD_W + 24;
-    const minDY = 136;
+    const minDY = 160;
     const padX = CARD_W / 2 + 16;
     const padY = CARD_H / 2 + 16;
     const maxX = Math.max(padX, width - padX);
@@ -3408,8 +3408,8 @@
   function _renderTimeArcsSvg(model, store) {
     const lanes = model.lanes;
     const arcs = model.arcs;
-    const laneW = 244;
-    const plotW = 856;
+    const laneW = 304;
+    const plotW = 820;
     const padRight = 44;
     const headerH = 44;
     const pitch = 40;
@@ -3605,7 +3605,7 @@
       const spanStart = lane.firstDate ? xOfDate(lane.firstDate) : laneW;
       const spanEnd = lane.lastDate ? xOfDate(lane.lastDate) : spanStart;
       const spanW = Math.max(6, spanEnd - spanStart);
-      const displayLabel = _shortLabel(lane.label, 28);
+      const displayLabel = _shortLabel(lane.label, 38);
       const tipText = `${lane.label} · ${lane.monogram} · ${lane.attackCount} attack${lane.attackCount === 1 ? "" : "s"}${lane.firstDate ? ` · ${lane.firstDate}` : ""}${lane.lastDate && lane.lastDate !== lane.firstDate ? ` to ${lane.lastDate}` : ""}${lane.synthetic ? " (anonymous summary — not navigable)" : ""}`;
       const openLane = () => {
         if (lane.synthetic) return;
@@ -4248,7 +4248,7 @@
     }
     const maxColLen = Math.max(1, ...colCounts);
     const height = _state.layout === "layers"
-      ? Math.max(620, (maxColLen - 1) * 144 + 210)
+      ? Math.max(640, (maxColLen - 1) * 168 + 230)
       : Math.max(680, Math.ceil(Math.sqrt(Math.max(1, subgraph.nodes.length))) * 220);
     const tier = zoomTier(_state.zoom);
     const positions = _state.layout === "force"
@@ -4589,11 +4589,13 @@
       svg.appendChild(marqueeRect);
 
       const applySpotlight = (nodeId) => {
+        const pills = cardLayer ? [...cardLayer.querySelectorAll(".net-claim-pill")] : [];
         if (!nodeId) {
           for (const nd of nodeDomById.values()) nd.classList.remove("is-dimmed", "is-spotlight");
           for (const list of edgeDomByNode.values()) {
             for (const eg of list) eg.classList.remove("is-dimmed", "is-spotlight");
           }
+          for (const pl of pills) pl.classList.remove("is-spotlight");
           return;
         }
         const keep = neighborsById.get(nodeId) || new Set([nodeId]);
@@ -4602,12 +4604,20 @@
           nd.classList.toggle("is-dimmed", !keep.has(id));
         }
         const activeEdges = new Set(edgeDomByNode.get(nodeId) || []);
+        const activeEdgeIds = new Set();
         for (const list of edgeDomByNode.values()) {
           for (const eg of list) {
             const on = activeEdges.has(eg);
             eg.classList.toggle("is-spotlight", on);
             eg.classList.toggle("is-dimmed", !on);
+            if (on) {
+              const ln = eg.querySelector && eg.querySelector("[data-edge-id]");
+              if (ln) activeEdgeIds.add(ln.getAttribute("data-edge-id"));
+            }
           }
+        }
+        for (const pl of pills) {
+          pl.classList.toggle("is-spotlight", activeEdgeIds.has(pl.getAttribute("data-edge-id")));
         }
       };
 
@@ -4886,6 +4896,7 @@
 
       // Render clickable HTML Claim Pills at cubic-bezier edge midpoints
       let openQuickCardEl = null;
+      const densePills = claimPillsMeta.length > 16;
       for (const item of claimPillsMeta) {
         const { edge, geom, gs, openEdge } = item;
         const count = Number.isFinite(edge.weight) && edge.weight > 0
@@ -4893,6 +4904,8 @@
           : Math.max(1, (edge.claims || []).length);
         const pillText = `${gs.glyph} ${edge.verbFwd || edge.predicate} · ${count}${edge.disputed ? " ⚡ disputed" : ""}`;
         const isQcOpen = _state.openClaimEdgeId === edge.id;
+        const isHighSignal = edge.disputed || edge.inferred || isQcOpen || selectedSet.has(edge.from) || selectedSet.has(edge.to);
+        const passiveDense = densePills && !isHighSignal;
         const toggleClaimCard = (evt) => {
           if (evt && evt.stopPropagation) evt.stopPropagation();
           _state.openClaimEdgeId = isQcOpen ? null : edge.id;
@@ -4905,7 +4918,7 @@
         };
         cardLayer.appendChild(el("button", {
           type: "button",
-          class: `net-claim-pill grade-${gs.grade}${edge.disputed ? " is-disputed" : ""}${edge.inferred ? " is-inferred" : ""}${isQcOpen ? " is-active" : ""}`,
+          class: `net-claim-pill grade-${gs.grade}${edge.disputed ? " is-disputed" : ""}${edge.inferred ? " is-inferred" : ""}${isQcOpen ? " is-active" : ""}${passiveDense ? " is-passive-dense" : ""}`,
           style: `left: ${geom.mx}px; top: ${geom.my}px;`,
           "data-edge-id": edge.id,
           "data-grade": edge.grade,
@@ -5275,6 +5288,14 @@
       }
       if (targetBtn && typeof targetBtn.focus === "function") {
         targetBtn.focus();
+      }
+    } else if (canvasSection && (_state.openPortNodeId || _state.openClaimEdgeId)) {
+      const dlg = canvasSection.querySelector(".net-port-popover, .net-claim-quickcard");
+      if (dlg) {
+        const focusTarget = (dlg.querySelector && dlg.querySelector("input, button")) || dlg;
+        if (focusTarget && typeof focusTarget.focus === "function") {
+          focusTarget.focus();
+        }
       }
     }
   }

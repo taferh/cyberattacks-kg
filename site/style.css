@@ -639,6 +639,13 @@ a.btn-accent:hover {
   white-space: nowrap;
 }
 
+@media (max-width: 720px) {
+  .status-live {
+    white-space: normal;
+    word-break: break-word;
+  }
+}
+
 /* ------------------------------------------------------------------ APG Tabs */
 
 .mode-bar {
@@ -3201,7 +3208,7 @@ table.data tbody tr.is-clickable {
   flex-direction: column;
   gap: 5px;
   min-height: 88px;
-  max-height: 132px;
+  max-height: 156px;
   padding: 8px 10px 8px 13px;
   border: 1.5px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -3252,6 +3259,8 @@ table.data tbody tr.is-clickable {
   border-color: var(--border-strong);
   background: var(--bg-panel);
   box-shadow: var(--shadow-md);
+  max-height: none;
+  overflow: visible;
 }
 
 .net-card.is-dimmed {
@@ -3459,7 +3468,7 @@ table.data tbody tr.is-clickable {
   top: var(--pop-top, 8px);
   width: var(--pop-width, 296px);
   pointer-events: auto;
-  z-index: 30;
+  z-index: 40;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3586,10 +3595,24 @@ table.data tbody tr.is-clickable {
 }
 
 .net-claim-pill:hover,
-.net-claim-pill.is-active {
+.net-claim-pill:focus-visible,
+.net-claim-pill.is-active,
+.net-claim-pill.is-spotlight {
+  opacity: 1;
+  pointer-events: auto;
   border-color: var(--accent);
   background: var(--bg-elevated);
   z-index: 12;
+}
+
+.net-claim-pill.is-passive-dense {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.net-canvas-wrap[data-zoom-tier="high"] .net-claim-pill.is-passive-dense {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .net-claim-pill.is-inferred {
@@ -3608,7 +3631,7 @@ table.data tbody tr.is-clickable {
   top: var(--pop-top, 8px);
   width: var(--pop-width, 280px);
   pointer-events: auto;
-  z-index: 32;
+  z-index: 42;
   display: flex;
   flex-direction: column;
   gap: 8px;
