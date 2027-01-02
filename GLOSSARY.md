@@ -218,6 +218,30 @@ and is written for executives (see ADR 0022).
 : A read-only Model Context Protocol interface exposing provenance-graded **Knowledge graph** queries, **Ontology** resources, and **Competency question** prompts to external AI clients.
   _Avoid_: Plugin API, tool webhook
 
+**Knowledge Card**
+: A structured entity card on the **Knowledge graph** canvas displaying class styling, unwrapped label, key domain properties (such as CVSS, EPSS, KEV, ecosystem, aliases, or active dates), evidence or dispute badges, and a **Predicate Port** trigger.
+  _Avoid_: Node bubble, entity circle
+
+**Predicate Port**
+: A typed directional link menu on a **Knowledge Card** grouping connected incoming and outgoing relations with exact neighbor counts, inline search, batch top-DOI expansion, and 1-click **Combo Supernode** folding.
+  _Avoid_: Blind expand button, neighbor dump
+
+**Combo Supernode**
+: A collapsible summary card representing a homogeneous high-fanout set of entities (such as all named attacks linked to one group by one predicate), showing an inline **Evidence grade** distribution bar, top facets, and 1-click unpack or dissolve controls.
+  _Avoid_: Collapsed blob, generic cluster
+
+**Claim Pill**
+: A clickable provenance badge mounted at the midpoint of a routed edge summarizing the predicate verb, claim count, certainty glyph, and conflict alert, opening an inline summary before pivoting into the full **Inspector Dossier**.
+  _Avoid_: Edge tooltip, link dot
+
+**Pathfinder Row**
+: A horizontally aligned multi-hop **Causal Path** strip in the route comparison view pairing shared-bridge highlights and alignment toggles with inline quantitative sparkbars (`Weakest Evidence`, `Incident Volume`, `Peak Exposure`, `Conflict Status`).
+  _Avoid_: Raw hop list, path snippet
+
+**TimeArcs Swimlane**
+: A chronological row (`2020–2026`) plotting an entity's active span alongside curved causal arcs for group rebrands (`rebrandOf`), KEV exploitation velocity, `later_reported` leak-site confirmation lag, and **AI role** emergence.
+  _Avoid_: Gantt bar, generic timeline
+
 ## Open questions
 
 None. All questions raised so far are decided in docs/adr.

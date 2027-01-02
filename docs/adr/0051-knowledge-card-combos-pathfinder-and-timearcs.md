@@ -1,0 +1,17 @@
+# 0051: Typed Knowledge Cards, Predicate Ports, Combo Supernodes, Pathfinder, and TimeArcs
+
+The single-shell workbench shipped in ADR 0050 unified Pulse, Defend, Graph, and Query & AI, yet its Graph view still rendered entities as 26px SVG circles with truncated labels, blind `+` expansion dumps, and single-axis hop strips. Reading a 51,390-attack, ~54,000-node knowledge graph across rebrands, disputed claims, CVEs, and open-source packages requires entity cards that carry real properties, predicate-faceted expansion that never floods the canvas, ranked multi-hop pathway comparison, and temporal-causal swimlanes. We upgrade Graph mode into three complementary paradigms built natively over the existing zero-build static views: **Knowledge Cards + Predicate Ports + Combo Supernodes + Claim Pills (`focal`)**, **Pathfinder Ranked Multi-Hop Pathways (`paths`)**, and **TimeArcs Temporal-Causal Swimlanes (`timearcs`)**.
+
+## Considered Options
+
+- **Embedding `@reactodia/workspace` (or `Ontotext-AD/graphwise-reactodia`)** — rejected; `@reactodia/workspace` is licensed under `LGPL-2.1-or-later` and requires a React/Vite bundler pipeline (and `elkjs` carries GPL-3 headers), conflicting with the repository's permissive-only client bundle policy (ADR 0043) and zero-build static deployment (`pages.yml` and `hub.py` serve `site/` directly). We adopt Reactodia's exact interaction grammar (typed HTML entity cards, predicate-faceted port menus, batch grouping, and on-edge provenance pills) in native zero-build DOM + SVG.
+- **WebGL force-directed canvas (Sigma.js / Graphology)** — rejected for the primary analytical view; rendering 50,000+ nodes simultaneously produces hairballs that obscure multi-hop causality, claim grades, and textual properties (CVSS, EPSS, KEV, aliases, `purl`).
+- **Single diagram paradigm for all graph questions** — rejected; local neighborhood exploration (Cards & Combos), route comparison between two entities (Pathfinder), and multi-year lineage or lag analysis (TimeArcs) demand distinct visual encodings synchronized to one **Selection Scope**, **Filter Scope**, and **Pivot Shelf**.
+
+## Consequences
+
+- `Graph` mode renders pixel-locked HTML **Knowledge Cards** over routed cubic-bezier SVG edges inside a shared coordinate stage (`translate` + `scale` transform), preserving semantic zoom tiers, corner minimap, Shift-click multi-select, Undo/Redo, Adjacency Matrix, and accessible tabular fallbacks with zero `.innerHTML` usage.
+- Clicking `+ Links` on any card opens a **Predicate Port** menu grouping outgoing and incoming typed relations with exact counts, per-predicate search, top-DOI batch add, and 1-click **Combo Supernode** creation to collapse high-fanout sets (for example, hundreds of attacks by one group) into inline grade-distribution cards.
+- Routed edges carry clickable **Claim Pills** surfacing stated vs. `inferred` provenance counts and conflict alerts directly on the canvas before opening the full **Inspector Dossier**.
+- `Connect A → B` becomes a **Pathfinder** view ranking hub-excluded routes (up to 5 hops) with left/pivot alignment toggles, shared-bridge highlights, inline quantitative sparkbars (`Weakest Evidence`, `Incident Volume`, `Peak Exposure`, `Conflict Status`), expandable claim provenance, and 1-click handoff to the Card Canvas.
+- `TimeArcs (2020–2026)` plots empirical actor rebrand lineages (`rebrandOf`), CVE-to-KEV exploitation velocity, `later_reported` leak-site-to-regulator lag arcs, and 2020–2026 AI-role emergence across synchronized swimlanes.
