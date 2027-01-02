@@ -4482,13 +4482,14 @@ assert.strictEqual(store.getState().inspectorTarget.kind, "edge", "Enter on SVG 
 
 // modeSwitcher & lensBar roving tabindex + aria-controls + ArrowRight/Enter manual activation
 const modeTabs = [...panel.querySelectorAll('.net-mode-switch [role="tab"]')];
-assert.strictEqual(modeTabs.length, 2);
+assert.strictEqual(modeTabs.length, 3);
 for (const t of modeTabs) {
   const pid = t.getAttribute("aria-controls");
   assert.ok(pid && panel.querySelector("#" + pid), `mode tab aria-controls target ${pid} exists`);
 }
 assert.strictEqual(modeTabs[0].getAttribute("tabindex"), "0");
 assert.strictEqual(modeTabs[1].getAttribute("tabindex"), "-1");
+assert.strictEqual(modeTabs[2].getAttribute("tabindex"), "-1");
 modeTabs[0].focus();
 modeTabs[0].dispatchEvent(new FakeEvent("keydown", { key: "ArrowRight", cancelable: true, bubbles: true }));
 assert.strictEqual(env.doc.activeElement, modeTabs[1], "ArrowRight moves focus to Connect A -> B tab");
@@ -5581,22 +5582,388 @@ console.log("T27_CYCLE2_OK");
     assert "T27_CYCLE2_OK" in out
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket28_cycle1_timearcs_model_and_inferred_gating(tmp_path):
+    """Cycle 1: buildTimeArcsModel builds lineage, kev, lag (strictly gated on showInferred + anonymous redaction), ai, and balanced all lenses with accurate counts and time window."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+
+    script = f"""
+const env = createDomEnv();
+{core_js}
+{viz_js}
+{pulse_js}
+{net_js}
+
+assert.strictEqual(typeof CKG.Network.buildTimeArcsModel, "function", "buildTimeArcsModel exported");
+// Existing exports preserved
+for (const fn of ["buildGraphIndex", "findCausalPaths", "scorePathfinderRoutes", "getPredicatePorts", "createComboSupernode", "unpackComboSupernode", "setSubMode", "render"]) {{
+  assert.ok(typeof CKG.Network[fn] === "function", `existing export preserved: ${{fn}}`);
+}}
+
+const data = {{
+  meta: {{ last_date: "2026-11-15" }},
+  dict: {{
+    "group/conti": "Conti",
+    "group/blackbasta": "Black Basta",
+    "group/lockbit": "LockBit",
+    "sector/health": "Healthcare",
+    "sector/finance": "Finance",
+    "size-band/large": "Large",
+    "ai-role/weapon": "AI weapon",
+    "ai-role/target": "AI target",
+    "ai-role/surface": "AI surface",
+    "ai-role/unsanctioned-agent": "Unsanctioned AI agent",
+  }},
+  rows: [
+    {{
+      id: "atk-conti-1", date: "2021-05-10", victim: "Health Corp A", named: true,
+      victim_grade: "confirmed", sector: "sector/health", country: "US", size: "size-band/large",
+      groups: ["group/conti"], group_grade: "attributed", vulns: ["CVE-2021-44228"], vuln_grade: "confirmed",
+      vulns_inferred: [], techniques: ["T1190"], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-conti-2", date: "2022-01-18", victim: "Bank B", named: true,
+      victim_grade: "attributed", sector: "sector/finance", country: "DE", size: "size-band/large",
+      groups: ["group/conti"], group_grade: "attributed", vulns: ["CVE-2021-44228"], vuln_grade: "confirmed",
+      vulns_inferred: [], techniques: ["T1190"], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-bb-1", date: "2022-06-05", victim: "Metro Clinic", named: true,
+      victim_grade: "claimed", sector: "sector/health", country: "US", size: "size-band/large",
+      groups: ["group/blackbasta"], group_grade: "claimed", vulns: ["CVE-2024-3094"], vuln_grade: "attributed",
+      vulns_inferred: [], techniques: ["T1190"], ai_roles: ["ai-role/weapon"],
+      later_reported: ["atk-bb-reg"], disputed: [],
+    }},
+    {{
+      id: "atk-bb-reg", date: "2022-08-04", victim: "Metro Clinic", named: true,
+      victim_grade: "confirmed", sector: "sector/health", country: "US", size: "size-band/large",
+      groups: [], group_grade: "confirmed", vulns: [], vuln_grade: null,
+      vulns_inferred: [], techniques: [], ai_roles: [],
+      later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-anon-leak", date: "2025-03-01", victim: "SHOULD_NEVER_APPEAR_SECRET", named: false,
+      victim_grade: "claimed", sector: "sector/finance", country: "FR", size: "size-band/large",
+      groups: ["group/lockbit"], group_grade: "claimed", vulns: [], vuln_grade: null,
+      vulns_inferred: [], techniques: [], ai_roles: ["ai-role/unsanctioned-agent"],
+      later_reported: ["atk-anon-reg"], disputed: [],
+    }},
+    {{
+      id: "atk-anon-reg", date: "2025-04-15", victim: "ANOTHER_SECRET_NAME", named: false,
+      victim_grade: "confirmed", sector: "sector/finance", country: "FR", size: "size-band/large",
+      groups: [], group_grade: "confirmed", vulns: [], vuln_grade: null,
+      vulns_inferred: [], techniques: [], ai_roles: [],
+      later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-ai-2", date: "2026-02-10", victim: "Model Lab X", named: true,
+      victim_grade: "confirmed", sector: "sector/health", country: "GB", size: "size-band/large",
+      groups: ["group/lockbit"], group_grade: "attributed", vulns: [], vuln_grade: null,
+      vulns_inferred: [], techniques: [], ai_roles: ["ai-role/target", "ai-role/surface"],
+      later_reported: [], disputed: [],
+    }},
+  ],
+  entities: {{
+    groups: {{
+      "group/conti": {{ name: "Conti", first: "2019-12-01", last: "2022-05-01", rebrand_of: [] }},
+      "group/blackbasta": {{ name: "Black Basta", first: "2022-04-01", last: "2026-09-01", rebrand_of: ["group/conti"] }},
+      "group/lockbit": {{ name: "LockBit", first: "2020-01-15", last: "2026-10-01", rebrand_of: [] }},
+    }},
+    vulns: {{
+      "CVE-2021-44228": {{ cve: "CVE-2021-44228", cvss: 10.0, epss: 0.97, kev: "2021-12-10" }},
+      "CVE-2024-3094": {{ cve: "CVE-2024-3094", cvss: 10.0, epss: 0.94, kev: "2024-04-01" }},
+    }},
+    packages: {{}}, techniques: {{}}, mitigations: {{}}, software: {{}}, campaigns: {{}}, weaknesses: {{}}, categories: {{}},
+  }},
+  campaigns: [],
+}};
+
+const indexOff = CKG.Network.buildGraphIndex(data, {{ rows: data.rows, showInferred: false }});
+const indexOn = CKG.Network.buildGraphIndex(data, {{ rows: data.rows, showInferred: true }});
+
+// 1. Lineage focus
+const lineage = CKG.Network.buildTimeArcsModel(indexOff, data, {{ rows: data.rows, focus: "lineage", showInferred: false }});
+assert.strictEqual(lineage.startDate, "2020-01-01", "startDate clamped to 2020-01-01");
+assert.strictEqual(lineage.endDate, "2026-11-15", "endDate uses meta.last_date");
+assert.strictEqual(lineage.focus, "lineage");
+assert.strictEqual(lineage.needsInferred, false);
+const rebrandArc = lineage.arcs.find((a) => a.predicate === "rebrandOf" && a.fromLaneId === "group/conti" && a.toLaneId === "group/blackbasta");
+assert.ok(rebrandArc, "rebrandOf arc connects Conti -> Black Basta");
+assert.strictEqual(rebrandArc.grade, "attributed");
+assert.strictEqual(rebrandArc.inferred, false);
+const contiLane = lineage.lanes.find((l) => l.id === "group/conti");
+assert.ok(contiLane && Array.isArray(contiLane.ticks) && contiLane.ticks.length === 2, "Conti lane has 2 monthly ticks");
+assert.strictEqual(contiLane.ticks[0].ym, "2021-05");
+assert.strictEqual(contiLane.ticks[0].count, 1);
+
+// 2. KEV focus
+const kev = CKG.Network.buildTimeArcsModel(indexOff, data, {{ rows: data.rows, focus: "kev", showInferred: false }});
+assert.strictEqual(kev.needsInferred, false);
+const log4jArc = kev.arcs.find((a) => a.fromLaneId === "CVE-2021-44228" && a.toLaneId === "group/conti");
+assert.ok(log4jArc, "KEV arc connects CVE-2021-44228 -> group/conti");
+assert.strictEqual(log4jArc.fromDate, "2021-12-10", "fromDate is KEV added date");
+assert.strictEqual(log4jArc.toDate, "2021-05-10", "toDate is earliest observed attack date");
+assert.strictEqual(log4jArc.lagDays, CKG.daysBetween("2021-12-10", "2021-05-10"), "exact negative zero-day lagDays computed");
+assert.strictEqual(log4jArc.inferred, false);
+const xzArc = kev.arcs.find((a) => a.fromLaneId === "CVE-2024-3094");
+assert.ok(xzArc && xzArc.inferred === false, "second KEV CVE arc built");
+
+// 3. Lag focus STRICTLY GATED on showInferred
+const lagOff = CKG.Network.buildTimeArcsModel(indexOff, data, {{ rows: data.rows, focus: "lag", showInferred: false }});
+assert.strictEqual(lagOff.needsInferred, true, "lag focus flags needsInferred when showInferred=false");
+assert.deepStrictEqual(lagOff.lanes, [], "lag focus leaks ZERO lanes when showInferred=false");
+assert.deepStrictEqual(lagOff.arcs, [], "lag focus leaks ZERO arcs when showInferred=false");
+assert.strictEqual(lagOff.counts.inferredArcs, 0);
+
+const lagOn = CKG.Network.buildTimeArcsModel(indexOn, data, {{ rows: data.rows, focus: "lag", showInferred: true }});
+assert.strictEqual(lagOn.needsInferred, false, "lag focus clears needsInferred when showInferred=true");
+assert.strictEqual(lagOn.arcs.length, 2, "both later_reported pairs plotted when showInferred=true");
+const namedLag = lagOn.arcs.find((a) => a.fromDate === "2022-06-05" && a.toDate === "2022-08-04");
+assert.ok(namedLag, "named leak -> regulator lag arc present");
+assert.strictEqual(namedLag.predicate, "laterReportedAs");
+assert.strictEqual(namedLag.grade, "inferred");
+assert.strictEqual(namedLag.inferred, true);
+assert.strictEqual(namedLag.rule, "later_reported");
+assert.strictEqual(namedLag.lagDays, 60, "exact lagDays = 60");
+
+const anonLag = lagOn.arcs.find((a) => a.fromDate === "2025-03-01" && a.toDate === "2025-04-15");
+assert.ok(anonLag && anonLag.lagDays === 45, "anonymous leak -> regulator lag arc computes lagDays=45");
+const serializedLag = JSON.stringify(lagOn);
+assert.ok(!serializedLag.includes("SHOULD_NEVER_APPEAR_SECRET"), "anonymous leak victim name strictly redacted");
+assert.ok(!serializedLag.includes("ANOTHER_SECRET_NAME"), "anonymous regulator victim name strictly redacted");
+assert.ok(serializedLag.includes("Anonymous victim"), "redacted placeholder used for anonymous victims");
+
+// 4. AI focus (4 ADR 0044 AI roles)
+const ai = CKG.Network.buildTimeArcsModel(indexOff, data, {{ rows: data.rows, focus: "ai", showInferred: false }});
+for (const roleId of ["ai-role/weapon", "ai-role/target", "ai-role/surface", "ai-role/unsanctioned-agent"]) {{
+  assert.ok(ai.lanes.some((l) => l.id === roleId), `AI lane present for ${{roleId}}`);
+}}
+assert.ok(ai.arcs.some((a) => a.fromLaneId === "ai-role/weapon" && a.toLaneId === "group/blackbasta"), "AI weapon linked to Black Basta");
+assert.ok(ai.arcs.every((a) => !a.inferred), "AI lens arcs are stated (not inferred)");
+
+// 5. All focus: balanced mix capped at maxLanes, zero inferred when showInferred=false
+const allOff = CKG.Network.buildTimeArcsModel(indexOff, data, {{ rows: data.rows, focus: "all", showInferred: false, maxLanes: 18 }});
+assert.ok(allOff.lanes.length <= 18 && allOff.lanes.length >= 4, "allOff balanced lanes");
+assert.strictEqual(allOff.counts.inferredArcs, 0, "allOff leaks ZERO inferred arcs");
+assert.strictEqual(allOff.counts.totalLanes, allOff.lanes.length);
+assert.strictEqual(allOff.counts.totalArcs, allOff.arcs.length);
+assert.strictEqual(allOff.counts.statedArcs, allOff.arcs.length);
+assert.ok(allOff.arcs.some((a) => a.predicate === "rebrandOf"), "allOff includes lineage");
+assert.ok(allOff.arcs.some((a) => a.predicate === "exploits"), "allOff includes kev");
+assert.ok(allOff.arcs.some((a) => a.predicate === "aiRole"), "allOff includes ai");
+
+const allOn = CKG.Network.buildTimeArcsModel(indexOn, data, {{ rows: data.rows, focus: "all", showInferred: true, maxLanes: 18 }});
+assert.ok(allOn.counts.inferredArcs >= 1, "allOn includes inferred lag arcs");
+assert.strictEqual(allOn.counts.statedArcs + allOn.counts.inferredArcs, allOn.counts.totalArcs);
+assert.ok(!JSON.stringify(allOn).includes("SHOULD_NEVER_APPEAR_SECRET"), "allOn redacts anonymous victims");
+
+// maxLanes cap respected strictly
+const capped = CKG.Network.buildTimeArcsModel(indexOn, data, {{ rows: data.rows, focus: "all", showInferred: true, maxLanes: 4 }});
+assert.ok(capped.lanes.length <= 4, "maxLanes cap enforced");
+
+console.log("T28_CYCLE1_OK");
+"""
+    out = _run_node(script, tmp_path, "t28_cycle1.js")
+    assert "T28_CYCLE1_OK" in out
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket28_cycle2_timearcs_ui_filters_table_and_handoff(tmp_path):
+    """Cycle 2: TimeArcs tab, deep-link handoff, focus pills + Undo persistence, inferred gating prompt + 1-click enable, accessible SVG swimlanes & arcs, collapsible table fallback, formula-safe CSV export, anonymous redaction, Send Swimlanes to Card Canvas handoff, CSS floor, and methods.html wording."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+    css = (SITE / "style.css").read_text(encoding="utf-8")
+    methods_html = (SITE / "methods.html").read_text(encoding="utf-8")
 
+    # CSS floor >= 12px and TimeArcs selectors present
+    tiny_fonts = [m.group(0) for m in re.finditer(r"font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)px", css) if float(m.group(1)) < 12]
+    assert not tiny_fonts, f"font-size below 12px found: {tiny_fonts}"
+    assert ".timearcs-svg" in css and ".timearcs-focus-switch" in css, "TimeArcs CSS classes missing"
 
+    # methods.html updated while preserving required phrases
+    for phrase in ("the Evidence Floor", "Confirmed", "region pills", "Graph mode", "d3-force",
+                   "Knowledge Cards", "Predicate Ports", "Combo Supernodes", "Claim Pills", "Pathfinder", "TimeArcs"):
+        assert phrase in methods_html, f"methods.html missing phrase: {phrase}"
 
+    script = f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{net_js}
 
+const csvDownloads = [];
+CKG.Viz.downloadCsv = (filename, csvText) => {{ csvDownloads.push({{ filename, csvText }}); }};
 
+const data = {{
+  meta: {{ last_date: "2026-10-15" }},
+  dict: {{
+    "group/conti": "Conti",
+    "group/blackbasta": "Black Basta",
+    "group/lockbit": "LockBit",
+    "sector/health": "Healthcare",
+    "size-band/large": "Large",
+    "ai-role/weapon": "AI weapon",
+  }},
+  rows: [
+    {{
+      id: "atk-1", date: "2021-05-10", victim: "=CMD_INJECT_VICTIM", named: true,
+      victim_grade: "confirmed", sector: "sector/health", country: "US", size: "size-band/large",
+      groups: ["group/conti"], group_grade: "attributed", vulns: ["CVE-2021-44228"], vuln_grade: "confirmed",
+      vulns_inferred: [], techniques: ["T1190"], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-2", date: "2023-06-05", victim: "Metro Clinic", named: true,
+      victim_grade: "claimed", sector: "sector/health", country: "US", size: "size-band/large",
+      groups: ["group/blackbasta"], group_grade: "claimed", vulns: [], vuln_grade: null,
+      vulns_inferred: [], techniques: [], ai_roles: ["ai-role/weapon"],
+      later_reported: ["atk-2-reg"], disputed: [],
+    }},
+    {{
+      id: "atk-2-reg", date: "2023-08-04", victim: "Metro Clinic", named: true,
+      victim_grade: "confirmed", sector: "sector/health", country: "US", size: "size-band/large",
+      groups: [], group_grade: "confirmed", vulns: [], vuln_grade: null,
+      vulns_inferred: [], techniques: [], ai_roles: [],
+      later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-secret-leak", date: "2025-02-01", victim: "TOP_SECRET_ANON_ORG", named: false,
+      victim_grade: "claimed", sector: "sector/health", country: "DE", size: "size-band/large",
+      groups: ["group/lockbit"], group_grade: "claimed", vulns: [], vuln_grade: null,
+      vulns_inferred: [], techniques: [], ai_roles: [],
+      later_reported: ["atk-secret-reg"], disputed: [],
+    }},
+    {{
+      id: "atk-secret-reg", date: "2025-03-10", victim: "TOP_SECRET_ANON_REG", named: false,
+      victim_grade: "confirmed", sector: "sector/health", country: "DE", size: "size-band/large",
+      groups: [], group_grade: "confirmed", vulns: [], vuln_grade: null,
+      vulns_inferred: [], techniques: [], ai_roles: [],
+      later_reported: [], disputed: [],
+    }},
+  ],
+  entities: {{
+    groups: {{
+      "group/conti": {{ name: "Conti", first: "2020-01-01", last: "2022-05-01", rebrand_of: [] }},
+      "group/blackbasta": {{ name: "Black Basta", first: "2022-04-01", last: "2026-09-01", rebrand_of: ["group/conti"] }},
+      "group/lockbit": {{ name: "LockBit", first: "2020-01-15", last: "2026-10-01", rebrand_of: [] }},
+    }},
+    vulns: {{
+      "CVE-2021-44228": {{ cve: "CVE-2021-44228", cvss: 10.0, epss: 0.97, kev: "2021-12-10" }},
+    }},
+    packages: {{}}, techniques: {{}}, mitigations: {{}}, software: {{}}, campaigns: {{}}, weaknesses: {{}}, categories: {{}},
+  }},
+  campaigns: [],
+}};
 
+const store = CKG.createStore(data.rows);
+store.setMode("graph", "timearcs");
+const panel = env.doc.getElementById("panel-graph");
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/" }} }};
+CKG.Network.render(panel, ctx);
 
+// 1. 3-tab switcher & all aria-controls resolve
+const modeTabs = [...panel.querySelectorAll('.net-mode-switch [role="tab"]')];
+assert.strictEqual(modeTabs.length, 3, "3 Graph mode tabs rendered");
+assert.ok(modeTabs[2].textContent.includes("TimeArcs (2020–2026)"), "3rd tab label matches spec");
+assert.strictEqual(modeTabs[2].getAttribute("aria-selected"), "true", "deep-link subview=timearcs activates TimeArcs tab");
+for (const t of modeTabs) {{
+  const pid = t.getAttribute("aria-controls");
+  assert.ok(pid && panel.querySelector("#" + pid), `aria-controls target ${{pid}} exists`);
+}}
 
+// 2. Focus switch rendered, SVG swimlanes + year gridlines rendered
+const focusBtns = [...panel.querySelectorAll(".timearcs-focus-switch .timearcs-focus-btn")];
+assert.strictEqual(focusBtns.length, 5, "5 focus buttons (all, lineage, kev, lag, ai)");
+const svg = panel.querySelector("svg.timearcs-svg");
+assert.ok(svg, "svg.timearcs-svg rendered");
+assert.strictEqual(svg.getAttribute("role"), "img", "SVG has role=img");
+for (const yr of ["2020", "2021", "2022", "2023", "2024", "2025", "2026"]) {{
+  assert.ok(svg.textContent.includes(yr), `year label ${{yr}} rendered`);
+}}
 
+const lanes = [...svg.querySelectorAll(".timearcs-lane")];
+assert.ok(lanes.length >= 3, "swimlanes rendered");
+assert.strictEqual(lanes[0].getAttribute("role"), "button");
+assert.strictEqual(lanes[0].getAttribute("tabindex"), "0");
 
+// Click lane opens inspector
+lanes[0].click();
+assert.ok(store.getState().inspectorTarget && store.getState().inspectorTarget.id === lanes[0].getAttribute("data-lane-id"), "clicking lane opens inspector");
 
+// Click arc opens edge inspector
+const arcs = [...svg.querySelectorAll(".timearcs-arc")];
+assert.ok(arcs.length >= 2, "arcs rendered");
+assert.ok(arcs[0].getAttribute("aria-label"), "arc has aria-label");
+arcs[0].click();
+assert.strictEqual(store.getState().inspectorTarget.kind, "edge", "clicking arc opens edge inspector");
 
+// 3. Lag lens shows honest inferred prompt when showInferred=false
+panel.querySelector('.timearcs-focus-btn[data-focus="lag"]').click();
+assert.ok(panel.querySelector(".timearcs-inferred-prompt"), "inferred prompt shown for lag lens when showInferred=false");
+assert.ok(!panel.querySelector("svg.timearcs-svg"), "no SVG arcs leaked when needsInferred=true");
 
+// Undo restores previous focus ("all")
+panel.querySelector(".net-undo").click();
+assert.strictEqual(panel.querySelector('.timearcs-focus-btn[data-focus="all"]').getAttribute("aria-pressed"), "true", "Undo reverts timearcsFocus to all");
 
+// Go back to lag and click 1-click Enable Inferred Leads
+panel.querySelector('.timearcs-focus-btn[data-focus="lag"]').click();
+const enableBtn = panel.querySelector(".timearcs-enable-inferred-btn");
+assert.ok(enableBtn && enableBtn.textContent.includes("Enable Inferred Leads"), "1-click Enable Inferred Leads button shown");
+enableBtn.click();
+assert.strictEqual(store.getState().showInferred, true, "Enable Inferred Leads turns showInferred on");
+const lagSvg = panel.querySelector("svg.timearcs-svg");
+assert.ok(lagSvg, "lag SVG rendered after enabling inferred leads");
+const inferredArc = lagSvg.querySelector('.timearcs-arc[data-grade-style="dashed"]');
+assert.ok(inferredArc, "inferred arc uses dashed grade style");
+assert.strictEqual(inferredArc.getAttribute("stroke-dasharray"), "7 4", "inferred arc uses 7 4 dasharray");
+assert.ok(lagSvg.textContent.includes("◇"), "inferred arc displays diamond glyph");
+assert.ok(!panel.textContent.includes("TOP_SECRET_ANON_ORG"), "anonymous leak victim strictly redacted in DOM");
+assert.ok(!panel.textContent.includes("TOP_SECRET_ANON_REG"), "anonymous regulator victim strictly redacted in DOM");
 
+// 4. Accessible collapsible table fallback mirrors lanes & arcs with Inspect buttons
+const fallback = panel.querySelector("details.timearcs-table-fallback");
+assert.ok(fallback, "collapsible timearcs-table-fallback rendered");
+assert.ok(!fallback.textContent.includes("TOP_SECRET_ANON_ORG"), "table fallback redacts anonymous victim");
+const inspectBtns = [...fallback.querySelectorAll("button")];
+assert.ok(inspectBtns.length >= 2, "table fallback has Inspect buttons");
+inspectBtns[0].click();
+assert.ok(store.getState().inspectorTarget, "table fallback Inspect button opens inspector");
+
+// 5. CSV export is formula-safe and redacted
+panel.querySelector(".timearcs-csv-btn").click();
+assert.strictEqual(csvDownloads.length, 1, "CSV downloaded");
+assert.strictEqual(csvDownloads[0].filename, "timearcs.csv");
+assert.ok(!csvDownloads[0].csvText.includes("TOP_SECRET_ANON_ORG"), "CSV export redacts anonymous victim");
+
+// 6. Send Swimlanes to Card Canvas handoff (non-synthetic lanes only, Undo returns to TimeArcs)
+panel.querySelector('.timearcs-focus-btn[data-focus="lineage"]').click();
+const sendBtn = panel.querySelector(".timearcs-send-canvas-btn");
+assert.ok(sendBtn && sendBtn.textContent.includes("Send Swimlanes to Card Canvas"), "Send Swimlanes to Card Canvas button rendered");
+sendBtn.click();
+assert.ok(panel.querySelector(".net-canvas-wrap .net-stage-inner"), "switched to Card Canvas (focal)");
+assert.ok(panel.querySelector('.net-card[data-node-id="group/conti"]'), "Conti card seeded on canvas");
+assert.ok(panel.querySelector('.net-card[data-node-id="group/blackbasta"]'), "Black Basta card seeded on canvas");
+
+// Undo returns cleanly to TimeArcs!
+panel.querySelector(".net-undo").click();
+assert.ok(panel.querySelector("svg.timearcs-svg"), "Undo returns from Card Canvas back to TimeArcs");
+
+// 7. setSubMode("timearcs") works cleanly from focal
+CKG.Network.setSubMode("focal");
+assert.ok(panel.querySelector(".net-canvas-wrap"), "setSubMode focal works");
+CKG.Network.setSubMode("timearcs");
+assert.ok(panel.querySelector("svg.timearcs-svg"), "setSubMode timearcs works");
+
+console.log("T28_CYCLE2_OK");
+"""
+    out = _run_node(script, tmp_path, "t28_cycle2.js")
+    assert "T28_CYCLE2_OK" in out
 
 

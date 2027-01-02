@@ -4046,6 +4046,227 @@ section,
   }
 }
 
+/* TimeArcs (2020–2026) Temporal-Causal Swimlanes */
+.timearcs-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.timearcs-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.timearcs-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.timearcs-focus-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.timearcs-focus-btn {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 5px 10px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.timearcs-focus-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.timearcs-focus-btn.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.timearcs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.timearcs-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.timearcs-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.timearcs-chart-card {
+  overflow-x: auto;
+  padding: 12px 14px;
+}
+
+.timearcs-svg {
+  display: block;
+  width: 100%;
+  min-width: 780px;
+  height: auto;
+}
+
+.timearcs-gridline {
+  stroke: var(--border-subtle);
+  stroke-width: 1;
+}
+
+.timearcs-year-label {
+  fill: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.timearcs-lane {
+  cursor: pointer;
+  outline: none;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.timearcs-lane-bg {
+  fill: transparent;
+  transition: fill var(--dur-fast) var(--ease);
+}
+
+.timearcs-lane:hover .timearcs-lane-bg,
+.timearcs-lane:focus .timearcs-lane-bg,
+.timearcs-lane.is-spotlight .timearcs-lane-bg {
+  fill: var(--bg-hover);
+}
+
+.timearcs-lane:focus .timearcs-lane-bg {
+  stroke: var(--focus-ring);
+  stroke-width: 1.5;
+}
+
+.timearcs-lane-guide {
+  stroke: var(--border-subtle);
+  stroke-width: 1;
+}
+
+.timearcs-lane-mono {
+  fill: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.timearcs-lane-label {
+  fill: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.timearcs-span {
+  opacity: 0.34;
+}
+
+.timearcs-tick {
+  opacity: 0.9;
+}
+
+.timearcs-arc {
+  cursor: pointer;
+  stroke: var(--grade-attributed);
+  stroke-width: 2;
+  opacity: 0.78;
+  outline: none;
+  transition: opacity var(--dur-fast) var(--ease), stroke-width var(--dur-fast) var(--ease);
+}
+
+.timearcs-arc.grade-confirmed { stroke: var(--grade-confirmed); }
+.timearcs-arc.grade-attributed { stroke: var(--grade-attributed); }
+.timearcs-arc.grade-claimed { stroke: var(--grade-claimed); }
+.timearcs-arc.grade-speculative { stroke: var(--grade-speculative); }
+.timearcs-arc.grade-inferred { stroke: var(--grade-inferred); }
+
+.timearcs-arc:hover,
+.timearcs-arc:focus,
+.timearcs-arc.is-spotlight {
+  opacity: 1;
+  stroke-width: 3;
+}
+
+.timearcs-arc:focus {
+  stroke-width: 3.5;
+}
+
+.timearcs-arc-dot.grade-confirmed { fill: var(--grade-confirmed); }
+.timearcs-arc-dot.grade-attributed { fill: var(--grade-attributed); }
+.timearcs-arc-dot.grade-claimed { fill: var(--grade-claimed); }
+.timearcs-arc-dot.grade-speculative { fill: var(--grade-speculative); }
+.timearcs-arc-dot.grade-inferred { fill: var(--grade-inferred); }
+
+.timearcs-arc-glyph {
+  fill: var(--grade-inferred);
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.timearcs-lane.is-dimmed,
+.timearcs-arc.is-dimmed {
+  opacity: 0.18;
+}
+
+.timearcs-inferred-prompt,
+.timearcs-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  padding: 28px 20px;
+}
+
+.timearcs-inferred-prompt h3,
+.timearcs-empty h3 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.timearcs-inferred-prompt p,
+.timearcs-empty p {
+  margin: 0;
+  max-width: 60ch;
+}
+
+.timearcs-table-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.timearcs-table-fallback summary {
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

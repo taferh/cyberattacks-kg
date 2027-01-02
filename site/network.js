@@ -11,7 +11,7 @@
     throw new Error("site/network.js requires window.CKG and window.CKG.Viz");
   }
 
-  const { el, svgEl, fmt, gradeRank, countryName, regionOf, announce, toCsv, daysBetween } = CKG;
+  const { el, svgEl, fmt, gradeRank, countryName, regionOf, announce, toCsv, daysBetween, victimDisplay } = CKG;
   const { dictLabel, worldMap, monthlyTimeline, facetBars, matrix, dataTable, showTip, hideTip } = Viz;
 
   const DEFAULT_MAX_NODES = 50;
@@ -1607,10 +1607,756 @@
     return "mid";
   }
 
+  // ------------------------------------------------------------------ TimeArcs Temporal-Causal Swimlanes (2020–2026)
+
+  const TIMEARCS_START = "2020-01-01";
+  const TIMEARCS_FOCUS_KEYS = Object.freeze(["all", "lineage", "kev", "lag", "ai"]);
+  const TIMEARCS_AI_ROLES = Object.freeze([
+    { id: "ai-role/weapon", label: "AI · Weapon" },
+    { id: "ai-role/target", label: "AI · Target" },
+    { id: "ai-role/surface", label: "AI · Surface" },
+    { id: "ai-role/unsanctioned-agent", label: "AI · Unsanctioned Agent" },
+  ]);
+
+  function _iso10(val) {
+    if (!val) return null;
+    const s = String(val).trim().slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+  }
+
+  function _minDate(a, b) {
+    if (!a) return b || null;
+    if (!b) return a || null;
+    return a <= b ? a : b;
+  }
+
+  function _maxDate(a, b) {
+    if (!a) return b || null;
+    if (!b) return a || null;
+    return a >= b ? a : b;
+  }
+
+  function _ticksFromMap(ymMap) {
+    const out = [];
+    for (const [ym, count] of ymMap.entries()) {
+      if (count > 0) out.push({ ym, count });
+    }
+    out.sort((a, b) => a.ym.localeCompare(b.ym));
+    return out;
+  }
+
+  function _mergeLane(laneMap, lane) {
+    if (!lane || !lane.id) return null;
+    const existing = laneMap.get(lane.id);
+    if (!existing) {
+      const tickMap = new Map();
+      for (const t of lane.ticks || []) {
+        if (t && t.ym) tickMap.set(t.ym, (tickMap.get(t.ym) || 0) + Number(t.count || 0));
+      }
+      const copy = {
+        id: lane.id,
+        kind: lane.kind || "group",
+        family: lane.family || kindMeta(lane.kind || "group").family,
+        monogram: lane.monogram || kindMeta(lane.kind || "group").monogram,
+        label: lane.label || lane.id,
+        firstDate: _iso10(lane.firstDate),
+        lastDate: _iso10(lane.lastDate),
+        attackCount: Number(lane.attackCount || 0),
+        ticks: _ticksFromMap(tickMap),
+        synthetic: Boolean(lane.synthetic),
+        lens: lane.lens || "lineage",
+        meta: Object.assign({}, lane.meta || {}),
+        _tickMap: tickMap,
+      };
+      laneMap.set(copy.id, copy);
+      return copy;
+    }
+    existing.firstDate = _minDate(existing.firstDate, _iso10(lane.firstDate));
+    existing.lastDate = _maxDate(existing.lastDate, _iso10(lane.lastDate));
+    if (Number(lane.attackCount || 0) > existing.attackCount) {
+      existing.attackCount = Number(lane.attackCount || 0);
+    }
+    for (const t of lane.ticks || []) {
+      if (!t || !t.ym) continue;
+      const cur = existing._tickMap.get(t.ym) || 0;
+      if (Number(t.count || 0) > cur) existing._tickMap.set(t.ym, Number(t.count || 0));
+    }
+    existing.ticks = _ticksFromMap(existing._tickMap);
+    if (!existing.synthetic && lane.synthetic) existing.synthetic = false;
+    if (lane.meta) Object.assign(existing.meta, lane.meta);
+    return existing;
+  }
+
+  function _finalizeLane(lane) {
+    return {
+      id: lane.id,
+      kind: lane.kind,
+      family: lane.family,
+      monogram: lane.monogram,
+      label: lane.label,
+      firstDate: lane.firstDate,
+      lastDate: lane.lastDate,
+      attackCount: lane.attackCount,
+      ticks: lane.ticks,
+      synthetic: lane.synthetic,
+      lens: lane.lens,
+      meta: lane.meta,
+    };
+  }
+
+  function _makeTimeArc(opts) {
+    const gs = gradeStyle(opts.grade || (opts.inferred ? "inferred" : "attributed"));
+    const fromDate = _iso10(opts.fromDate);
+    const toDate = _iso10(opts.toDate);
+    const lagDays = opts.lagDays != null
+      ? opts.lagDays
+      : (fromDate && toDate ? daysBetween(fromDate, toDate) : null);
+    return {
+      id: opts.id,
+      fromLaneId: opts.fromLaneId,
+      toLaneId: opts.toLaneId,
+      fromEntityId: opts.fromEntityId !== undefined ? opts.fromEntityId : opts.fromLaneId,
+      toEntityId: opts.toEntityId !== undefined ? opts.toEntityId : opts.toLaneId,
+      fromDate,
+      toDate,
+      predicate: opts.predicate,
+      label: opts.label,
+      grade: gs.grade,
+      gradeStyle: gs.style,
+      inferred: Boolean(opts.inferred || gs.grade === "inferred"),
+      lagDays,
+      rule: opts.rule || null,
+      lens: opts.lens,
+      claims: Array.isArray(opts.claims) ? opts.claims : [],
+    };
+  }
+
+  function _formatLagShort(lagDays) {
+    if (lagDays == null || !Number.isFinite(lagDays)) return "";
+    if (lagDays === 0) return "0d";
+    return lagDays > 0 ? `+${lagDays}d` : `${lagDays}d`;
+  }
+
+  function _buildGroupActivity(rows, startYm, endYm) {
+    const stats = new Map();
+    for (const r of rows) {
+      if (!r || !Array.isArray(r.groups)) continue;
+      const d = _iso10(r.date);
+      const ym = d ? d.slice(0, 7) : null;
+      for (const gid of r.groups) {
+        if (!gid) continue;
+        let st = stats.get(gid);
+        if (!st) {
+          st = { count: 0, firstDate: null, lastDate: null, ymMap: new Map() };
+          stats.set(gid, st);
+        }
+        st.count++;
+        if (d) {
+          st.firstDate = _minDate(st.firstDate, d);
+          st.lastDate = _maxDate(st.lastDate, d);
+          if ((!startYm || ym >= startYm) && (!endYm || ym <= endYm)) {
+            st.ymMap.set(ym, (st.ymMap.get(ym) || 0) + 1);
+          }
+        }
+      }
+    }
+    return stats;
+  }
+
+  function _buildLineageLens(entities, dict, rows, startDate, endDate, maxLanes) {
+    const groups = entities.groups || {};
+    const groupStats = _buildGroupActivity(rows, startDate.slice(0, 7), endDate.slice(0, 7));
+    const rebrandEdges = [];
+    const rebrandParticipants = new Set();
+
+    for (const [gid, g] of Object.entries(groups)) {
+      if (!g) continue;
+      const preds = Array.isArray(g.rebrand_of) ? g.rebrand_of : (g.rebrand_of ? [g.rebrand_of] : []);
+      for (const prev of preds) {
+        if (!prev || prev === gid) continue;
+        rebrandParticipants.add(prev);
+        rebrandParticipants.add(gid);
+        rebrandEdges.push({ prev, next: gid });
+      }
+    }
+
+    const makeGroupLane = (gid) => {
+      const g = groups[gid] || {};
+      const st = groupStats.get(gid) || { count: 0, firstDate: null, lastDate: null, ymMap: new Map() };
+      const firstDate = _minDate(_iso10(g.first), st.firstDate);
+      const lastDate = _maxDate(_iso10(g.last), st.lastDate);
+      return {
+        id: gid,
+        kind: "group",
+        family: "adversary",
+        monogram: "G",
+        label: g.name || dictLabel(gid, dict),
+        firstDate,
+        lastDate,
+        attackCount: st.count,
+        ticks: _ticksFromMap(st.ymMap),
+        synthetic: false,
+        lens: "lineage",
+        meta: { state: g.state || null, rebrandOf: Array.isArray(g.rebrand_of) ? g.rebrand_of : [] },
+      };
+    };
+
+    const candidateIds = [...rebrandParticipants].sort((a, b) => {
+      const ca = (groupStats.get(a) && groupStats.get(a).count) || 0;
+      const cb = (groupStats.get(b) && groupStats.get(b).count) || 0;
+      return cb - ca || a.localeCompare(b);
+    });
+
+    const chosenIds = new Set(candidateIds.slice(0, maxLanes));
+    if (chosenIds.size < Math.min(maxLanes, 6)) {
+      const activeExtra = [...groupStats.entries()]
+        .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
+        .map(([gid]) => gid);
+      for (const gid of activeExtra) {
+        if (chosenIds.size >= Math.min(maxLanes, 8)) break;
+        chosenIds.add(gid);
+      }
+    }
+
+    const lanes = [...chosenIds].map(makeGroupLane);
+    const laneById = new Map(lanes.map((l) => [l.id, l]));
+    const arcs = [];
+    for (const re of rebrandEdges) {
+      if (!chosenIds.has(re.prev) || !chosenIds.has(re.next)) continue;
+      const pLane = laneById.get(re.prev);
+      const nLane = laneById.get(re.next);
+      const fromDate = pLane.lastDate || pLane.firstDate || startDate;
+      const toDate = nLane.firstDate || nLane.lastDate || fromDate;
+      arcs.push(_makeTimeArc({
+        id: `ta:lineage:${re.prev}->${re.next}`,
+        fromLaneId: re.prev,
+        toLaneId: re.next,
+        fromDate,
+        toDate,
+        predicate: "rebrandOf",
+        label: `${pLane.label} → ${nLane.label} (rebrand)`,
+        grade: "attributed",
+        inferred: false,
+        lens: "lineage",
+        claims: [{ srcname: "Group lineage", note: "rebrand_of", date: toDate }],
+      }));
+    }
+    return { lanes, arcs };
+  }
+
+  function _buildKevLens(entities, dict, rows, startDate, endDate, maxLanes) {
+    const vulns = entities.vulns || {};
+    const groups = entities.groups || {};
+    const groupStats = _buildGroupActivity(rows, startDate.slice(0, 7), endDate.slice(0, 7));
+    const startYm = startDate.slice(0, 7);
+    const endYm = endDate.slice(0, 7);
+
+    const byCve = new Map();
+    for (const r of rows) {
+      if (!r || !Array.isArray(r.vulns) || !r.vulns.length) continue;
+      const d = _iso10(r.date);
+      const ym = d ? d.slice(0, 7) : null;
+      for (const vid of r.vulns) {
+        const v = vulns[vid];
+        if (!v || !v.kev) continue;
+        let entry = byCve.get(vid);
+        if (!entry) {
+          entry = {
+            vid,
+            kevDate: _iso10(v.kev),
+            count: 0,
+            earliestDate: null,
+            latestDate: null,
+            earliestRow: null,
+            ymMap: new Map(),
+            grade: r.vuln_grade || r.group_grade || "attributed",
+          };
+          byCve.set(vid, entry);
+        }
+        entry.count++;
+        entry.grade = _bestGrade(entry.grade, r.vuln_grade || r.group_grade || "attributed");
+        if (d) {
+          if (!entry.earliestDate || d < entry.earliestDate) {
+            entry.earliestDate = d;
+            entry.earliestRow = r;
+          }
+          entry.latestDate = _maxDate(entry.latestDate, d);
+          if ((!startYm || ym >= startYm) && (!endYm || ym <= endYm)) {
+            entry.ymMap.set(ym, (entry.ymMap.get(ym) || 0) + 1);
+          }
+        } else if (!entry.earliestRow) {
+          entry.earliestRow = r;
+        }
+      }
+    }
+
+    const sortedCves = [...byCve.values()].sort((a, b) => {
+      const va = vulns[a.vid] || {};
+      const vb = vulns[b.vid] || {};
+      return b.count - a.count
+        || Number(vb.cvss || 0) - Number(va.cvss || 0)
+        || Number(vb.epss || 0) - Number(va.epss || 0)
+        || a.vid.localeCompare(b.vid);
+    });
+
+    const laneMap = new Map();
+    const arcs = [];
+    for (const c of sortedCves) {
+      if (laneMap.size >= maxLanes) break;
+      const v = vulns[c.vid] || {};
+      const r = c.earliestRow;
+      let peerLane = null;
+      if (r && Array.isArray(r.groups) && r.groups.length) {
+        const gid = r.groups[0];
+        const g = groups[gid] || {};
+        const st = groupStats.get(gid) || { count: 1, firstDate: c.earliestDate, lastDate: c.latestDate, ymMap: new Map() };
+        peerLane = {
+          id: gid,
+          kind: "group",
+          family: "adversary",
+          monogram: "G",
+          label: g.name || dictLabel(gid, dict),
+          firstDate: _minDate(_iso10(g.first), st.firstDate),
+          lastDate: _maxDate(_iso10(g.last), st.lastDate),
+          attackCount: st.count,
+          ticks: _ticksFromMap(st.ymMap),
+          synthetic: false,
+          lens: "kev",
+          meta: { state: g.state || null },
+        };
+      } else if (r) {
+        const isNamed = Boolean(r.named && r.victim);
+        const safeLabel = victimDisplay(r, dict);
+        const ymMap = new Map();
+        const rd = _iso10(r.date);
+        if (rd) ymMap.set(rd.slice(0, 7), 1);
+        peerLane = {
+          id: isNamed && r.id ? r.id : `anon-kev:${c.vid}`,
+          kind: "attack",
+          family: "context",
+          monogram: "ATK",
+          label: safeLabel,
+          firstDate: rd || c.kevDate,
+          lastDate: rd || c.kevDate,
+          attackCount: 1,
+          ticks: _ticksFromMap(ymMap),
+          synthetic: !isNamed,
+          lens: "kev",
+          meta: { named: isNamed },
+        };
+      }
+
+      const needed = (laneMap.has(c.vid) ? 0 : 1) + (peerLane && !laneMap.has(peerLane.id) ? 1 : 0);
+      if (laneMap.size + needed > maxLanes && laneMap.size > 0) continue;
+
+      const cveLane = {
+        id: c.vid,
+        kind: "vuln",
+        family: "exposure",
+        monogram: "CVE",
+        label: v.cve || c.vid,
+        firstDate: _minDate(c.kevDate, c.earliestDate),
+        lastDate: _maxDate(c.kevDate, c.latestDate),
+        attackCount: c.count,
+        ticks: _ticksFromMap(c.ymMap),
+        synthetic: false,
+        lens: "kev",
+        meta: { kev: c.kevDate, cvss: v.cvss, epss: v.epss, ransomware: Boolean(v.ransomware) },
+      };
+      _mergeLane(laneMap, cveLane);
+      if (peerLane) {
+        _mergeLane(laneMap, peerLane);
+        const lagDays = c.kevDate && c.earliestDate ? daysBetween(c.kevDate, c.earliestDate) : null;
+        arcs.push(_makeTimeArc({
+          id: `ta:kev:${c.vid}->${peerLane.id}`,
+          fromLaneId: c.vid,
+          toLaneId: peerLane.id,
+          fromEntityId: c.vid,
+          toEntityId: peerLane.synthetic ? null : peerLane.id,
+          fromDate: c.kevDate,
+          toDate: c.earliestDate || c.kevDate,
+          predicate: "exploits",
+          label: `${cveLane.label} KEV → ${peerLane.label}${lagDays != null ? ` (${_formatLagShort(lagDays)})` : ""}`,
+          grade: c.grade,
+          inferred: false,
+          lagDays,
+          lens: "kev",
+          claims: [{ srcname: "CISA KEV / incident link", date: c.earliestDate || c.kevDate, note: lagDays != null ? `KEV lag ${lagDays}d` : null }],
+        }));
+      }
+    }
+    return { lanes: [...laneMap.values()].map(_finalizeLane), arcs };
+  }
+
+  function _buildLagLens(dict, rows, maxLanes) {
+    const rowById = new Map();
+    for (const r of rows) {
+      if (!r || !r.id) continue;
+      const rid = String(r.id);
+      rowById.set(rid, r);
+      if (!rid.startsWith("attack/")) rowById.set(`attack/${rid}`, r);
+      else rowById.set(rid.slice(7), r);
+    }
+
+    const laneMap = new Map();
+    const arcs = [];
+    let pairIdx = 0;
+
+    for (const r of rows) {
+      if (!r || !Array.isArray(r.later_reported) || !r.later_reported.length) continue;
+      for (const rawTargetId of r.later_reported) {
+        if (laneMap.size >= maxLanes) break;
+        const tid = String(rawTargetId || "");
+        const target = rowById.get(tid) || null;
+        pairIdx++;
+
+        const srcNamed = Boolean(r.named && r.victim);
+        const dstNamed = Boolean(target && target.named && target.victim);
+        const srcBase = victimDisplay(r, dict);
+        const dstBase = target ? victimDisplay(target, dict) : (srcNamed ? "Regulator report" : victimDisplay(r, dict));
+        const sameName = srcBase === dstBase;
+        const srcLabel = sameName ? `${srcBase} (leak)` : srcBase;
+        const dstLabel = sameName ? `${dstBase} (regulator)` : dstBase;
+
+        const srcId = srcNamed && r.id ? String(r.id) : `anon-lag-src:${pairIdx}`;
+        const dstId = dstNamed && target && target.id ? String(target.id) : `anon-lag-dst:${pairIdx}`;
+        if (srcId === dstId) continue;
+
+        const fromDate = _iso10(r.date);
+        const toDate = _iso10(target && target.date) || fromDate;
+        const lagDays = fromDate && toDate ? daysBetween(fromDate, toDate) : null;
+
+        const needed = (laneMap.has(srcId) ? 0 : 1) + (laneMap.has(dstId) ? 0 : 1);
+        if (laneMap.size + needed > maxLanes && laneMap.size > 0) continue;
+
+        const srcYm = new Map();
+        if (fromDate) srcYm.set(fromDate.slice(0, 7), 1);
+        const dstYm = new Map();
+        if (toDate) dstYm.set(toDate.slice(0, 7), 1);
+
+        _mergeLane(laneMap, {
+          id: srcId,
+          kind: "attack",
+          family: "context",
+          monogram: "ATK",
+          label: srcLabel,
+          firstDate: fromDate,
+          lastDate: fromDate,
+          attackCount: 1,
+          ticks: _ticksFromMap(srcYm),
+          synthetic: !srcNamed,
+          lens: "lag",
+          meta: { named: srcNamed, role: "leak-site" },
+        });
+        _mergeLane(laneMap, {
+          id: dstId,
+          kind: "attack",
+          family: "context",
+          monogram: "ATK",
+          label: dstLabel,
+          firstDate: toDate,
+          lastDate: toDate,
+          attackCount: 1,
+          ticks: _ticksFromMap(dstYm),
+          synthetic: !dstNamed,
+          lens: "lag",
+          meta: { named: dstNamed, role: "regulator" },
+        });
+
+        arcs.push(_makeTimeArc({
+          id: `ta:lag:${srcId}->${dstId}`,
+          fromLaneId: srcId,
+          toLaneId: dstId,
+          fromEntityId: srcNamed ? srcId : null,
+          toEntityId: dstNamed ? dstId : null,
+          fromDate,
+          toDate,
+          predicate: "laterReportedAs",
+          label: `${srcLabel} → ${dstLabel}${lagDays != null ? ` (${_formatLagShort(lagDays)})` : ""}`,
+          grade: "inferred",
+          inferred: true,
+          lagDays,
+          rule: "later_reported",
+          lens: "lag",
+          claims: [{ rule: "later_reported", date: toDate, note: lagDays != null ? `Lag ${lagDays} days` : "Inferred leak-to-regulator link" }],
+        }));
+      }
+    }
+
+    return { lanes: [...laneMap.values()].map(_finalizeLane), arcs };
+  }
+
+  function _buildAiLens(entities, dict, rows, startDate, endDate, maxLanes) {
+    const groups = entities.groups || {};
+    const groupStats = _buildGroupActivity(rows, startDate.slice(0, 7), endDate.slice(0, 7));
+    const startYm = startDate.slice(0, 7);
+    const endYm = endDate.slice(0, 7);
+
+    const roleLabels = new Map(TIMEARCS_AI_ROLES.map((r) => [r.id, r.label]));
+    const roleData = new Map();
+
+    for (const r of rows) {
+      if (!r || !Array.isArray(r.ai_roles) || !r.ai_roles.length) continue;
+      const d = _iso10(r.date);
+      const ym = d ? d.slice(0, 7) : null;
+      const rGroups = Array.isArray(r.groups) ? r.groups : [];
+      for (const rawRole of r.ai_roles) {
+        if (!rawRole) continue;
+        const aid = String(rawRole).startsWith("ai-role/") ? String(rawRole) : `ai-role/${rawRole}`;
+        let st = roleData.get(aid);
+        if (!st) {
+          st = {
+            id: aid,
+            label: roleLabels.get(aid) || dictLabel(aid, dict),
+            count: 0,
+            firstDate: null,
+            lastDate: null,
+            ymMap: new Map(),
+            links: new Map(),
+          };
+          roleData.set(aid, st);
+        }
+        st.count++;
+        if (d) {
+          st.firstDate = _minDate(st.firstDate, d);
+          st.lastDate = _maxDate(st.lastDate, d);
+          if ((!startYm || ym >= startYm) && (!endYm || ym <= endYm)) {
+            st.ymMap.set(ym, (st.ymMap.get(ym) || 0) + 1);
+          }
+        }
+        if (rGroups.length) {
+          for (const gid of rGroups) {
+            if (!gid) continue;
+            let lk = st.links.get(gid);
+            if (!lk) {
+              lk = { id: gid, kind: "group", count: 0, firstDate: d, lastDate: d, grade: r.group_grade || r.victim_grade || "attributed", row: r };
+              st.links.set(gid, lk);
+            }
+            lk.count++;
+            lk.firstDate = _minDate(lk.firstDate, d);
+            lk.lastDate = _maxDate(lk.lastDate, d);
+            lk.grade = _bestGrade(lk.grade, r.group_grade || r.victim_grade || "attributed");
+          }
+        } else if (r.named && r.victim && r.id) {
+          let lk = st.links.get(r.id);
+          if (!lk) {
+            lk = { id: r.id, kind: "attack", count: 1, firstDate: d, lastDate: d, grade: r.victim_grade || "claimed", row: r };
+            st.links.set(r.id, lk);
+          }
+        }
+      }
+    }
+
+    const laneMap = new Map();
+    const arcs = [];
+    const roleOrder = [
+      ...TIMEARCS_AI_ROLES.map((x) => x.id).filter((id) => roleData.has(id)),
+      ...[...roleData.keys()].filter((id) => !roleLabels.has(id)).sort(),
+    ];
+
+    for (const aid of roleOrder) {
+      if (laneMap.size >= maxLanes) break;
+      const st = roleData.get(aid);
+      _mergeLane(laneMap, {
+        id: st.id,
+        kind: "ai_role",
+        family: "behaviour",
+        monogram: "AI",
+        label: st.label,
+        firstDate: st.firstDate,
+        lastDate: st.lastDate,
+        attackCount: st.count,
+        ticks: _ticksFromMap(st.ymMap),
+        synthetic: false,
+        lens: "ai",
+        meta: { roleId: st.id },
+      });
+    }
+
+    for (const aid of roleOrder) {
+      const st = roleData.get(aid);
+      const topLinks = [...st.links.values()].sort((a, b) => b.count - a.count || a.id.localeCompare(b.id)).slice(0, 3);
+      for (const lk of topLinks) {
+        if (!laneMap.has(lk.id) && laneMap.size >= maxLanes) continue;
+        if (lk.kind === "group") {
+          const g = groups[lk.id] || {};
+          const gst = groupStats.get(lk.id) || { count: lk.count, firstDate: lk.firstDate, lastDate: lk.lastDate, ymMap: new Map() };
+          _mergeLane(laneMap, {
+            id: lk.id,
+            kind: "group",
+            family: "adversary",
+            monogram: "G",
+            label: g.name || dictLabel(lk.id, dict),
+            firstDate: _minDate(_iso10(g.first), gst.firstDate),
+            lastDate: _maxDate(_iso10(g.last), gst.lastDate),
+            attackCount: gst.count,
+            ticks: _ticksFromMap(gst.ymMap),
+            synthetic: false,
+            lens: "ai",
+            meta: { state: g.state || null },
+          });
+        } else {
+          const ymMap = new Map();
+          if (lk.firstDate) ymMap.set(lk.firstDate.slice(0, 7), 1);
+          _mergeLane(laneMap, {
+            id: lk.id,
+            kind: "attack",
+            family: "context",
+            monogram: "ATK",
+            label: victimDisplay(lk.row, dict),
+            firstDate: lk.firstDate,
+            lastDate: lk.lastDate,
+            attackCount: lk.count,
+            ticks: _ticksFromMap(ymMap),
+            synthetic: false,
+            lens: "ai",
+            meta: { named: true },
+          });
+        }
+        const peerLabel = laneMap.get(lk.id).label;
+        arcs.push(_makeTimeArc({
+          id: `ta:ai:${aid}->${lk.id}`,
+          fromLaneId: aid,
+          toLaneId: lk.id,
+          fromDate: lk.firstDate || st.firstDate,
+          toDate: lk.lastDate || lk.firstDate || st.lastDate,
+          predicate: "aiRole",
+          label: `${st.label} → ${peerLabel}`,
+          grade: lk.grade,
+          inferred: false,
+          lens: "ai",
+          claims: [{ srcname: "Incident AI role claim", date: lk.firstDate || st.firstDate }],
+        }));
+      }
+    }
+
+    return { lanes: [...laneMap.values()].map(_finalizeLane), arcs };
+  }
+
+  function buildTimeArcsModel(index, data, opts = {}) {
+    const safeData = data && typeof data === "object" ? data : {};
+    const entities = safeData.entities || {};
+    const dict = safeData.dict || {};
+    const meta = safeData.meta || {};
+    const rows = Array.isArray(opts.rows)
+      ? opts.rows
+      : (Array.isArray(safeData.rows) ? safeData.rows : []);
+    const rawFocus = String(opts.focus || "all").toLowerCase();
+    const focus = TIMEARCS_FOCUS_KEYS.includes(rawFocus) ? rawFocus : "all";
+    const showInferred = opts.showInferred !== undefined
+      ? Boolean(opts.showInferred)
+      : Boolean(index && index.showInferred);
+    const maxLanes = Math.max(1, Math.min(48, Number(opts.maxLanes || 18)));
+
+    const startDate = TIMEARCS_START;
+    const rawEnd = _iso10(opts.anchorDate) || _iso10(index && index.anchor) || _iso10(meta.last_date) || _anchorDate(rows, meta) || "2026-12-31";
+    const endDate = rawEnd >= startDate ? rawEnd : "2026-12-31";
+
+    if (focus === "lag" && !showInferred) {
+      return {
+        startDate,
+        endDate,
+        focus,
+        lanes: [],
+        arcs: [],
+        needsInferred: true,
+        counts: { totalLanes: 0, totalArcs: 0, statedArcs: 0, inferredArcs: 0 },
+      };
+    }
+
+    let finalLanes = [];
+    let finalArcs = [];
+
+    if (focus === "lineage") {
+      const res = _buildLineageLens(entities, dict, rows, startDate, endDate, maxLanes);
+      finalLanes = res.lanes;
+      finalArcs = res.arcs;
+    } else if (focus === "kev") {
+      const res = _buildKevLens(entities, dict, rows, startDate, endDate, maxLanes);
+      finalLanes = res.lanes;
+      finalArcs = res.arcs;
+    } else if (focus === "lag") {
+      const res = _buildLagLens(dict, rows, maxLanes);
+      finalLanes = res.lanes;
+      finalArcs = res.arcs;
+    } else if (focus === "ai") {
+      const res = _buildAiLens(entities, dict, rows, startDate, endDate, maxLanes);
+      finalLanes = res.lanes;
+      finalArcs = res.arcs;
+    } else {
+      const buckets = [
+        _buildLineageLens(entities, dict, rows, startDate, endDate, maxLanes),
+        _buildKevLens(entities, dict, rows, startDate, endDate, maxLanes),
+        _buildAiLens(entities, dict, rows, startDate, endDate, maxLanes),
+      ];
+      if (showInferred) {
+        buckets.push(_buildLagLens(dict, rows, maxLanes));
+      }
+      const laneBySource = new Map();
+      for (const b of buckets) {
+        for (const l of b.lanes) laneBySource.set(`${l.lens}:${l.id}`, l);
+      }
+
+      const laneMap = new Map();
+      const arcMap = new Map();
+      const maxArcLen = Math.max(0, ...buckets.map((b) => b.arcs.length));
+      for (let i = 0; i < maxArcLen; i++) {
+        for (const b of buckets) {
+          const arc = b.arcs[i];
+          if (!arc) continue;
+          if (arc.inferred && !showInferred) continue;
+          if (arcMap.has(arc.id)) continue;
+          const srcLane = laneBySource.get(`${arc.lens}:${arc.fromLaneId}`);
+          const dstLane = laneBySource.get(`${arc.lens}:${arc.toLaneId}`);
+          if (!srcLane || !dstLane) continue;
+          const needed = (laneMap.has(srcLane.id) ? 0 : 1) + (laneMap.has(dstLane.id) ? 0 : 1);
+          if (laneMap.size + needed > maxLanes) continue;
+          _mergeLane(laneMap, srcLane);
+          _mergeLane(laneMap, dstLane);
+          arcMap.set(arc.id, arc);
+        }
+      }
+      if (laneMap.size < maxLanes) {
+        const maxLaneLen = Math.max(0, ...buckets.map((b) => b.lanes.length));
+        for (let i = 0; i < maxLaneLen && laneMap.size < maxLanes; i++) {
+          for (const b of buckets) {
+            const l = b.lanes[i];
+            if (!l || laneMap.size >= maxLanes) continue;
+            if (!laneMap.has(l.id)) _mergeLane(laneMap, l);
+          }
+        }
+      }
+      finalLanes = [...laneMap.values()].map(_finalizeLane);
+      finalArcs = [...arcMap.values()].filter((a) => laneMap.has(a.fromLaneId) && laneMap.has(a.toLaneId));
+    }
+
+    if (!showInferred) {
+      finalArcs = finalArcs.filter((a) => !a.inferred);
+    }
+
+    const inferredArcs = finalArcs.filter((a) => a.inferred).length;
+    const statedArcs = finalArcs.length - inferredArcs;
+
+    return {
+      startDate,
+      endDate,
+      focus,
+      lanes: finalLanes,
+      arcs: finalArcs,
+      needsInferred: false,
+      counts: {
+        totalLanes: finalLanes.length,
+        totalArcs: finalArcs.length,
+        statedArcs,
+        inferredArcs,
+      },
+    };
+  }
+
   // ------------------------------------------------------------------ Interactive State & Undo/Redo
 
   const _state = {
-    subMode: "focal", // "focal" | "paths"
+    subMode: "focal", // "focal" | "paths" | "timearcs"
     layout: "layers", // "layers" | "force" | "matrix"
     seedIds: [],
     expandedIds: [],
@@ -1628,6 +2374,7 @@
     pathFrom: "",
     pathTo: "",
     pathAlign: "left", // "left" | "pivot"
+    timearcsFocus: "all", // "all" | "lineage" | "kev" | "lag" | "ai"
     pivotLens: "map",
     showTable: false,
     combos: [],
@@ -1654,6 +2401,7 @@
       pathFrom: _state.pathFrom,
       pathTo: _state.pathTo,
       pathAlign: _state.pathAlign,
+      timearcsFocus: _state.timearcsFocus,
       combos: _state.combos.map(_cloneCombo),
     };
   }
@@ -1670,6 +2418,7 @@
     _state.pathFrom = snap.pathFrom || "";
     _state.pathTo = snap.pathTo || "";
     _state.pathAlign = snap.pathAlign === "pivot" ? "pivot" : "left";
+    _state.timearcsFocus = TIMEARCS_FOCUS_KEYS.includes(snap.timearcsFocus) ? snap.timearcsFocus : "all";
     _state.combos = Array.isArray(snap.combos) ? snap.combos.map(_cloneCombo) : [];
   }
 
@@ -1742,7 +2491,7 @@
   }
 
   function setSubMode(subMode) {
-    if (subMode !== "focal" && subMode !== "paths") return;
+    if (subMode !== "focal" && subMode !== "paths" && subMode !== "timearcs") return;
     _state.subMode = subMode;
     _rerenderLast();
   }
@@ -2537,6 +3286,582 @@
     );
   }
 
+  // ------------------------------------------------------------------ TimeArcs UI
+
+  const TIMEARCS_FOCUS_SPECS = Object.freeze([
+    { key: "all", label: "All Causal Arcs" },
+    { key: "lineage", label: "Actor Lineage" },
+    { key: "kev", label: "KEV Velocity" },
+    { key: "lag", label: "Leak → Regulator Lag ◇" },
+    { key: "ai", label: "AI Emergence" },
+  ]);
+
+  function _activateOnKey(evt, fn) {
+    if (!evt) return;
+    if (evt.key === "Enter" || evt.key === " ") {
+      if (evt.preventDefault) evt.preventDefault();
+      fn();
+    }
+  }
+
+  function _buildTimeArcsCsv(model) {
+    const headers = [
+      "record_type",
+      "lens",
+      "id",
+      "from_label",
+      "predicate",
+      "to_label",
+      "from_date",
+      "to_date",
+      "lag_days",
+      "grade",
+      "inferred",
+      "rule",
+      "attack_count",
+    ];
+    const laneById = new Map(model.lanes.map((l) => [l.id, l]));
+    const rows = [];
+    for (const lane of model.lanes) {
+      rows.push([
+        "lane",
+        lane.lens,
+        lane.synthetic ? "" : lane.id,
+        lane.label,
+        "",
+        "",
+        lane.firstDate || "",
+        lane.lastDate || "",
+        "",
+        "",
+        "false",
+        "",
+        lane.attackCount,
+      ]);
+    }
+    for (const arc of model.arcs) {
+      const fromLane = laneById.get(arc.fromLaneId);
+      const toLane = laneById.get(arc.toLaneId);
+      rows.push([
+        "arc",
+        arc.lens,
+        arc.id,
+        fromLane ? fromLane.label : (arc.fromEntityId || ""),
+        arc.predicate,
+        toLane ? toLane.label : (arc.toEntityId || ""),
+        arc.fromDate || "",
+        arc.toDate || "",
+        arc.lagDays != null ? arc.lagDays : "",
+        arc.grade,
+        arc.inferred ? "true" : "false",
+        arc.rule || "",
+        "",
+      ]);
+    }
+    return toCsv(headers, rows);
+  }
+
+  function _renderTimeArcsSvg(model, store) {
+    const lanes = model.lanes;
+    const arcs = model.arcs;
+    const laneW = 244;
+    const plotW = 856;
+    const padRight = 44;
+    const headerH = 44;
+    const pitch = 40;
+    const padBottom = 28;
+    const totalW = laneW + plotW + padRight;
+    const totalH = headerH + lanes.length * pitch + padBottom;
+
+    const startMs = Date.parse(`${model.startDate}T00:00:00Z`);
+    const endMs = Date.parse(`${model.endDate}T00:00:00Z`);
+    const spanMs = Math.max(86400000, endMs - startMs);
+
+    const xOfDate = (iso) => {
+      const t = iso ? Date.parse(`${String(iso).slice(0, 10)}T00:00:00Z`) : NaN;
+      const clamped = Number.isNaN(t) ? startMs : Math.max(startMs, Math.min(endMs, t));
+      return laneW + ((clamped - startMs) / spanMs) * plotW;
+    };
+
+    const startYear = Number(model.startDate.slice(0, 4)) || 2020;
+    const endYear = Number(model.endDate.slice(0, 4)) || 2026;
+    const yearEls = [];
+    for (let yr = startYear; yr <= endYear; yr++) {
+      const x = xOfDate(`${yr}-01-01`);
+      yearEls.push(
+        svgEl("line", {
+          class: "timearcs-gridline",
+          x1: x,
+          y1: headerH - 8,
+          x2: x,
+          y2: totalH - padBottom + 6,
+        }),
+        svgEl("text", {
+          class: "timearcs-year-label",
+          x: x,
+          y: 22,
+          "text-anchor": "middle",
+          text: String(yr),
+        })
+      );
+    }
+
+    const laneY = new Map();
+    const laneById = new Map();
+    lanes.forEach((l, idx) => {
+      laneY.set(l.id, headerH + idx * pitch + pitch / 2);
+      laneById.set(l.id, l);
+    });
+
+    const maxTick = Math.max(1, ...lanes.flatMap((l) => (l.ticks || []).map((t) => Number(t.count || 0))));
+    const laneNodes = [];
+    const arcNodes = [];
+
+    const setSpotlight = (activeLaneId) => {
+      if (!activeLaneId) {
+        for (const elNode of laneNodes) {
+          elNode.classList.remove("is-spotlight", "is-dimmed");
+        }
+        for (const elArc of arcNodes) {
+          elArc.classList.remove("is-spotlight", "is-dimmed");
+        }
+        return;
+      }
+      const connected = new Set([activeLaneId]);
+      for (const a of arcs) {
+        if (a.fromLaneId === activeLaneId) connected.add(a.toLaneId);
+        if (a.toLaneId === activeLaneId) connected.add(a.fromLaneId);
+      }
+      for (const elNode of laneNodes) {
+        const lid = elNode.getAttribute("data-lane-id");
+        elNode.classList.toggle("is-spotlight", connected.has(lid));
+        elNode.classList.toggle("is-dimmed", !connected.has(lid));
+      }
+      for (const elArc of arcNodes) {
+        const hit = elArc.getAttribute("data-from-lane") === activeLaneId
+          || elArc.getAttribute("data-to-lane") === activeLaneId;
+        elArc.classList.toggle("is-spotlight", hit);
+        elArc.classList.toggle("is-dimmed", !hit);
+      }
+    };
+
+    const arcLayerChildren = [];
+    for (const arc of arcs) {
+      const y1 = laneY.get(arc.fromLaneId);
+      const y2 = laneY.get(arc.toLaneId);
+      if (y1 == null || y2 == null) continue;
+      const x1 = xOfDate(arc.fromDate || model.startDate);
+      const x2 = xOfDate(arc.toDate || arc.fromDate || model.endDate);
+      const dy = Math.abs(y2 - y1);
+      const dx = x2 - x1;
+      let d;
+      let midX;
+      let midY;
+      if (dy < 1) {
+        const lift = Math.max(18, Math.min(44, Math.abs(dx) * 0.25 + 18));
+        d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${(y1 - lift).toFixed(1)}, ${x2.toFixed(1)} ${(y2 - lift).toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+        midX = (x1 + x2) / 2;
+        midY = y1 - lift * 0.75;
+      } else {
+        const bulge = Math.max(26, Math.min(92, dy * 0.32 + Math.abs(dx) * 0.08));
+        const dir = x2 >= x1 ? 1 : -1;
+        const c1x = Math.min(totalW - 12, Math.max(laneW + 4, x1 + bulge * dir * 0.65));
+        const c2x = Math.min(totalW - 12, Math.max(laneW + 4, x2 + bulge * dir * 0.65));
+        d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${c1x.toFixed(1)} ${y1.toFixed(1)}, ${c2x.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+        midX = (x1 + 3 * c1x + 3 * c2x + x2) / 8;
+        midY = (y1 + y2) / 2;
+      }
+
+      const gs = gradeStyle(arc.grade);
+      const fromLane = laneById.get(arc.fromLaneId);
+      const toLane = laneById.get(arc.toLaneId);
+      const lagTxt = arc.lagDays != null ? ` (${_formatLagShort(arc.lagDays)})` : "";
+      const tipText = `${fromLane ? fromLane.label : arc.fromLaneId} → ${toLane ? toLane.label : arc.toLaneId} · ${arc.predicate} · ${gs.glyph} ${gs.label}${lagTxt}`;
+      const openArc = () => store.setInspector({
+        kind: "edge",
+        from: arc.fromEntityId || arc.fromLaneId,
+        to: arc.toEntityId || arc.toLaneId,
+        predicate: arc.predicate,
+        grade: arc.grade,
+        label: arc.label,
+        claims: arc.claims || [],
+      });
+
+      const arcAttrs = {
+        class: `timearcs-arc grade-${gs.grade}${arc.inferred ? " is-inferred" : ""}`,
+        d,
+        fill: "none",
+        "data-arc-id": arc.id,
+        "data-from-lane": arc.fromLaneId,
+        "data-to-lane": arc.toLaneId,
+        "data-grade-style": gs.style,
+        role: "button",
+        tabindex: "0",
+        "aria-label": tipText,
+        onclick: openArc,
+        onkeydown: (evt) => _activateOnKey(evt, openArc),
+        onmouseenter: (evt) => {
+          showTip(tipText, evt);
+          arcEl.classList.add("is-spotlight");
+        },
+        onmouseleave: () => {
+          hideTip();
+          arcEl.classList.remove("is-spotlight");
+        },
+        onfocus: () => arcEl.classList.add("is-spotlight"),
+        onblur: () => arcEl.classList.remove("is-spotlight"),
+      };
+      if (gs.dasharray) arcAttrs["stroke-dasharray"] = gs.dasharray;
+      const arcEl = svgEl("path", arcAttrs);
+      arcNodes.push(arcEl);
+      arcLayerChildren.push(arcEl);
+
+      // Endpoint markers
+      arcLayerChildren.push(
+        svgEl("circle", {
+          class: `timearcs-arc-dot is-start grade-${gs.grade}`,
+          cx: x1.toFixed(1),
+          cy: y1.toFixed(1),
+          r: 3.5,
+          "aria-hidden": "true",
+        }),
+        svgEl("circle", {
+          class: `timearcs-arc-dot is-end grade-${gs.grade}`,
+          cx: x2.toFixed(1),
+          cy: y2.toFixed(1),
+          r: 3.5,
+          "aria-hidden": "true",
+        })
+      );
+
+      if (arc.inferred) {
+        arcLayerChildren.push(
+          svgEl("text", {
+            class: "timearcs-arc-glyph",
+            x: midX.toFixed(1),
+            y: (midY + 4).toFixed(1),
+            "text-anchor": "middle",
+            "aria-hidden": "true",
+            text: "◇",
+          })
+        );
+      }
+    }
+
+    const laneLayerChildren = [];
+    for (const lane of lanes) {
+      const y = laneY.get(lane.id);
+      const fm = FAMILY_META[lane.family] || FAMILY_META.context;
+      const spanStart = lane.firstDate ? xOfDate(lane.firstDate) : laneW;
+      const spanEnd = lane.lastDate ? xOfDate(lane.lastDate) : spanStart;
+      const spanW = Math.max(6, spanEnd - spanStart);
+      const displayLabel = _shortLabel(lane.label, 28);
+      const tipText = `${lane.label} · ${lane.monogram} · ${lane.attackCount} attack${lane.attackCount === 1 ? "" : "s"}${lane.firstDate ? ` · ${lane.firstDate}` : ""}${lane.lastDate && lane.lastDate !== lane.firstDate ? ` to ${lane.lastDate}` : ""}`;
+      const openLane = () => store.setInspector({ kind: lane.kind, id: lane.id, label: lane.label });
+
+      const tickEls = (lane.ticks || []).map((t) => {
+        const tx = xOfDate(`${t.ym}-15`);
+        const th = Math.max(5, Math.min(20, 4 + Math.round((Number(t.count || 0) / maxTick) * 16)));
+        return svgEl("rect", {
+          class: "timearcs-tick",
+          x: (tx - 2).toFixed(1),
+          y: (y - th / 2).toFixed(1),
+          width: 4,
+          height: th,
+          rx: 1.5,
+          fill: fm.color,
+          "aria-hidden": "true",
+        });
+      });
+
+      const laneGroup = svgEl("g", {
+        class: "timearcs-lane",
+        "data-lane-id": lane.id,
+        "data-family": lane.family,
+        role: "button",
+        tabindex: "0",
+        "aria-label": tipText,
+        onclick: openLane,
+        onkeydown: (evt) => _activateOnKey(evt, openLane),
+        onmouseenter: (evt) => {
+          showTip(tipText, evt);
+          setSpotlight(lane.id);
+        },
+        onmouseleave: () => {
+          hideTip();
+          setSpotlight(null);
+        },
+        onfocus: () => setSpotlight(lane.id),
+        onblur: () => setSpotlight(null),
+      },
+        svgEl("rect", {
+          class: "timearcs-lane-bg",
+          x: 0,
+          y: (y - pitch / 2 + 2).toFixed(1),
+          width: totalW,
+          height: pitch - 4,
+          rx: 4,
+        }),
+        svgEl("line", {
+          class: "timearcs-lane-guide",
+          x1: laneW,
+          y1: y.toFixed(1),
+          x2: laneW + plotW,
+          y2: y.toFixed(1),
+        }),
+        svgEl("circle", {
+          class: "timearcs-lane-dot",
+          cx: 16,
+          cy: y.toFixed(1),
+          r: 5,
+          fill: fm.color,
+          "aria-hidden": "true",
+        }),
+        svgEl("text", {
+          class: "timearcs-lane-mono",
+          x: 28,
+          y: (y + 4).toFixed(1),
+          text: lane.monogram,
+        }),
+        svgEl("text", {
+          class: "timearcs-lane-label",
+          x: 64,
+          y: (y + 4).toFixed(1),
+          text: displayLabel,
+        }),
+        svgEl("rect", {
+          class: "timearcs-span",
+          x: spanStart.toFixed(1),
+          y: (y - 3).toFixed(1),
+          width: spanW.toFixed(1),
+          height: 6,
+          rx: 3,
+          fill: fm.color,
+          "aria-hidden": "true",
+        }),
+        tickEls
+      );
+
+      laneNodes.push(laneGroup);
+      laneLayerChildren.push(laneGroup);
+    }
+
+    return svgEl("svg", {
+      class: "timearcs-svg",
+      viewBox: `0 0 ${totalW} ${totalH}`,
+      role: "img",
+      "aria-label": `TimeArcs temporal-causal swimlanes (${model.startDate.slice(0, 4)}–${model.endDate.slice(0, 4)}), ${lanes.length} swimlanes and ${arcs.length} causal arcs.`,
+    },
+      svgEl("g", { class: "timearcs-grid-layer" }, yearEls),
+      svgEl("g", { class: "timearcs-lane-layer" }, laneLayerChildren),
+      svgEl("g", { class: "timearcs-arc-layer" }, arcLayerChildren)
+    );
+  }
+
+  function _renderTimeArcsTableFallback(model, store) {
+    const laneById = new Map(model.lanes.map((l) => [l.id, l]));
+    return el("details", { class: "timearcs-table-fallback card" },
+      el("summary", { text: `Accessible Swimlane & Arc Table (${model.lanes.length} lanes · ${model.arcs.length} arcs)` }),
+      el("div", { class: "table-wrap" },
+        el("table", { class: "data" },
+          el("caption", { class: "sr-only", text: "Plotted TimeArcs swimlanes" }),
+          el("thead", null,
+            el("tr", null,
+              el("th", { scope: "col", text: "Swimlane" }),
+              el("th", { scope: "col", text: "Type" }),
+              el("th", { scope: "col", text: "Lens" }),
+              el("th", { scope: "col", text: "Active Span" }),
+              el("th", { scope: "col", text: "Attacks" }),
+              el("th", { scope: "col", text: "Action" })
+            )
+          ),
+          el("tbody", null,
+            model.lanes.map((lane) =>
+              el("tr", null,
+                el("td", { text: lane.label }),
+                el("td", { text: lane.monogram }),
+                el("td", { text: lane.lens }),
+                el("td", { text: lane.firstDate ? `${lane.firstDate} → ${lane.lastDate || lane.firstDate}` : "–" }),
+                el("td", { class: "mono", text: fmt.format(lane.attackCount || 0) }),
+                el("td", null,
+                  el("button", {
+                    type: "button",
+                    class: "btn btn-ghost btn-sm",
+                    text: "Inspect",
+                    onclick: () => store.setInspector({ kind: lane.kind, id: lane.id, label: lane.label }),
+                  })
+                )
+              )
+            )
+          )
+        )
+      ),
+      model.arcs.length
+        ? el("div", { class: "table-wrap" },
+            el("table", { class: "data" },
+              el("caption", { class: "sr-only", text: "Plotted TimeArcs causal arcs" }),
+              el("thead", null,
+                el("tr", null,
+                  el("th", { scope: "col", text: "From" }),
+                  el("th", { scope: "col", text: "Predicate" }),
+                  el("th", { scope: "col", text: "To" }),
+                  el("th", { scope: "col", text: "Window" }),
+                  el("th", { scope: "col", text: "Evidence" }),
+                  el("th", { scope: "col", text: "Action" })
+                )
+              ),
+              el("tbody", null,
+                model.arcs.map((arc) => {
+                  const gs = gradeStyle(arc.grade);
+                  const fromLane = laneById.get(arc.fromLaneId);
+                  const toLane = laneById.get(arc.toLaneId);
+                  const winTxt = `${arc.fromDate || "–"} → ${arc.toDate || "–"}${arc.lagDays != null ? ` (${_formatLagShort(arc.lagDays)})` : ""}`;
+                  return el("tr", null,
+                    el("td", { text: fromLane ? fromLane.label : (arc.fromEntityId || "–") }),
+                    el("td", { text: arc.predicate }),
+                    el("td", { text: toLane ? toLane.label : (arc.toEntityId || "–") }),
+                    el("td", { class: "mono", text: winTxt }),
+                    el("td", { text: `${gs.glyph} ${gs.label}` }),
+                    el("td", null,
+                      el("button", {
+                        type: "button",
+                        class: "btn btn-ghost btn-sm",
+                        text: "Inspect",
+                        onclick: () => store.setInspector({
+                          kind: "edge",
+                          from: arc.fromEntityId || arc.fromLaneId,
+                          to: arc.toEntityId || arc.toLaneId,
+                          predicate: arc.predicate,
+                          grade: arc.grade,
+                          label: arc.label,
+                          claims: arc.claims || [],
+                        }),
+                      })
+                    )
+                  );
+                })
+              )
+            )
+          )
+        : null
+    );
+  }
+
+  function _renderTimeArcsSection(index, data, filteredRows, store, onUpdate) {
+    const st = store.getState();
+    const model = buildTimeArcsModel(index, data, {
+      rows: filteredRows,
+      focus: _state.timearcsFocus,
+      showInferred: st.showInferred,
+      anchorDate: index.anchor,
+      maxLanes: 18,
+    });
+
+    const seedableIds = model.lanes
+      .filter((l) => !l.synthetic && l.id)
+      .map((l) => l.id)
+      .slice(0, 12);
+
+    const setFocus = (nextFocus) => {
+      const norm = TIMEARCS_FOCUS_KEYS.includes(nextFocus) ? nextFocus : "all";
+      if (_state.timearcsFocus === norm) return;
+      _pushUndo();
+      _state.timearcsFocus = norm;
+      onUpdate();
+    };
+
+    const focusSwitch = el("div", {
+      class: "timearcs-focus-switch segmented",
+      role: "group",
+      "aria-label": "TimeArcs focus lens",
+    }, TIMEARCS_FOCUS_SPECS.map((spec) => {
+      const active = _state.timearcsFocus === spec.key;
+      return el("button", {
+        type: "button",
+        class: `timearcs-focus-btn${active ? " is-active" : ""}`,
+        "data-focus": spec.key,
+        "aria-pressed": String(active),
+        text: spec.label,
+        onclick: () => setFocus(spec.key),
+      });
+    }));
+
+    const csvBtn = el("button", {
+      type: "button",
+      class: "btn btn-ghost btn-sm timearcs-csv-btn",
+      text: "CSV",
+      onclick: () => Viz.downloadCsv("timearcs.csv", _buildTimeArcsCsv(model)),
+    });
+
+    const sendCanvasBtn = el("button", {
+      type: "button",
+      class: "btn btn-ghost btn-sm timearcs-send-canvas-btn",
+      disabled: seedableIds.length === 0,
+      text: "Send Swimlanes to Card Canvas →",
+      onclick: () => {
+        if (!seedableIds.length) return;
+        _pushUndo();
+        _state.seedIds = [...seedableIds];
+        _state.expandedIds = [];
+        _state.collapsedIds = [];
+        _state.combos = [];
+        _state.layoutPos = {};
+        _state.subMode = "focal";
+        onUpdate();
+      },
+    });
+
+    const controls = el("div", { class: "timearcs-controls card" },
+      el("div", { class: "timearcs-controls-row" },
+        focusSwitch,
+        el("div", { class: "timearcs-actions" }, csvBtn, sendCanvasBtn)
+      ),
+      el("div", { class: "timearcs-summary-row" },
+        el("span", { class: "badge mono", text: `${model.startDate.slice(0, 4)}–${model.endDate.slice(0, 4)}` }),
+        el("span", { class: "badge mono", text: `${model.counts.totalLanes} lanes · ${model.counts.totalArcs} arcs` }),
+        el("span", { class: "badge mono", text: `${model.counts.statedArcs} stated · ◇ ${model.counts.inferredArcs} inferred` }),
+        el("span", { class: "card-note", text: "Hover or focus a swimlane to spotlight its causal arcs. Dashed ◇ arcs are rule-inferred leads." })
+      )
+    );
+
+    let body;
+    if (model.needsInferred) {
+      body = el("div", { class: "timearcs-inferred-prompt card empty-state" },
+        el("h3", { text: "Inferred Leads Required for Leak-Site → Regulator Lag" }),
+        el("p", {
+          class: "card-note",
+          text: "later_reported links connect ransomware leak-site claims to subsequent regulator breach reports by rule rather than direct source statement. They are hidden by default so inferred leads are never mixed with stated evidence.",
+        }),
+        el("button", {
+          type: "button",
+          class: "btn btn-primary btn-sm timearcs-enable-inferred-btn",
+          text: "Enable Inferred Leads (◇)",
+          onclick: () => {
+            store.setShowInferred(true);
+            if (typeof onUpdate === "function") onUpdate();
+          },
+        })
+      );
+    } else if (!model.lanes.length) {
+      body = el("div", { class: "timearcs-empty card empty-state" },
+        el("h3", { text: "No swimlanes match this lens and scope" }),
+        el("p", { class: "card-note", text: "Try switching the TimeArcs focus lens or widening the global filters." })
+      );
+    } else {
+      body = el("div", { class: "timearcs-body" },
+        el("div", { class: "timearcs-chart-card card" },
+          _renderTimeArcsSvg(model, store)
+        ),
+        _renderTimeArcsTableFallback(model, store)
+      );
+    }
+
+    return el("section", { class: "timearcs-shell", "aria-label": "TimeArcs temporal-causal swimlanes" },
+      controls,
+      body
+    );
+  }
+
   // ------------------------------------------------------------------ Render Graph Mode
 
   const _handoffByStore = new WeakMap();
@@ -2574,6 +3899,8 @@
       hs.subview = st.subview;
       if (st.subview === "paths") {
         _state.subMode = "paths";
+      } else if (st.subview === "timearcs") {
+        _state.subMode = "timearcs";
       } else if (st.subview === "neighborhood") {
         _state.subMode = "focal";
       } else if (st.subview === "layers" || st.subview === "force" || st.subview === "matrix") {
@@ -2613,12 +3940,13 @@
 
     const header = el("div", { class: "section-header" },
       el("h2", { text: "Graph" }),
-      el("p", { class: "section-sub", text: "Degree-of-Interest neighborhood explorer & multi-hop Causal Path finder. Edges encode certainty via stroke pattern (solid = confirmed/attributed, dotted = claimed/speculative, dashed ◇ = inferred)." })
+      el("p", { class: "section-sub", text: "Knowledge Card neighborhood explorer, Pathfinder ranked multi-hop pathways & TimeArcs (2020–2026) swimlanes. Edges encode certainty via stroke pattern (solid = confirmed/attributed, dotted = claimed/speculative, dashed ◇ = inferred)." })
     );
 
     const modeSpecs = [
       { key: "focal", label: "Focal Neighborhood" },
       { key: "paths", label: "Connect A → B" },
+      { key: "timearcs", label: "TimeArcs (2020–2026)" },
     ];
     const activateMode = (nextMode) => {
       if (_state.subMode === nextMode) return;
@@ -2664,12 +3992,57 @@
         "aria-labelledby": "net-mode-tab-focal",
         hidden: true,
       });
+      const hiddenTimeArcsPanel = el("div", {
+        id: "net-mode-panel-timearcs",
+        role: "tabpanel",
+        "aria-labelledby": "net-mode-tab-timearcs",
+        hidden: true,
+      });
       container.replaceChildren(
         el("div", { class: "net-shell" },
           header,
           pathToolbar,
           hiddenFocalPanel,
-          pathsPanel
+          pathsPanel,
+          hiddenTimeArcsPanel
+        )
+      );
+      return;
+    }
+
+    if (_state.subMode === "timearcs") {
+      const taToolbar = el("div", { class: "net-toolbar", role: "toolbar", "aria-label": "Graph controls" },
+        modeSwitcher,
+        el("div", { class: "net-toolbar-group" },
+          el("span", { class: "net-counter badge mono", text: `${index.counts.totalNodes} indexed · ${index.counts.totalEdges} edges` }),
+          el("button", { type: "button", class: "btn btn-ghost btn-sm net-undo", disabled: _undoStack.length === 0, text: "Undo", onclick: () => undoGraph() }),
+          el("button", { type: "button", class: "btn btn-ghost btn-sm net-redo", disabled: _redoStack.length === 0, text: "Redo", onclick: () => redoGraph() })
+        )
+      );
+      const hiddenFocalPanel = el("div", {
+        id: "net-mode-panel-focal",
+        role: "tabpanel",
+        "aria-labelledby": "net-mode-tab-focal",
+        hidden: true,
+      });
+      const hiddenPathsPanel = el("div", {
+        id: "net-mode-panel-paths",
+        role: "tabpanel",
+        "aria-labelledby": "net-mode-tab-paths",
+        hidden: true,
+      });
+      const timearcsPanel = el("div", {
+        id: "net-mode-panel-timearcs",
+        role: "tabpanel",
+        "aria-labelledby": "net-mode-tab-timearcs",
+      }, _renderTimeArcsSection(index, data, filteredRows, store, () => renderGraph(container, ctx)));
+      container.replaceChildren(
+        el("div", { class: "net-shell" },
+          header,
+          taToolbar,
+          hiddenFocalPanel,
+          hiddenPathsPanel,
+          timearcsPanel
         )
       );
       return;
@@ -3729,12 +5102,19 @@
       "aria-labelledby": "net-mode-tab-paths",
       hidden: true,
     });
+    const hiddenTimeArcsPanel = el("div", {
+      id: "net-mode-panel-timearcs",
+      role: "tabpanel",
+      "aria-labelledby": "net-mode-tab-timearcs",
+      hidden: true,
+    });
 
     const shell = el("div", { class: "net-shell" },
       header,
       toolbar,
       focalPanel,
-      hiddenPathsPanel
+      hiddenPathsPanel,
+      hiddenTimeArcsPanel
     );
     container.replaceChildren(shell);
   }
@@ -4163,6 +5543,7 @@
     findCausalPaths,
     scorePathfinderRoutes,
     buildPathPresets,
+    buildTimeArcsModel,
     resolveSelectionRows,
     layoutCausalLayers,
     layoutForceNeighborhood,
