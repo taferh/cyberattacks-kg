@@ -2760,7 +2760,7 @@ table.data tbody tr.is-clickable {
 
 .path-conflict-chip.is-disputed {
   background: var(--fam-conflict-soft);
-  color: var(--fam-conflict);
+  color: var(--text-primary);
   border: 1px solid var(--fam-conflict);
 }
 
@@ -2988,6 +2988,8 @@ table.data tbody tr.is-clickable {
 .path-metric-val.grade-text-claimed { color: var(--grade-claimed); }
 .path-metric-val.grade-text-speculative { color: var(--grade-speculative); }
 .path-metric-val.grade-text-inferred { color: var(--grade-inferred); }
+[data-theme="light"] .path-metric-val.grade-text-claimed { color: hsl(35, 92%, 28%); }
+[data-theme="light"] .path-metric-val.grade-text-inferred { color: hsl(184, 74%, 26%); }
 
 .path-metric-bar-row {
   display: flex;
@@ -3199,6 +3201,7 @@ table.data tbody tr.is-clickable {
   flex-direction: column;
   gap: 5px;
   min-height: 88px;
+  max-height: 132px;
   padding: 8px 10px 8px 13px;
   border: 1.5px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -3337,6 +3340,10 @@ table.data tbody tr.is-clickable {
   gap: 4px;
 }
 
+.net-canvas-wrap[data-zoom-tier="high"] .net-card {
+  max-height: none;
+}
+
 .net-canvas-wrap[data-zoom-tier="high"] .net-card-extra {
   display: inline-flex;
 }
@@ -3448,6 +3455,9 @@ table.data tbody tr.is-clickable {
 /* Predicate Port Popover */
 .net-port-popover {
   position: absolute;
+  left: var(--pop-left, 8px);
+  top: var(--pop-top, 8px);
+  width: var(--pop-width, 296px);
   pointer-events: auto;
   z-index: 30;
   display: flex;
@@ -3594,6 +3604,9 @@ table.data tbody tr.is-clickable {
 
 .net-claim-quickcard {
   position: absolute;
+  left: var(--pop-left, 8px);
+  top: var(--pop-top, 8px);
+  width: var(--pop-width, 280px);
   pointer-events: auto;
   z-index: 32;
   display: flex;
@@ -4212,6 +4225,14 @@ section,
 
 .timearcs-arc:focus {
   stroke-width: 3.5;
+}
+
+.timearcs-arc:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  stroke: var(--focus-ring);
+  stroke-width: 4;
+  opacity: 1;
 }
 
 .timearcs-arc-dot.grade-confirmed { fill: var(--grade-confirmed); }

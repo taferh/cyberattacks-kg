@@ -5967,3 +5967,447 @@ console.log("T28_CYCLE2_OK");
     assert "T28_CYCLE2_OK" in out
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_review_fixes_ticket26_27_28(tmp_path):
+    """Regression suite for Standards & Spec review findings across #26-#28."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+    css = (SITE / "style.css").read_text(encoding="utf-8")
+
+    # Zero .innerHTML anywhere in site/ or src/cyberkg/ (even comments!)
+    assert ".innerHTML" not in net_js, "network.js must contain zero .innerHTML references"
+
+    # Font-size >= 12px and CSS review fixes
+    tiny_fonts = [m.group(0) for m in re.finditer(r"font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)px", css) if float(m.group(1)) < 12]
+    assert not tiny_fonts, f"font-size below 12px found: {tiny_fonts}"
+
+    # 3a. .path-conflict-chip.is-disputed uses var(--text-primary)
+    m_disp = re.search(r"\.path-conflict-chip\.is-disputed\s*\{[^}]*\}", css)
+    assert m_disp and "color: var(--text-primary)" in m_disp.group(0), (
+        ".path-conflict-chip.is-disputed must use color: var(--text-primary)"
+    )
+
+    # 3b. Light-theme .path-metric-val.grade-text-claimed & .grade-text-inferred >= 4.5:1 vs --bg-elevated
+    import colorsys
+
+    def _hsl_rgb(h, s, l):
+        return colorsys.hls_to_rgb(h / 360.0, l / 100.0, s / 100.0)
+
+    def _rel_lum(rgb):
+        ch = lambda c: c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+        return 0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.0722 * ch(rgb[2])
+
+    def _contrast(hsl1, hsl2):
+        l1, l2 = _rel_lum(_hsl_rgb(*hsl1)), _rel_lum(_hsl_rgb(*hsl2))
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+
+    m_lt_bg = re.search(r'\[data-theme="light"\]\s*\{[^}]*--bg-elevated:\s*hsl\((\d+),\s*(\d+)%,\s*(\d+)%\)', css)
+    assert m_lt_bg, "light --bg-elevated token not found"
+    lt_bg_hsl = tuple(int(x) for x in m_lt_bg.groups())
+
+    for cls_name in ("grade-text-claimed", "grade-text-inferred"):
+        m_rule = re.search(
+            rf'\[data-theme="light"\]\s*\.path-metric-val\.{cls_name}\s*\{{[^}}]*color:\s*hsl\((\d+),\s*(\d+)%,\s*(\d+)%\)',
+            css,
+        )
+        assert m_rule, f'light-theme override for .path-metric-val.{cls_name} missing'
+        fg_hsl = tuple(int(x) for x in m_rule.groups())
+        ratio = _contrast(fg_hsl, lt_bg_hsl)
+        assert ratio >= 4.5, f"{cls_name} light contrast {ratio:.2f} < 4.5 against --bg-elevated"
+
+    # 3d. .timearcs-arc:focus-visible has distinct high-contrast ring/stroke indicator
+    m_arc_fv = re.search(r"\.timearcs-arc:focus-visible\s*\{[^}]*\}", css)
+    assert m_arc_fv, ".timearcs-arc:focus-visible rule missing"
+    assert ("outline:" in m_arc_fv.group(0) and "outline: none" not in m_arc_fv.group(0)) or "stroke: var(--focus-ring)" in m_arc_fv.group(0), (
+        ".timearcs-arc:focus-visible must provide a visible focus indicator"
+    )
+
+    # 2e. Desktop popover CSS consumes --pop-left / --pop-top / --pop-width
+    assert "--pop-left" in css and "--pop-top" in css and "--pop-width" in css, (
+        "popover/quickcard CSS must consume --pop-left, --pop-top, --pop-width"
+    )
+
+    # 4a. .net-card has max-height: 132px safety at mid zoom, removed at high zoom
+    m_card = re.search(r"\.net-card\s*\{[^}]*\}", css)
+    assert m_card and "max-height: 132px" in m_card.group(0) and "overflow: hidden" in m_card.group(0), (
+        ".net-card must have max-height: 132px and overflow: hidden"
+    )
+    assert re.search(r'\[data-zoom-tier="high"\]\s*\.net-card\s*\{[^}]*max-height:\s*none', css), (
+        "high zoom must lift .net-card max-height restriction"
+    )
+
+    script = f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{net_js}
+
+// Build rich dataset covering:
+// - Combo with mixed confirmed/claimed/inferred + inferred-only combo + claimed-only combo
+// - Non-finite EPSS vuln
+// - TimeArcs duplicate lag pairs, synthetic lanes, lineage rebrandOf, lane pruned when !showInferred
+const data = {{
+  meta: {{ last_date: "2026-10-15" }},
+  dict: {{
+    "group/conti": "Conti",
+    "group/blackbasta": "Black Basta",
+    "group/alpha": "Alpha",
+    "group/beta": "Beta",
+    "group/gamma": "Gamma",
+    "sector/health": "Healthcare",
+    "size-band/large": "Large",
+  }},
+  rows: [
+    {{
+      id: "atk-1", date: "2022-01-10", victim: "Hospital A", named: true,
+      victim_grade: "claimed", sector: "sector/health", country: "US", size: "size-band/large",
+      groups: ["group/alpha"], group_grade: "claimed",
+      vulns: ["CVE-2025-1001", "CVE-2025-1002", "CVE-2025-1003"], vuln_grade: "claimed",
+      vulns_inferred: ["CVE-2025-9001", "CVE-2025-9002", "CVE-2025-9003"],
+      techniques: [], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-2", date: "2022-05-10", victim: "Clinic B", named: true,
+      victim_grade: "attributed", sector: "sector/health", country: "US", size: "size-band/large",
+      groups: ["group/beta"], group_grade: "attributed",
+      vulns: ["CVE-2025-1001"], vuln_grade: "attributed",
+      vulns_inferred: ["CVE-2025-9004", "CVE-2025-9005", "CVE-2025-9006"],
+      techniques: [], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-lineage-1", date: "2021-04-01", victim: "Org C", named: true,
+      victim_grade: "confirmed", sector: "sector/health", country: "DE", size: "size-band/large",
+      groups: ["group/conti"], group_grade: "confirmed",
+      vulns: [], vuln_grade: null, vulns_inferred: [], techniques: [], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-lineage-2", date: "2023-03-01", victim: "Org D", named: true,
+      victim_grade: "confirmed", sector: "sector/health", country: "DE", size: "size-band/large",
+      groups: ["group/blackbasta"], group_grade: "confirmed",
+      vulns: [], vuln_grade: null, vulns_inferred: [], techniques: [], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    // Duplicate lag pair targets + anonymous lag pair
+    {{
+      id: "atk-lag-src", date: "2024-01-05", victim: "Leak Victim", named: true,
+      victim_grade: "claimed", sector: "sector/health", country: "US", size: "size-band/large",
+      groups: [], group_grade: null, vulns: [], vuln_grade: null, vulns_inferred: [],
+      techniques: [], ai_roles: [], later_reported: ["atk-lag-dst", "atk-lag-dst"], disputed: [],
+    }},
+    {{
+      id: "atk-lag-dst", date: "2024-02-05", victim: "Leak Victim", named: true,
+      victim_grade: "confirmed", sector: "sector/health", country: "US", size: "size-band/large",
+      groups: [], group_grade: null, vulns: [], vuln_grade: null, vulns_inferred: [],
+      techniques: [], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    {{
+      id: "atk-anon-src", date: "2024-03-01", victim: "SECRET_ANON_NAME", named: false,
+      victim_grade: "claimed", sector: "sector/health", country: "FR", size: "size-band/large",
+      groups: [], group_grade: null, vulns: [], vuln_grade: null, vulns_inferred: [],
+      techniques: [], ai_roles: [], later_reported: ["atk-anon-dst"], disputed: [],
+    }},
+    {{
+      id: "atk-anon-dst", date: "2024-04-01", victim: "SECRET_ANON_DST", named: false,
+      victim_grade: "confirmed", sector: "sector/health", country: "FR", size: "size-band/large",
+      groups: [], group_grade: null, vulns: [], vuln_grade: null, vulns_inferred: [],
+      techniques: [], ai_roles: [], later_reported: [], disputed: [],
+    }},
+    // KEV linked to anonymous attack -> synthetic lane in KEV lens
+    {{
+      id: "atk-kev-anon", date: "2025-01-12", victim: "SECRET_KEV_ORG", named: false,
+      victim_grade: "claimed", sector: "sector/health", country: "GB", size: "size-band/large",
+      groups: [], group_grade: null, vulns: ["CVE-2025-8888"], vuln_grade: "claimed", vulns_inferred: [],
+      techniques: [], ai_roles: [], later_reported: [], disputed: [],
+    }},
+  ],
+  entities: {{
+    groups: {{
+      "group/alpha": {{ name: "Alpha", first: "2022-01-01", last: "2022-12-01", rebrand_of: [] }},
+      "group/beta": {{ name: "Beta", first: "2022-05-01", last: "2023-05-01", rebrand_of: [] }},
+      "group/gamma": {{ name: "Gamma", first: "2021-01-01", last: "2021-06-01", rebrand_of: ["group/alpha"] }},
+      "group/conti": {{ name: "Conti", first: "2020-01-01", last: "2022-05-01", rebrand_of: [] }},
+      "group/blackbasta": {{ name: "Black Basta", first: "2022-04-01", last: "2026-09-01", rebrand_of: ["group/conti"] }},
+    }},
+    vulns: {{
+      "CVE-2025-1001": {{ cve: "CVE-2025-1001", cvss: 8.1, epss: "not-a-number" }},
+      "CVE-2025-1002": {{ cve: "CVE-2025-1002", cvss: 7.5, epss: 0.5 }},
+      "CVE-2025-1003": {{ cve: "CVE-2025-1003", cvss: 7.2, epss: 0.2 }},
+      "CVE-2025-9001": {{ cve: "CVE-2025-9001", cvss: 9.0, epss: 0.8 }},
+      "CVE-2025-9002": {{ cve: "CVE-2025-9002", cvss: 8.8, epss: 0.7 }},
+      "CVE-2025-9003": {{ cve: "CVE-2025-9003", cvss: 8.5, epss: 0.6 }},
+      "CVE-2025-9004": {{ cve: "CVE-2025-9004", cvss: 8.0, epss: 0.5 }},
+      "CVE-2025-9005": {{ cve: "CVE-2025-9005", cvss: 7.9, epss: 0.4 }},
+      "CVE-2025-9006": {{ cve: "CVE-2025-9006", cvss: 7.8, epss: 0.3 }},
+      "CVE-2025-8888": {{ cve: "CVE-2025-8888", cvss: 9.8, epss: 0.9, kev: "2025-01-01" }},
+    }},
+    packages: {{}}, techniques: {{}}, mitigations: {{}}, software: {{}}, campaigns: {{}}, weaknesses: {{}}, categories: {{}},
+  }},
+  campaigns: [],
+}};
+
+const store = CKG.createStore(data.rows);
+store.setShowInferred(true);
+const panel = env.doc.getElementById("panel-graph");
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/" }} }};
+
+// 1a. createComboSupernode honors opts.hiddenFamilies & opts.hiddenGrades
+const idxOn = CKG.Network.buildGraphIndex(data, {{ rows: data.rows, showInferred: true }});
+const portsFiltered = CKG.Network.getPredicatePorts(idxOn, "group/alpha", {{
+  hiddenGrades: ["dashed"],
+  includedIds: ["group/alpha"],
+}});
+const expPort = portsFiltered.find((f) => f.predicate === "exploits" && f.neighborKind === "vuln");
+assert.ok(expPort && expPort.totalCount === 3, "filtered port advertises 3 stated vulns (excludes 3 inferred)");
+const comboFiltered = CKG.Network.createComboSupernode(idxOn, "group/alpha", "exploits", "fwd", "vuln", data, {{
+  hiddenGrades: ["dashed"],
+}});
+assert.strictEqual(comboFiltered.memberIds.length, expPort.totalCount, "combo member count matches getPredicatePorts N");
+assert.strictEqual(comboFiltered.gradeCounts.inferred, 0, "combo excludes hiddenGrades=dashed inferred members");
+
+const comboFamFiltered = CKG.Network.createComboSupernode(idxOn, "group/alpha", "exploits", "fwd", "vuln", data, {{
+  hiddenFamilies: ["exposure"],
+}});
+assert.strictEqual(comboFamFiltered, null, "combo returns null when neighbor family is hidden");
+
+// 1b & 1c. Dynamic combo edge grade + non-destructive filtering on showInferred toggle
+CKG.Network.setSeed("group/alpha");
+CKG.Network.render(panel, ctx);
+
+// Create combo on group/alpha exploits -> 3 claimed + 3 inferred
+panel.querySelector('.net-port-trigger[data-node-id="group/alpha"]').click();
+// Ensure popover is mounted directly inside .net-canvas-wrap, NOT inside .net-stage-inner
+const popEl = panel.querySelector(".net-port-popover");
+assert.ok(popEl, "port popover opened");
+const stageInner = panel.querySelector(".net-stage-inner");
+const canvasWrap = panel.querySelector(".net-canvas-wrap");
+assert.strictEqual(stageInner.querySelector(".net-port-popover"), null, "popover must NOT be inside transformed .net-stage-inner");
+assert.ok(canvasWrap.querySelector(".net-port-popover"), "popover must be mounted inside .net-canvas-wrap");
+assert.ok(popEl.getAttribute("style").includes("--pop-left:"), "popover uses --pop-left CSS custom property");
+
+// Verify Escape closes popover cleanly (no TypeError from broken typeof check) & restores focus to trigger
+popEl.dispatchEvent(new FakeEvent("keydown", {{ key: "Escape", bubbles: true, cancelable: true }}));
+assert.strictEqual(panel.querySelector(".net-port-popover"), null, "Escape closes port popover");
+assert.strictEqual(
+  env.doc.activeElement && env.doc.activeElement.getAttribute("data-node-id"),
+  "group/alpha",
+  "Escape restores focus to originating .net-port-trigger"
+);
+assert.ok(env.doc.activeElement.classList.contains("net-port-trigger"), "focused element is .net-port-trigger");
+
+// Open again, create combo with all 6 (3 claimed + 3 inferred)
+panel.querySelector('.net-port-trigger[data-node-id="group/alpha"]').click();
+panel.querySelector('.net-port-facet[data-predicate="exploits"]').click();
+panel.querySelector(".net-port-create-combo").click();
+assert.ok(panel.querySelector('.net-card.is-combo'), "combo card rendered");
+assert.ok(panel.querySelector('.net-combo-seg.is-inferred'), "inferred segment shown when showInferred=true");
+let comboEdge = panel.querySelector('path.net-edge[data-from="group/alpha"]');
+assert.strictEqual(comboEdge.getAttribute("data-grade"), "claimed", "combo with only claimed+inferred must NOT be hardcoded attributed");
+assert.strictEqual(comboEdge.getAttribute("data-grade-style"), "dotted", "claimed combo edge must be dotted");
+
+// Accessible table fallback excludes isCombo and isComboEdge Inspect buttons
+const tableFallback = panel.querySelector("details.net-table-fallback");
+const comboTableRow = [...tableFallback.querySelectorAll("tbody tr")].find((tr) => tr.textContent.includes("Vulnerabilities"));
+assert.ok(comboTableRow, "combo row present in table fallback");
+const comboInspectBtn = [...comboTableRow.querySelectorAll("button")].find((b) => b.textContent.trim() === "Inspect");
+assert.strictEqual(comboInspectBtn, undefined, "table fallback must not render Inspect button for combo node");
+const comboEdgeRows = [...tableFallback.querySelectorAll(".net-edge-table-wrap tbody tr")].filter((tr) => tr.textContent.includes("combo:"));
+assert.strictEqual(comboEdgeRows.length, 1, "combo edge row present in edge table fallback");
+const comboEdgeInspectBtns = [...comboEdgeRows[0].querySelectorAll("button")].filter((b) => b.textContent.trim() === "Inspect Edge");
+assert.strictEqual(comboEdgeInspectBtns.length, 0, "table fallback must not render Inspect Edge button for combo edge");
+
+// Toggle showInferred OFF -> inferred members excluded and is-inferred segment removed WITHOUT destructive mutation
+store.setShowInferred(false);
+CKG.Network.render(panel, ctx);
+assert.strictEqual(panel.querySelector(".net-combo-seg.is-inferred"), null, "toggling showInferred off removes is-inferred segment");
+assert.ok(panel.querySelector(".net-card.is-combo").textContent.includes("3"), "visible combo count drops from 6 to 3");
+// Toggle showInferred back ON -> inferred members restored non-destructively!
+store.setShowInferred(true);
+CKG.Network.render(panel, ctx);
+assert.ok(panel.querySelector(".net-combo-seg.is-inferred"), "toggling showInferred back on restores is-inferred segment");
+assert.ok(panel.querySelector(".net-card.is-combo").textContent.includes("6"), "combo count restored to 6");
+
+// Test all-inferred combo edge -> grade="inferred", style="dashed"
+CKG.Network.setSeed("group/beta");
+CKG.Network.render(panel, ctx);
+panel.querySelector('.net-port-trigger[data-node-id="group/beta"]').click();
+// Create combo for inferred-only vulns? group/beta has 1 stated + 3 inferred; let's filter hiddenGrades=['solid'] to test all-inferred
+const infCombo = CKG.Network.createComboSupernode(idxOn, "group/beta", "exploits", "fwd", "vuln", data, {{ hiddenGrades: ["solid"] }});
+assert.ok(infCombo && infCombo.gradeCounts.inferred === 3, "inferred-only combo created");
+// Dissolve/replace on beta via clicking UI with solid hidden:
+panel.querySelector('.net-port-close').click();
+panel.querySelector('.net-facet-grade[data-grade-style="solid"]').click();
+panel.querySelector('.net-port-trigger[data-node-id="group/beta"]').click();
+panel.querySelector('.net-port-facet[data-predicate="exploits"]').click();
+panel.querySelector(".net-port-create-combo").click();
+const infEdge = panel.querySelector('path.net-edge[data-from="group/beta"]');
+assert.strictEqual(infEdge.getAttribute("data-grade"), "inferred", "all-inferred combo edge has grade=inferred");
+assert.strictEqual(infEdge.getAttribute("data-grade-style"), "dashed", "all-inferred combo edge has dashed style");
+// Restore solid grade toggle
+panel.querySelector('.net-facet-grade[data-grade-style="solid"]').click();
+
+// 2b/2c. Claim quickcard mounted outside stageInner, background click closes popover, Escape restores focus, state hygiene
+CKG.Network.setSeed(["group/alpha", "CVE-2025-1001"]);
+CKG.Network.render(panel, ctx);
+const pill = panel.querySelector(".net-claim-pill");
+assert.ok(pill, "claim pill rendered");
+const pillEdgeId = pill.getAttribute("data-edge-id");
+pill.click();
+const qc = panel.querySelector(".net-claim-quickcard");
+assert.ok(qc, "claim quickcard opened");
+assert.strictEqual(panel.querySelector(".net-stage-inner .net-claim-quickcard"), null, "quickcard outside transformed .net-stage-inner");
+assert.ok(panel.querySelector(".net-canvas-wrap .net-claim-quickcard"), "quickcard inside .net-canvas-wrap");
+assert.ok(qc.getAttribute("style").includes("--pop-left:"), "quickcard uses --pop-left CSS custom property");
+qc.dispatchEvent(new FakeEvent("keydown", {{ key: "Escape", bubbles: true, cancelable: true }}));
+assert.strictEqual(panel.querySelector(".net-claim-quickcard"), null, "Escape closes claim quickcard");
+assert.strictEqual(env.doc.activeElement && env.doc.activeElement.getAttribute("data-edge-id"), pillEdgeId, "Escape restores focus to claim pill");
+
+// Background click on .net-canvas-wrap dismisses open popover
+panel.querySelector('.net-port-trigger[data-node-id="group/alpha"]').click();
+assert.ok(panel.querySelector(".net-port-popover"), "popover open before background click");
+panel.querySelector(".net-canvas-wrap").click();
+assert.strictEqual(panel.querySelector(".net-port-popover"), null, "non-drag background click dismisses popover");
+
+// Popover cleared on setSeed / setLayout / setSubMode / undoGraph / redoGraph
+panel.querySelector('.net-port-trigger[data-node-id="group/alpha"]').click();
+CKG.Network.setLayout("force");
+assert.strictEqual(panel.querySelector(".net-port-popover"), null, "setLayout clears open popover");
+panel.querySelector('.net-port-trigger[data-node-id="group/alpha"]').click();
+CKG.Network.setSubMode("paths");
+CKG.Network.setSubMode("focal");
+assert.strictEqual(panel.querySelector(".net-port-popover"), null, "setSubMode clears open popover");
+panel.querySelector('.net-port-trigger[data-node-id="group/alpha"]').click();
+CKG.Network.undoGraph();
+assert.strictEqual(panel.querySelector(".net-port-popover"), null, "undoGraph clears open popover");
+panel.querySelector(".net-port-trigger").click();
+CKG.Network.redoGraph();
+assert.strictEqual(panel.querySelector(".net-port-popover"), null, "redoGraph clears open popover");
+
+// 4b. Non-finite EPSS guard (no "EPSS NaN%")
+CKG.Network.setSeed(["CVE-2025-1001", "group/alpha"]);
+CKG.Network.render(panel, ctx);
+assert.ok(!panel.textContent.includes("EPSS NaN%"), "card chips must never render EPSS NaN%");
+
+// 2d & 3c. Pathfinder: role="group" on .path-strip, no EPSS NaN%, Open Route clears combos
+CKG.Network.setSubMode("paths");
+const fromSel = panel.querySelector(".path-from");
+const toSel = panel.querySelector(".path-to");
+fromSel.value = "group/alpha";
+toSel.value = "CVE-2025-1001";
+panel.querySelector(".path-find-btn").click();
+const strip = panel.querySelector(".path-strip");
+assert.ok(strip, "path strip rendered");
+assert.strictEqual(strip.getAttribute("role"), "group", ".path-strip must use role=group");
+assert.ok(!panel.textContent.includes("EPSS NaN%"), "pathfinder chips must never render EPSS NaN%");
+// First create a combo on focal, then open route on canvas and verify combo is gone
+CKG.Network.setSubMode("focal");
+CKG.Network.setSeed("group/alpha");
+panel.querySelector('.net-port-trigger[data-node-id="group/alpha"]').click();
+panel.querySelector('.net-port-facet[data-predicate="exploits"]').click();
+panel.querySelector(".net-port-create-combo").click();
+assert.ok(panel.querySelector(".net-card.is-combo"), "combo active before pathfinder handoff");
+CKG.Network.setSubMode("paths");
+panel.querySelector(".path-open-canvas-btn").click();
+assert.strictEqual(panel.querySelector(".net-card.is-combo"), null, "Open Route on Card Canvas must clear stale combos");
+
+// 4a. Layout vertical pitch >= 144px (layers) and minDY >= 136px (force)
+const sameColNodes = [
+  {{ id: "g1", kind: "group", label: "G1", doi: 1 }},
+  {{ id: "g2", kind: "group", label: "G2", doi: 1 }},
+  {{ id: "g3", kind: "group", label: "G3", doi: 1 }},
+];
+const layerPos = CKG.Network.layoutCausalLayers(sameColNodes, 1280, 620);
+const ly = [...layerPos.values()].map((p) => p.y).sort((a, b) => a - b);
+assert.ok(ly[1] - ly[0] >= 144 && ly[2] - ly[1] >= 144, `causal layer pitch must be >= 144 (got ${{ly[1] - ly[0]}})`);
+
+const forceCluster = Array.from({{ length: 6 }}, (_, i) => ({{ id: `fc${{i}}`, isSeed: i === 0, label: `N${{i}}` }}));
+const forceClusterEdges = forceCluster.slice(1).map((n) => ({{ from: "fc0", to: n.id }}));
+const fPos = CKG.Network.layoutForceNeighborhood(forceCluster, forceClusterEdges, 260, 1200, {{}}, {{}});
+const fy = [...fPos.values()].map((p) => p.y).sort((a, b) => a - b);
+for (let i = 1; i < fy.length; i++) {{
+  assert.ok(fy[i] - fy[i - 1] >= 136, `force vertical separation must be >= 136 (got ${{fy[i] - fy[i - 1]}})`);
+}}
+
+// 4d-4g. TimeArcs: dedupe ta:lag:*, prune zero-arc/zero-tick lanes when !showInferred, lineage rebrandOf Inspector payload, synthetic lanes/arcs non-navigable
+const lagModel = CKG.Network.buildTimeArcsModel(idxOn, data, {{ rows: data.rows, focus: "lag", showInferred: true }});
+const lagArcIds = lagModel.arcs.map((a) => a.id);
+assert.strictEqual(lagArcIds.length, new Set(lagArcIds).size, "ta:lag:* arc IDs must be deduplicated");
+
+// Prune lane with zero remaining arcs and zero ticks when !showInferred
+const dataPrune = {{
+  meta: {{ last_date: "2026-10-15" }},
+  dict: {{ "group/ghost": "Ghost Group" }},
+  rows: [
+    {{
+      id: "atk-p1", date: "2024-01-01", victim: "P1", named: true,
+      victim_grade: "claimed", sector: "sector/health", country: "US", size: "size-band/large",
+      groups: [], group_grade: null, vulns: [], vuln_grade: null, vulns_inferred: [],
+      techniques: [], ai_roles: [], later_reported: ["atk-p2"], disputed: [],
+    }},
+    {{
+      id: "atk-p2", date: "2024-02-01", victim: "P2", named: true,
+      victim_grade: "confirmed", sector: "sector/health", country: "US", size: "size-band/large",
+      groups: [], group_grade: null, vulns: [], vuln_grade: null, vulns_inferred: [],
+      techniques: [], ai_roles: [], later_reported: [], disputed: [],
+    }},
+  ],
+  entities: {{
+    groups: {{
+      "group/ghost": {{ name: "Ghost", first: "2020-01-01", last: "2020-02-01", rebrand_of: ["group/ghost-old"] }},
+      "group/ghost-old": {{ name: "Ghost Old", first: "2019-01-01", last: "2019-12-01", rebrand_of: [] }},
+    }},
+    vulns: {{}}, packages: {{}}, techniques: {{}}, mitigations: {{}}, software: {{}}, campaigns: {{}}, weaknesses: {{}}, categories: {{}},
+  }},
+  campaigns: [],
+}};
+const idxPrune = CKG.Network.buildGraphIndex(dataPrune, {{ rows: dataPrune.rows, showInferred: false }});
+const taPruned = CKG.Network.buildTimeArcsModel(idxPrune, dataPrune, {{ rows: dataPrune.rows, focus: "all", showInferred: false }});
+for (const l of taPruned.lanes) {{
+  const hasArc = taPruned.arcs.some((a) => a.fromLaneId === l.id || a.toLaneId === l.id);
+  const hasTicks = Array.isArray(l.ticks) && l.ticks.length > 0;
+  assert.ok(hasArc || hasTicks, `lane ${{l.id}} with 0 arcs and 0 ticks must be pruned under !showInferred`);
+}}
+
+// Lineage rebrandOf keeps chronological lane order while Inspector payload uses (from: re.next, to: re.prev)
+store.setShowInferred(true);
+CKG.Network.setSubMode("timearcs");
+panel.querySelector('.timearcs-focus-btn[data-focus="lineage"]').click();
+const rebrandSvgArc = panel.querySelector('.timearcs-arc[data-arc-id="ta:lineage:group/conti->group/blackbasta"]');
+assert.ok(rebrandSvgArc, "lineage rebrand arc rendered from conti to blackbasta chronologically");
+rebrandSvgArc.click();
+const insRebrand = store.getState().inspectorTarget;
+assert.strictEqual(insRebrand.kind, "edge", "rebrand arc opens edge inspector");
+assert.strictEqual(insRebrand.from, "group/blackbasta", "rebrandOf inspector from must be successor (re.next)");
+assert.strictEqual(insRebrand.to, "group/conti", "rebrandOf inspector to must be predecessor (re.prev)");
+assert.strictEqual(insRebrand.predicate, "rebrandOf");
+
+// Synthetic lanes and synthetic arc endpoints must NOT open Inspector
+store.setInspector(null);
+panel.querySelector('.timearcs-focus-btn[data-focus="kev"]').click();
+const synthLane = [...panel.querySelectorAll(".timearcs-lane")].find((el) => (el.getAttribute("data-lane-id") || "").startsWith("anon-kev:"));
+assert.ok(synthLane, "synthetic anonymous KEV lane rendered");
+assert.notStrictEqual(synthLane.getAttribute("role"), "button", "synthetic lane must not have role=button");
+synthLane.click();
+assert.strictEqual(store.getState().inspectorTarget, null, "clicking synthetic lane must NOT call store.setInspector");
+const synthArc = [...panel.querySelectorAll(".timearcs-arc")].find((el) => (el.getAttribute("data-to-lane") || "").startsWith("anon-kev:"));
+assert.ok(synthArc, "arc with synthetic endpoint rendered");
+synthArc.click();
+assert.strictEqual(store.getState().inspectorTarget, null, "clicking arc with synthetic endpoint must NOT call store.setInspector");
+
+// Synthetic rows in TimeArcs table fallback also must not open Inspector
+const taFallback = panel.querySelector("details.timearcs-table-fallback");
+const anonRows = [...taFallback.querySelectorAll("tbody tr")].filter((tr) => tr.textContent.includes("Anonymous"));
+for (const tr of anonRows) {{
+  const btn = [...tr.querySelectorAll("button")].find((b) => b.textContent.trim() === "Inspect");
+  assert.strictEqual(btn, undefined, "table fallback must not render Inspect button for synthetic lane/arc");
+}}
+
+console.log("REVIEW_FIXES_OK");
+"""
+    out = _run_node(script, tmp_path, "review_fixes.js")
+    assert "REVIEW_FIXES_OK" in out
+
+
+
