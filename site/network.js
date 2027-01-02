@@ -20,6 +20,9 @@
   const DEFAULT_PER_TYPE_FANOUT = 10;
   const MAX_PATH_HOPS = 5;
   const MAX_PATH_ROUTES = 3;
+  const CARD_W = 208;
+  const CARD_H = 96;
+  const STAGE_WIDTH = 1280;
   // Broad taxonomy hubs may be Start or End endpoints, never intermediate bridge hops.
   const HUB_TRANSIT_EXCLUDED_KINDS = Object.freeze(new Set(["country", "category", "vendor", "size-band"]));
 
@@ -33,25 +36,26 @@
   });
 
   const KIND_META = Object.freeze({
-    group: { family: "adversary", monogram: "G", label: "Group", col: 0 },
-    campaign: { family: "adversary", monogram: "C", label: "Campaign", col: 0 },
-    "directing-party": { family: "adversary", monogram: "DP", label: "Directing party", col: 0 },
-    vuln: { family: "exposure", monogram: "CVE", label: "Vulnerability", col: 2 },
-    package: { family: "exposure", monogram: "PKG", label: "Package", col: 2 },
-    weakness: { family: "exposure", monogram: "CWE", label: "Weakness", col: 2 },
-    entry: { family: "exposure", monogram: "EN", label: "Entry point", col: 2 },
-    category: { family: "exposure", monogram: "CAT", label: "Category", col: 2 },
-    vendor: { family: "exposure", monogram: "VND", label: "Vendor", col: 2 },
-    technique: { family: "behaviour", monogram: "T", label: "Technique", col: 3 },
-    software: { family: "behaviour", monogram: "SW", label: "Software", col: 3 },
-    ai_role: { family: "behaviour", monogram: "AI", label: "AI role", col: 3 },
-    mitigation: { family: "defence", monogram: "M", label: "Mitigation", col: 4 },
-    attack: { family: "context", monogram: "ATK", label: "Attack", col: 1 },
-    sector: { family: "context", monogram: "SE", label: "Sector", col: 1 },
-    country: { family: "context", monogram: "CC", label: "Country", col: 1 },
-    "size-band": { family: "context", monogram: "SZ", label: "Size band", col: 1 },
-    overflow: { family: "context", monogram: "+", label: "More", col: 2 },
-    cluster: { family: "context", monogram: "∑", label: "Cluster", col: 2 },
+    group: { family: "adversary", monogram: "G", label: "Group", plural: "Groups", col: 0 },
+    campaign: { family: "adversary", monogram: "C", label: "Campaign", plural: "Campaigns", col: 0 },
+    "directing-party": { family: "adversary", monogram: "DP", label: "Directing party", plural: "Directing parties", col: 0 },
+    vuln: { family: "exposure", monogram: "CVE", label: "Vulnerability", plural: "Vulnerabilities", col: 2 },
+    package: { family: "exposure", monogram: "PKG", label: "Package", plural: "Packages", col: 2 },
+    weakness: { family: "exposure", monogram: "CWE", label: "Weakness", plural: "Weaknesses", col: 2 },
+    entry: { family: "exposure", monogram: "EN", label: "Entry point", plural: "Entry points", col: 2 },
+    category: { family: "exposure", monogram: "CAT", label: "Category", plural: "Categories", col: 2 },
+    vendor: { family: "exposure", monogram: "VND", label: "Vendor", plural: "Vendors", col: 2 },
+    technique: { family: "behaviour", monogram: "T", label: "Technique", plural: "Techniques", col: 3 },
+    software: { family: "behaviour", monogram: "SW", label: "Software", plural: "Software", col: 3 },
+    ai_role: { family: "behaviour", monogram: "AI", label: "AI role", plural: "AI roles", col: 3 },
+    mitigation: { family: "defence", monogram: "M", label: "Mitigation", plural: "Mitigations", col: 4 },
+    attack: { family: "context", monogram: "ATK", label: "Attack", plural: "Attacks", col: 1 },
+    sector: { family: "context", monogram: "SE", label: "Sector", plural: "Sectors", col: 1 },
+    country: { family: "context", monogram: "CC", label: "Country", plural: "Countries", col: 1 },
+    "size-band": { family: "context", monogram: "SZ", label: "Size band", plural: "Size bands", col: 1 },
+    overflow: { family: "context", monogram: "+", label: "More", plural: "More", col: 2 },
+    cluster: { family: "context", monogram: "∑", label: "Cluster", plural: "Clusters", col: 2 },
+    combo: { family: "context", monogram: "∑", label: "Combo", plural: "Combos", col: 2 },
   });
 
   // Strict epistemic edge certainty encoding (Guo et al. 2015 + WCAG 1.4.1):
@@ -184,6 +188,8 @@
           label: `${nodes.get(from).label} ${verbs.fwd} ${nodes.get(to).label}`,
           claims: [],
           weight: 0,
+          statedCount: 0,
+          inferredCount: 0,
         };
         edgeMap.set(key, edge);
       } else {
@@ -194,6 +200,8 @@
         if (isDisputed) edge.disputed = true;
       }
       edge.weight++;
+      if (g === "inferred") edge.inferredCount++;
+      else edge.statedCount++;
       if (claimInfo && edge.claims.length < 16) {
         edge.claims.push(Object.assign({ p: predicate, o: to, g }, claimInfo));
       }
@@ -212,13 +220,30 @@
 
     // 1. Seed reference entities
     for (const [gid, g] of Object.entries(entities.groups || {})) {
-      ensureNode(gid, "group", { label: g.name || dictLabel(gid, dict), meta: { state: g.state, aliases: g.aliases || [] } });
+      ensureNode(gid, "group", {
+        label: g.name || dictLabel(gid, dict),
+        meta: {
+          state: g.state,
+          aliases: g.aliases || [],
+          first: g.first || null,
+          last: g.last || null,
+          rebrandOf: Array.isArray(g.rebrand_of) ? g.rebrand_of : (g.rebrand_of ? [g.rebrand_of] : []),
+        },
+      });
       if (g.last) markRecent(nodes.get(gid), g.last);
     }
     for (const [vid, v] of Object.entries(entities.vulns || {})) {
       const node = ensureNode(vid, "vuln", {
         label: v.cve || vid,
-        meta: { cvss: v.cvss, epss: v.epss, vendor: v.vendor, product: v.product, kev: v.kev },
+        meta: {
+          cvss: v.cvss,
+          epss: v.epss,
+          severity: v.severity || null,
+          vendor: v.vendor,
+          product: v.product,
+          kev: v.kev,
+          ransomware: Boolean(v.ransomware),
+        },
       });
       if (v.kev) node.isKev = true;
       if (v.ransomware) node.ransomware = true;
@@ -227,7 +252,12 @@
     for (const [pid, p] of Object.entries(entities.packages || {})) {
       ensureNode(pid, "package", {
         label: p.name || dictLabel(pid, dict),
-        meta: { ecosystem: p.ecosystem, purl: p.purl, malicious: Boolean(p.malicious) },
+        meta: {
+          ecosystem: p.ecosystem,
+          purl: p.purl,
+          malicious: Boolean(p.malicious),
+          cveCount: Array.isArray(p.vulns) ? p.vulns.length : 0,
+        },
       });
     }
     for (const [tid, t] of Object.entries(entities.techniques || {})) {
@@ -361,7 +391,14 @@
         atkNode = ensureNode(r.id, "attack", {
           label: String(r.victim),
           grade: rowGrade,
-          meta: { date: r.date || null, sector: r.sector || null, country: r.country || null, named: true, disputed: anyDisputed },
+          meta: {
+            date: r.date || null,
+            sector: r.sector || null,
+            country: r.country || null,
+            named: true,
+            disputed: anyDisputed,
+            disputedCount: disputedSet.size,
+          },
         });
         if (anyDisputed) atkNode.disputed = true;
         atkNode.attackCount++;
@@ -820,6 +857,207 @@
     };
   }
 
+  // ------------------------------------------------------------------ Predicate Ports (Faceted Link Menus)
+
+  function _kindPlural(kind) {
+    const km = kindMeta(kind);
+    return km.plural || `${km.label}s`;
+  }
+
+  function getPredicatePorts(index, nodeId, opts = {}) {
+    if (!index || !nodeId || !index.adj || !index.adj.has(nodeId)) return [];
+    const hiddenFamilies = new Set(opts.hiddenFamilies || []);
+    const hiddenGrades = new Set(opts.hiddenGrades || []);
+    const includedSet = new Set(opts.includedIds || []);
+    const facets = new Map();
+
+    for (const entry of index.adj.get(nodeId) || []) {
+      if (!entry || !entry.edge || hiddenGrades.has(entry.edge.gradeStyle)) continue;
+      const nb = index.nodes.get(entry.neighbor);
+      if (!nb || hiddenFamilies.has(nb.family)) continue;
+      const direction = entry.direction === "rev" ? "rev" : "fwd";
+      const predicate = entry.edge.predicate;
+      const key = `${direction}|${predicate}|${nb.kind}`;
+      if (!facets.has(key)) {
+        const arrow = direction === "fwd" ? "→" : "←";
+        const kindLabel = _kindPlural(nb.kind);
+        facets.set(key, {
+          key,
+          direction,
+          arrow,
+          predicate,
+          verb: entry.verb || predicate,
+          neighborKind: nb.kind,
+          kindLabel,
+          label: `${arrow} ${entry.verb || predicate} · ${kindLabel}`,
+          totalCount: 0,
+          hiddenCount: 0,
+          seenIds: new Set(),
+          neighbors: [],
+        });
+      }
+      const facet = facets.get(key);
+      if (facet.seenIds.has(nb.id)) continue;
+      facet.seenIds.add(nb.id);
+      const hidden = !includedSet.has(nb.id);
+      facet.totalCount++;
+      if (hidden) facet.hiddenCount++;
+      facet.neighbors.push({
+        id: nb.id,
+        label: nb.label,
+        kind: nb.kind,
+        family: nb.family,
+        monogram: nb.monogram,
+        doi: computeDoiScore(nb, 1, ""),
+        grade: entry.edge.grade,
+        hidden,
+      });
+    }
+
+    const out = [...facets.values()].map((f) => {
+      f.neighbors.sort((a, b) => b.doi - a.doi || a.label.localeCompare(b.label));
+      return {
+        key: f.key,
+        direction: f.direction,
+        arrow: f.arrow,
+        predicate: f.predicate,
+        verb: f.verb,
+        neighborKind: f.neighborKind,
+        kindLabel: f.kindLabel,
+        label: f.label,
+        totalCount: f.totalCount,
+        hiddenCount: f.hiddenCount,
+        neighbors: f.neighbors,
+      };
+    });
+    out.sort((a, b) => b.totalCount - a.totalCount || a.label.localeCompare(b.label));
+    return out;
+  }
+
+  function _emptyGradeCounts() {
+    return { confirmed: 0, attributed: 0, claimed: 0, speculative: 0, inferred: 0 };
+  }
+
+  function _cloneCombo(c) {
+    return {
+      id: c.id,
+      parentId: c.parentId,
+      predicate: c.predicate,
+      direction: c.direction,
+      neighborKind: c.neighborKind,
+      verb: c.verb,
+      label: c.label,
+      memberIds: [...(c.memberIds || [])],
+      memberGrades: Object.assign({}, c.memberGrades || {}),
+      gradeCounts: Object.assign(_emptyGradeCounts(), c.gradeCounts || {}),
+      topSectors: (c.topSectors || []).map((s) => Object.assign({}, s)),
+      topCountries: (c.topCountries || []).map((x) => Object.assign({}, x)),
+      createdAt: c.createdAt,
+    };
+  }
+
+  function _recomputeGradeCounts(memberIds, memberGrades) {
+    const gc = _emptyGradeCounts();
+    for (const id of memberIds) {
+      const g = String((memberGrades && memberGrades[id]) || "claimed").toLowerCase();
+      if (g in gc) gc[g]++;
+      else gc.claimed++;
+    }
+    return gc;
+  }
+
+  function createComboSupernode(index, parentId, predicate, direction, neighborKind, dataOrRows) {
+    if (!index || !parentId || !index.adj || !index.adj.has(parentId)) return null;
+    const dir = direction === "rev" ? "rev" : "fwd";
+    const rows = Array.isArray(dataOrRows)
+      ? dataOrRows
+      : ((dataOrRows && Array.isArray(dataOrRows.rows)) ? dataOrRows.rows : []);
+    const dict = (dataOrRows && dataOrRows.dict) || {};
+
+    const candidates = [];
+    const seen = new Set();
+    let verb = predicate;
+    for (const entry of index.adj.get(parentId) || []) {
+      if (!entry || !entry.edge) continue;
+      if (entry.edge.predicate !== predicate) continue;
+      const eDir = entry.direction === "rev" ? "rev" : "fwd";
+      if (eDir !== dir) continue;
+      const nb = index.nodes.get(entry.neighbor);
+      if (!nb || (neighborKind && nb.kind !== neighborKind) || seen.has(nb.id)) continue;
+      seen.add(nb.id);
+      if (entry.verb) verb = entry.verb;
+      candidates.push({
+        id: nb.id,
+        label: nb.label,
+        kind: nb.kind,
+        grade: entry.edge.grade || nb.grade || "claimed",
+        doi: computeDoiScore(nb, 1, ""),
+        meta: nb.meta || {},
+      });
+    }
+    if (!candidates.length) return null;
+
+    candidates.sort((a, b) => b.doi - a.doi || a.label.localeCompare(b.label));
+    const memberIds = candidates.map((c) => c.id);
+    const memberGrades = {};
+    for (const c of candidates) memberGrades[c.id] = String(c.grade || "claimed").toLowerCase();
+    const gradeCounts = _recomputeGradeCounts(memberIds, memberGrades);
+
+    // Derive top sectors and countries safely from rows matching members (or member meta).
+    const memberSet = new Set(memberIds);
+    const secCounts = new Map();
+    const ctyCounts = new Map();
+    const bump = (map, k) => { if (k) map.set(k, (map.get(k) || 0) + 1); };
+    for (const r of rows) {
+      if (!r || typeof r !== "object") continue;
+      let hit = false;
+      if (neighborKind === "attack") hit = Boolean(r.named && memberSet.has(r.id));
+      else if (neighborKind === "vuln") hit = (Array.isArray(r.vulns) && r.vulns.some((v) => memberSet.has(v))) || (index.showInferred && Array.isArray(r.vulns_inferred) && r.vulns_inferred.some((v) => memberSet.has(v)));
+      else if (neighborKind === "group") hit = Array.isArray(r.groups) && r.groups.some((g) => memberSet.has(g));
+      else if (neighborKind === "technique") hit = Array.isArray(r.techniques) && r.techniques.some((t) => memberSet.has(t));
+      else if (neighborKind === "entry") hit = Array.isArray(r.entry) && r.entry.some((e) => memberSet.has(e));
+      else if (neighborKind === "ai_role") hit = Array.isArray(r.ai_roles) && r.ai_roles.some((a) => memberSet.has(a));
+      else if (neighborKind === "sector") hit = memberSet.has(r.sector);
+      else if (neighborKind === "country") hit = memberSet.has(r.country);
+      else if (neighborKind === "directing-party") hit = memberSet.has(r.directed_by);
+      if (hit) {
+        bump(secCounts, r.sector);
+        bump(ctyCounts, r.country);
+      }
+    }
+    if (!secCounts.size && !ctyCounts.size) {
+      for (const c of candidates) {
+        if (c.meta.sector) bump(secCounts, c.meta.sector);
+        if (c.meta.country) bump(ctyCounts, c.meta.country);
+      }
+    }
+    const topSectors = [...secCounts.entries()]
+      .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
+      .slice(0, 3)
+      .map(([id, count]) => ({ id, label: dictLabel(id, dict), count }));
+    const topCountries = [...ctyCounts.entries()]
+      .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
+      .slice(0, 3)
+      .map(([id, count]) => ({ id, label: countryName(id), count }));
+
+    const resolvedKind = neighborKind || candidates[0].kind;
+    return {
+      id: `combo:${parentId}:${dir}:${predicate}:${resolvedKind}`,
+      parentId,
+      predicate,
+      direction: dir,
+      neighborKind: resolvedKind,
+      verb,
+      label: `${memberIds.length} ${_kindPlural(resolvedKind)}`,
+      memberIds,
+      memberGrades,
+      gradeCounts,
+      topSectors,
+      topCountries,
+      createdAt: new Date().toISOString(),
+    };
+  }
+
   // ------------------------------------------------------------------ Multi-Hop Causal Path Finder
 
   function _weakestGrade(grades) {
@@ -1017,23 +1255,23 @@
 
   // ------------------------------------------------------------------ Layout helpers
 
-  function layoutCausalLayers(nodes, width = 960, height = 560) {
+  function layoutCausalLayers(nodes, width = STAGE_WIDTH, height = 620) {
     const pos = new Map();
     const cols = [[], [], [], [], []];
     for (const n of nodes) {
-      const km = kindMeta(n.foldedKind || n.targetKind || n.kind);
+      const km = kindMeta(n.foldedKind || n.targetKind || n.neighborKind || n.kind);
       const col = Math.max(0, Math.min(4, km.col));
       cols[col].push(n);
     }
-    const padX = 104;
-    const headerClearance = 84;
-    const padBottom = 56;
+    const padX = Math.min(124, Math.max(108, Math.round(width * 0.096)));
+    const headerClearance = 104;
+    const padBottom = 80;
     const colStep = (width - padX * 2) / 4;
     cols.forEach((list, c) => {
       list.sort((a, b) => (b.isSeed ? 1 : 0) - (a.isSeed ? 1 : 0) || (b.doi || 0) - (a.doi || 0) || a.label.localeCompare(b.label));
       const x = padX + c * colStep;
-      const availH = Math.max(120, height - headerClearance - padBottom);
-      const stepY = list.length > 1 ? Math.max(70, Math.min(96, availH / (list.length - 1))) : 0;
+      const availH = Math.max(140, height - headerClearance - padBottom);
+      const stepY = list.length > 1 ? Math.max(126, Math.min(148, availH / (list.length - 1))) : 0;
       const totalH = stepY * Math.max(0, list.length - 1);
       const startY = Math.max(headerClearance, headerClearance + (availH - totalH) / 2);
       list.forEach((n, idx) => {
@@ -1041,6 +1279,62 @@
       });
     });
     return pos;
+  }
+
+  function _edgePathData(p1, p2, layoutMode) {
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const halfW = CARD_W / 2;
+    let x1 = p1.x;
+    let y1 = p1.y;
+    let x2 = p2.x;
+    let y2 = p2.y;
+    let cx1;
+    let cy1;
+    let cx2;
+    let cy2;
+
+    if (layoutMode === "layers") {
+      if (p1.col !== undefined && p2.col !== undefined && p1.col === p2.col) {
+        // Same-column link curves out gently to the right so it never cuts behind adjacent cards.
+        x1 = p1.x + halfW;
+        x2 = p2.x + halfW;
+        const arc = Math.max(64, Math.min(140, Math.abs(dy) * 0.45));
+        cx1 = x1 + arc;
+        cy1 = y1;
+        cx2 = x2 + arc;
+        cy2 = y2;
+      } else {
+        const dir = dx >= 0 ? 1 : -1;
+        x1 = p1.x + dir * halfW;
+        x2 = p2.x - dir * halfW;
+        const span = Math.max(48, Math.abs(x2 - x1) * 0.48);
+        cx1 = x1 + dir * span;
+        cy1 = y1;
+        cx2 = x2 - dir * span;
+        cy2 = y2;
+      }
+    } else {
+      const dist = Math.hypot(dx, dy) || 1;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      const trim = Math.min(halfW * 0.55, dist * 0.25);
+      x1 = p1.x + nx * trim;
+      y1 = p1.y + ny * trim;
+      x2 = p2.x - nx * trim;
+      y2 = p2.y - ny * trim;
+      const bend = Math.min(48, dist * 0.14);
+      cx1 = x1 + (x2 - x1) * 0.35 - ny * bend;
+      cy1 = y1 + (y2 - y1) * 0.35 + nx * bend;
+      cx2 = x1 + (x2 - x1) * 0.65 - ny * bend;
+      cy2 = y1 + (y2 - y1) * 0.65 + nx * bend;
+    }
+
+    const r = (v) => Math.round(v * 10) / 10;
+    const mx = Math.round(0.125 * x1 + 0.375 * cx1 + 0.375 * cx2 + 0.125 * x2);
+    const my = Math.round(0.125 * y1 + 0.375 * cy1 + 0.375 * cy2 + 0.125 * y2);
+    const d = `M ${r(x1)} ${r(y1)} C ${r(cx1)} ${r(cy1)}, ${r(cx2)} ${r(cy2)}, ${r(x2)} ${r(y2)}`;
+    return { d, mx, my, x1: r(x1), y1: r(y1), x2: r(x2), y2: r(y2) };
   }
 
   function _onActivateKey(handler) {
@@ -1075,13 +1369,15 @@
     });
   }
 
-  function layoutForceNeighborhood(nodes, edges, width = 920, height = 520, pinnedPos = {}, priorPos = {}) {
+  function layoutForceNeighborhood(nodes, edges, width = STAGE_WIDTH, height = 720, pinnedPos = {}, priorPos = {}) {
     const pos = new Map();
     if (!nodes.length) return pos;
 
     const cx = width / 2;
     const cy = height / 2;
-    const radius = Math.min(width, height) * 0.34;
+    const minRadius = Math.min(width, height) * 0.34;
+    const ringRadius = Math.max(minRadius, (Math.max(1, nodes.length - 1) * (CARD_W + 24)) / (2 * Math.PI));
+    const radius = Math.min(Math.max(width, height) * 0.42, ringRadius);
     const hasPrior = priorPos && Object.keys(priorPos).length > 0;
 
     // Build neighbor lookup so newly added nodes spawn near their connected parent.
@@ -1097,11 +1393,11 @@
       const pin = pinnedPos && pinnedPos[n.id];
       const prev = priorPos && priorPos[n.id];
       if (pin) {
-        return { id: n.id, x: pin.x, y: pin.y, fx: pin.x, fy: pin.y };
+        return { id: n.id, x: pin.x, y: pin.y, fx: pin.x, fy: pin.y, anchorFixed: true };
       }
       if (prev && Number.isFinite(prev.x) && Number.isFinite(prev.y)) {
         // Hold already-settled unpinned nodes steady during incremental expand/collapse.
-        return { id: n.id, x: prev.x, y: prev.y, fx: prev.x, fy: prev.y };
+        return { id: n.id, x: prev.x, y: prev.y, fx: prev.x, fy: prev.y, anchorFixed: true };
       }
       const angle = (2 * Math.PI * idx) / Math.max(1, nodes.length);
       let sx = cx + (n.isSeed ? 0 : Math.cos(angle) * radius);
@@ -1110,8 +1406,8 @@
         const parentId = (neighbors.get(n.id) || []).find((nb) => (pinnedPos && pinnedPos[nb]) || (priorPos && priorPos[nb]));
         const pAnchor = parentId ? ((pinnedPos && pinnedPos[parentId]) || priorPos[parentId]) : null;
         if (pAnchor) {
-          sx = pAnchor.x + Math.cos(angle) * 76;
-          sy = pAnchor.y + Math.sin(angle) * 76;
+          sx = pAnchor.x + Math.cos(angle) * (CARD_W + 40);
+          sy = pAnchor.y + Math.sin(angle) * (CARD_H + 56);
         }
       }
       return {
@@ -1120,6 +1416,7 @@
         y: sy,
         fx: n.isSeed && nodes.length > 2 && !hasPrior ? cx : null,
         fy: n.isSeed && nodes.length > 2 && !hasPrior ? cy : null,
+        anchorFixed: false,
       };
     });
     const nodeIds = new Set(simNodes.map((n) => n.id));
@@ -1131,12 +1428,12 @@
     if (d3 && typeof d3.forceSimulation === "function") {
       try {
         const sim = d3.forceSimulation(simNodes)
-          .force("link", d3.forceLink(simLinks).id((d) => d.id).distance(95).strength(0.55))
-          .force("charge", d3.forceManyBody().strength(-260))
+          .force("link", d3.forceLink(simLinks).id((d) => d.id).distance(260).strength(0.45))
+          .force("charge", d3.forceManyBody().strength(-900))
           .force("center", d3.forceCenter(cx, cy))
           .stop();
         if (typeof d3.forceCollide === "function") {
-          sim.force("collide", d3.forceCollide(34));
+          sim.force("collide", d3.forceCollide(118));
         }
         const ticks = hasPrior ? 30 : 80;
         for (let i = 0; i < ticks; i++) sim.tick();
@@ -1145,9 +1442,62 @@
       }
     }
 
+    // Post-relaxation overlap separation pass ensuring cards never overlap.
+    // Anchored (pinned or priorPos-held) nodes stay put when pushed against movable nodes.
+    const minDX = CARD_W + 24;
+    const minDY = CARD_H + 24;
+    const padX = CARD_W / 2 + 16;
+    const padY = CARD_H / 2 + 16;
+    const maxX = Math.max(padX, width - padX);
+    const maxY = Math.max(padY, height - padY);
+    for (let iter = 0; iter < 40; iter++) {
+      let movedAny = false;
+      for (let i = 0; i < simNodes.length; i++) {
+        for (let j = i + 1; j < simNodes.length; j++) {
+          const a = simNodes[i];
+          const b = simNodes[j];
+          if (a.anchorFixed && b.anchorFixed) continue;
+          let dx = b.x - a.x;
+          let dy = b.y - a.y;
+          if (Math.abs(dx) < minDX && Math.abs(dy) < minDY) {
+            if (dx === 0 && dy === 0) { dx = 1; dy = 0; }
+            const ox = minDX - Math.abs(dx);
+            const oy = minDY - Math.abs(dy);
+            const pushX = ox <= oy;
+            const shiftX = pushX ? (dx >= 0 ? ox : -ox) : 0;
+            const shiftY = pushX ? 0 : (dy >= 0 ? oy : -oy);
+            if (a.anchorFixed) {
+              b.x += shiftX;
+              b.y += shiftY;
+            } else if (b.anchorFixed) {
+              a.x -= shiftX;
+              a.y -= shiftY;
+            } else {
+              a.x -= shiftX * 0.5;
+              a.y -= shiftY * 0.5;
+              b.x += shiftX * 0.5;
+              b.y += shiftY * 0.5;
+            }
+            movedAny = true;
+          }
+        }
+      }
+      for (const sn of simNodes) {
+        if (!sn.anchorFixed) {
+          sn.x = Math.max(padX, Math.min(maxX, Number.isFinite(sn.x) ? sn.x : cx));
+          sn.y = Math.max(padY, Math.min(maxY, Number.isFinite(sn.y) ? sn.y : cy));
+        }
+      }
+      if (!movedAny) break;
+    }
+
     for (const sn of simNodes) {
-      const x = Math.max(54, Math.min(width - 54, Math.round(Number.isFinite(sn.x) ? sn.x : cx)));
-      const y = Math.max(48, Math.min(height - 52, Math.round(Number.isFinite(sn.y) ? sn.y : cy)));
+      const x = sn.anchorFixed
+        ? Math.round(sn.x)
+        : Math.max(padX, Math.min(maxX, Math.round(Number.isFinite(sn.x) ? sn.x : cx)));
+      const y = sn.anchorFixed
+        ? Math.round(sn.y)
+        : Math.max(padY, Math.min(maxY, Math.round(Number.isFinite(sn.y) ? sn.y : cy)));
       pos.set(sn.id, { x, y, pinned: Boolean(pinnedPos && pinnedPos[sn.id]) });
     }
     return pos;
@@ -1182,6 +1532,11 @@
     pathTo: "",
     pivotLens: "map",
     showTable: false,
+    combos: [],
+    openPortNodeId: null,
+    openPortFacetKey: null,
+    openPortSearch: "",
+    openClaimEdgeId: null,
   };
 
   let _undoStack = [];
@@ -1200,6 +1555,7 @@
       hiddenGrades: [..._state.hiddenGrades],
       pathFrom: _state.pathFrom,
       pathTo: _state.pathTo,
+      combos: _state.combos.map(_cloneCombo),
     };
   }
 
@@ -1214,6 +1570,7 @@
     _state.hiddenGrades = [...snap.hiddenGrades];
     _state.pathFrom = snap.pathFrom || "";
     _state.pathTo = snap.pathTo || "";
+    _state.combos = Array.isArray(snap.combos) ? snap.combos.map(_cloneCombo) : [];
   }
 
   function _pushUndo() {
@@ -1230,6 +1587,39 @@
     }
   }
 
+  function unpackComboSupernode(comboId, count = 5) {
+    const idx = _state.combos.findIndex((c) => c.id === comboId);
+    if (idx === -1) return { comboId, promotedIds: [], remainingCount: 0, removed: false };
+    _pushUndo();
+    const combo = _state.combos[idx];
+    const n = Math.max(1, Number(count || 5));
+    const promotedIds = combo.memberIds.slice(0, n);
+    const remainingIds = combo.memberIds.slice(n);
+    _state.seedIds = [...new Set(_state.seedIds.concat(promotedIds))];
+    let removed = false;
+    if (!remainingIds.length) {
+      _state.combos.splice(idx, 1);
+      _state.selectedIds = _state.selectedIds.filter((id) => id !== comboId);
+      removed = true;
+    } else {
+      combo.memberIds = remainingIds;
+      combo.gradeCounts = _recomputeGradeCounts(remainingIds, combo.memberGrades);
+      combo.label = `${remainingIds.length} ${_kindPlural(combo.neighborKind)}`;
+    }
+    _rerenderLast();
+    return { comboId, promotedIds, remainingCount: remainingIds.length, removed };
+  }
+
+  function _dissolveComboSupernode(comboId) {
+    const idx = _state.combos.findIndex((c) => c.id === comboId);
+    if (idx === -1) return false;
+    _pushUndo();
+    _state.combos.splice(idx, 1);
+    _state.selectedIds = _state.selectedIds.filter((id) => id !== comboId);
+    _rerenderLast();
+    return true;
+  }
+
   function setSeed(idOrIds) {
     const ids = Array.isArray(idOrIds)
       ? [...new Set(idOrIds.filter(Boolean).map(String))]
@@ -1240,6 +1630,7 @@
     _state.seedIds = ids;
     _state.expandedIds = [...ids];
     _state.collapsedIds = [];
+    _state.combos = [];
     _state.layoutPos = {};
     _rerenderLast();
   }
@@ -1508,6 +1899,292 @@
     return el("div", { class: "path-workspace" }, controls, resultParts);
   }
 
+  // ------------------------------------------------------------------ Knowledge Cards & Port Popover
+
+  function _shortPurl(purl) {
+    const s = String(purl || "").replace(/^pkg:/, "");
+    return s.length > 26 ? s.slice(0, 25) + "…" : s;
+  }
+
+  function _chip(text, cls = "") {
+    return el("span", { class: `net-chip${cls ? " " + cls : ""}`, text });
+  }
+
+  function _buildCardBadges(node) {
+    const badges = [];
+    if (node.isOverflow || node.isCluster) return badges;
+    if (node.isKev) badges.push(_chip("KEV", "is-kev"));
+    if (node.disputed || (node.meta && node.meta.disputed)) badges.push(_chip("⚡ Disputed", "is-disputed"));
+    if (node.inferred) badges.push(_chip("◇ Inferred", "is-inferred"));
+    else if (node.grade && node.kind === "attack") {
+      const gs = gradeStyle(node.grade);
+      badges.push(_chip(gs.glyph, `grade-${gs.grade}`));
+    }
+    return badges;
+  }
+
+  function _buildCardChips(node, dict) {
+    const chips = [];
+    const extras = [];
+    const m = node.meta || {};
+
+    if (node.kind === "group") {
+      if (node.attackCount) chips.push(_chip(`${fmt.format(node.attackCount)} atk`, "mono"));
+      if (m.state) chips.push(_chip(String(m.state)));
+      if (Array.isArray(m.aliases) && m.aliases.length) chips.push(_chip(`${m.aliases.length} alias${m.aliases.length === 1 ? "" : "es"}`));
+      if (Array.isArray(m.rebrandOf) && m.rebrandOf.length) chips.push(_chip("rebrand", "is-rebrand"));
+      if (m.first || m.last) extras.push(_chip(`${m.first || "?"}–${m.last || "present"}`, "mono"));
+    } else if (node.kind === "vuln") {
+      if (m.cvss != null && m.cvss !== "") chips.push(_chip(`CVSS ${m.cvss}`, "mono"));
+      if (m.epss != null && m.epss !== "") {
+        const pct = Math.round(Number(m.epss) * (Number(m.epss) <= 1 ? 100 : 1));
+        chips.push(_chip(`EPSS ${pct}%`, "mono"));
+      }
+      if (node.attackCount) chips.push(_chip(`${fmt.format(node.attackCount)} atk`, "mono"));
+      if (m.vendor || m.product) extras.push(_chip([m.vendor, m.product].filter(Boolean).join(" / ")));
+    } else if (node.kind === "package") {
+      if (m.ecosystem) chips.push(_chip(String(m.ecosystem)));
+      if (m.malicious) chips.push(_chip("malicious", "is-disputed"));
+      if (m.cveCount) chips.push(_chip(`${m.cveCount} CVE`, "mono"));
+      if (m.purl) extras.push(_chip(_shortPurl(m.purl), "mono"));
+    } else if (node.kind === "attack") {
+      if (m.date) chips.push(_chip(String(m.date).slice(0, 10), "mono"));
+      if (m.sector) chips.push(_chip(dictLabel(m.sector, dict)));
+      if (m.country) chips.push(_chip(String(m.country)));
+      if (node.grade) {
+        const gs = gradeStyle(node.grade);
+        extras.push(_chip(`${gs.glyph} ${gs.label}`, `grade-${gs.grade}`));
+      }
+      if (m.disputedCount) extras.push(_chip(`⚡ ${m.disputedCount} disputed`, "is-disputed"));
+    } else if (node.kind === "technique" || node.kind === "mitigation" || node.kind === "software") {
+      if (m.mitreId) chips.push(_chip(String(m.mitreId), "mono"));
+      if (Array.isArray(m.tactics) && m.tactics.length) extras.push(_chip(m.tactics.slice(0, 2).join(", ")));
+      if (node.attackCount) chips.push(_chip(`${fmt.format(node.attackCount)} atk`, "mono"));
+      else if (node.degree) chips.push(_chip(`${node.degree} links`, "mono"));
+    } else if (node.kind === "campaign") {
+      if (node.attackCount) chips.push(_chip(`${fmt.format(node.attackCount)} atk`, "mono"));
+      if (m.first || m.last) extras.push(_chip(`${m.first || "?"}–${m.last || "?"}`, "mono"));
+    } else if (node.kind === "sector" || node.kind === "country" || node.kind === "entry" || node.kind === "ai_role" || node.kind === "directing-party" || node.kind === "weakness" || node.kind === "category") {
+      if (node.attackCount) chips.push(_chip(`${fmt.format(node.attackCount)} atk`, "mono"));
+      if (node.degree) extras.push(_chip(`${node.degree} links`, "mono"));
+    }
+    return { chips, extras };
+  }
+
+  function _renderPortPopover(node, p, index, opts, onClose, onAddIds, onCreateCombo, width, height) {
+    const facets = getPredicatePorts(index, node.id, {
+      hiddenFamilies: opts.hiddenFamilies,
+      hiddenGrades: opts.hiddenGrades,
+      includedIds: opts.includedIds,
+    });
+    const popW = 296;
+    const rawLeft = p.x + CARD_W / 2 + 10;
+    const popLeft = rawLeft + popW > width ? Math.max(8, p.x - CARD_W / 2 - popW - 10) : rawLeft;
+    const popTop = Math.max(8, Math.min(Math.max(8, height - 260), p.y - CARD_H / 2));
+
+    const closeAndFocus = (evt) => {
+      if (evt && evt.stopPropagation) evt.stopPropagation();
+      onClose();
+    };
+
+    const facetEls = facets.map((facet) => {
+      const isOpen = _state.openPortFacetKey === facet.key;
+      const facetBtn = el("button", {
+        type: "button",
+        class: `net-port-facet${isOpen ? " is-active" : ""}`,
+        "data-facet-key": facet.key,
+        "data-predicate": facet.predicate,
+        "data-direction": facet.direction,
+        "aria-expanded": String(isOpen),
+        onclick: (evt) => {
+          if (evt && evt.stopPropagation) evt.stopPropagation();
+          _state.openPortFacetKey = isOpen ? null : facet.key;
+          _state.openPortSearch = "";
+          if (opts.onRerender) opts.onRerender();
+        },
+      },
+        el("span", { class: "net-port-facet-label", text: facet.label }),
+        el("span", { class: "net-port-facet-count mono", text: `${facet.totalCount}` + (facet.hiddenCount < facet.totalCount ? ` (${facet.hiddenCount} hidden)` : "") })
+      );
+
+      if (!isOpen) return el("div", { class: "net-port-facet-item" }, facetBtn);
+
+      const listEl = el("div", { class: "net-port-neighbors" });
+      const buildNeighborRows = (qStr) => {
+        const q = String(qStr || "").trim().toLowerCase();
+        const matched = q
+          ? facet.neighbors.filter((nb) => nb.label.toLowerCase().includes(q) || nb.id.toLowerCase().includes(q))
+          : facet.neighbors;
+        const rows = matched.slice(0, 20).map((nb) =>
+          el("div", { class: "net-port-neighbor", "data-neighbor-id": nb.id },
+            el("span", { class: "net-port-neighbor-label", text: nb.label }),
+            el("button", {
+              type: "button",
+              class: "btn btn-ghost btn-sm net-port-add-one",
+              "data-neighbor-id": nb.id,
+              disabled: !nb.hidden,
+              text: nb.hidden ? "+ Add" : "Shown",
+              onclick: (evt) => {
+                if (evt && evt.stopPropagation) evt.stopPropagation();
+                onAddIds([nb.id]);
+              },
+            })
+          )
+        );
+        if (!rows.length) rows.push(el("p", { class: "card-note net-port-empty", text: "No matching links." }));
+        listEl.replaceChildren(...rows);
+      };
+
+      const searchInput = el("input", {
+        type: "search",
+        class: "net-port-search",
+        "aria-label": `Filter ${facet.label}`,
+        placeholder: "Filter links…",
+        value: _state.openPortSearch || "",
+        oninput: (evt) => {
+          _state.openPortSearch = (evt && evt.target && evt.target.value) || "";
+          buildNeighborRows(_state.openPortSearch);
+        },
+        onclick: (evt) => { if (evt && evt.stopPropagation) evt.stopPropagation(); },
+      });
+      buildNeighborRows(_state.openPortSearch);
+
+      const hiddenTop5 = facet.neighbors.filter((nb) => nb.hidden).slice(0, 5).map((nb) => nb.id);
+      const batchActions = el("div", { class: "net-port-batch" },
+        el("button", {
+          type: "button",
+          class: "btn btn-sm net-port-add-top5",
+          disabled: hiddenTop5.length === 0,
+          text: "+ Add top 5 by DOI",
+          onclick: (evt) => {
+            if (evt && evt.stopPropagation) evt.stopPropagation();
+            if (hiddenTop5.length) onAddIds(hiddenTop5);
+          },
+        }),
+        facet.totalCount >= 3
+          ? el("button", {
+              type: "button",
+              class: "btn btn-sm net-port-create-combo",
+              text: `+ Combo (${facet.totalCount})`,
+              onclick: (evt) => {
+                if (evt && evt.stopPropagation) evt.stopPropagation();
+                if (onCreateCombo) onCreateCombo(facet);
+              },
+            })
+          : null
+      );
+
+      return el("div", { class: "net-port-facet-item is-open" },
+        facetBtn,
+        el("div", { class: "net-port-facet-body" }, searchInput, batchActions, listEl)
+      );
+    });
+
+    return el("div", {
+      class: "net-port-popover",
+      role: "dialog",
+      "aria-label": `Links from ${node.label}`,
+      "data-node-id": node.id,
+      style: `left: ${Math.round(popLeft)}px; top: ${Math.round(popTop)}px; width: ${popW}px;`,
+      onmousedown: (evt) => { if (evt && evt.stopPropagation) evt.stopPropagation(); },
+      onclick: (evt) => { if (evt && evt.stopPropagation) evt.stopPropagation(); },
+      onkeydown: (evt) => {
+        if (evt && evt.key === "Escape") {
+          if (typeof evt.preventDefault === "function") evt.preventDefault();
+          if (typeof evt.stopPropagation) evt.stopPropagation();
+          onClose();
+        }
+      },
+    },
+      el("div", { class: "net-port-head" },
+        el("strong", { text: `Links · ${node.label}` }),
+        el("button", {
+          type: "button",
+          class: "btn btn-ghost btn-sm net-port-close",
+          "aria-label": "Close links menu",
+          text: "×",
+          onclick: closeAndFocus,
+        })
+      ),
+      facetEls.length
+        ? el("div", { class: "net-port-list" }, facetEls)
+        : el("p", { class: "card-note", text: "No visible links under active filters." })
+    );
+  }
+
+  function _renderClaimQuickCard(edge, mx, my, onClose, onInspect, width, height) {
+    const gs = gradeStyle(edge.grade);
+    const claims = Array.isArray(edge.claims) ? edge.claims : [];
+    const statedCount = Number.isFinite(edge.statedCount)
+      ? edge.statedCount
+      : claims.filter((c) => String(c.g || "").toLowerCase() !== "inferred").length;
+    const inferredCount = Number.isFinite(edge.inferredCount)
+      ? edge.inferredCount
+      : claims.filter((c) => String(c.g || "").toLowerCase() === "inferred").length;
+
+    const qcW = 280;
+    const left = Math.max(8, Math.min(Math.max(8, width - qcW - 8), Math.round(mx - qcW / 2)));
+    const top = Math.max(8, Math.min(Math.max(8, height - 200), Math.round(my + 18)));
+
+    const sampleItems = claims.slice(0, 3).map((c) => {
+      const cGrade = String(c.g || "claimed").toLowerCase();
+      const sourceLabel = c.srcname || (c.rule ? `rule:${c.rule}` : "Source claim");
+      const metaParts = [sourceLabel, c.date ? String(c.date).slice(0, 10) : ""].filter(Boolean);
+      return el("li", { class: `net-claim-sample${cGrade === "inferred" ? " is-inferred" : ""}` },
+        el("span", { class: `grade-${cGrade}`, text: `${CKG.gradeGlyph(cGrade)} ` }),
+        el("span", { text: metaParts.join(" · ") })
+      );
+    });
+
+    return el("div", {
+      class: "net-claim-quickcard",
+      role: "dialog",
+      "aria-label": `Claims for ${edge.label}`,
+      "data-edge-id": edge.id,
+      style: `left: ${left}px; top: ${top}px; width: ${qcW}px;`,
+      onmousedown: (evt) => { if (evt && evt.stopPropagation) evt.stopPropagation(); },
+      onclick: (evt) => { if (evt && evt.stopPropagation) evt.stopPropagation(); },
+      onkeydown: (evt) => {
+        if (evt && evt.key === "Escape") {
+          if (typeof evt.preventDefault === "function") evt.preventDefault();
+          if (typeof evt.stopPropagation) evt.stopPropagation();
+          onClose();
+        }
+      },
+    },
+      el("div", { class: "net-claim-qc-head" },
+        el("strong", { text: `${gs.glyph} ${edge.verbFwd || edge.predicate}` }),
+        el("button", {
+          type: "button",
+          class: "btn btn-ghost btn-sm net-claim-qc-close",
+          "aria-label": "Close claim summary",
+          text: "×",
+          onclick: (evt) => {
+            if (evt && evt.stopPropagation) evt.stopPropagation();
+            onClose();
+          },
+        })
+      ),
+      el("div", { class: "net-claim-qc-counts" },
+        el("span", { class: "net-chip mono", text: `${statedCount} stated` }),
+        inferredCount > 0 ? el("span", { class: "net-chip is-inferred mono", text: `◇ ${inferredCount} inferred` }) : null,
+        edge.disputed ? el("span", { class: "net-chip is-disputed", text: "⚡ disputed" }) : null
+      ),
+      sampleItems.length
+        ? el("ul", { class: "net-claim-qc-list" }, sampleItems)
+        : el("p", { class: "card-note", text: "Summary link — open Inspector for full claim provenance." }),
+      el("button", {
+        type: "button",
+        class: "btn btn-sm net-claim-open-inspector",
+        text: "Open full dossier in Inspector →",
+        onclick: (evt) => {
+          if (evt && evt.stopPropagation) evt.stopPropagation();
+          onInspect();
+        },
+      })
+    );
+  }
+
   // ------------------------------------------------------------------ Render Graph Mode
 
   const _handoffByStore = new WeakMap();
@@ -1537,6 +2214,7 @@
       _state.seedIds = [incomingFocus];
       _state.expandedIds = [incomingFocus];
       _state.collapsedIds = [];
+      _state.combos = [];
       _state.layoutPos = {};
       _state.subMode = "focal";
     }
@@ -1656,14 +2334,84 @@
       maxNodes: DEFAULT_MAX_NODES,
     });
 
-    const width = 960;
+    // Apply active Combo Supernodes: collapse grouped non-seed members into ∑ combo cards
+    const activeCombos = _state.combos.filter((c) => c && Array.isArray(c.memberIds) && c.memberIds.length > 0);
+    if (activeCombos.length && !_state.groupByType) {
+      const seedSetNow = new Set(_state.seedIds);
+      const hiddenByCombo = new Set();
+      for (const c of activeCombos) {
+        for (const mid of c.memberIds) {
+          if (!seedSetNow.has(mid)) hiddenByCombo.add(mid);
+        }
+      }
+      subgraph.nodes = subgraph.nodes.filter((n) => !hiddenByCombo.has(n.id));
+      const keptNodeIds = new Set(subgraph.nodes.map((n) => n.id));
+      subgraph.edges = subgraph.edges.filter((e) => keptNodeIds.has(e.from) && keptNodeIds.has(e.to));
+      for (const c of activeCombos) {
+        if (!keptNodeIds.has(c.parentId)) continue;
+        const km = kindMeta(c.neighborKind);
+        subgraph.nodes.push({
+          id: c.id,
+          kind: "combo",
+          neighborKind: c.neighborKind,
+          family: km.family,
+          monogram: "∑",
+          label: c.label,
+          count: c.memberIds.length,
+          parentId: c.parentId,
+          predicate: c.predicate,
+          direction: c.direction,
+          memberIds: c.memberIds,
+          gradeCounts: c.gradeCounts,
+          topSectors: c.topSectors,
+          topCountries: c.topCountries,
+          isCombo: true,
+          isOverflow: false,
+          isCluster: false,
+          degree: c.memberIds.length,
+          doi: 1.5,
+          doiHint: false,
+        });
+        keptNodeIds.add(c.id);
+        const fromId = c.direction === "rev" ? c.id : c.parentId;
+        const toId = c.direction === "rev" ? c.parentId : c.id;
+        subgraph.edges.push({
+          id: `edge:${c.id}`,
+          from: fromId,
+          to: toId,
+          predicate: c.predicate,
+          verbFwd: c.verb || c.predicate,
+          verbRev: c.verb || c.predicate,
+          grade: "attributed",
+          gradeStyle: "solid",
+          inferred: false,
+          disputed: false,
+          isComboEdge: true,
+          label: `${c.verb || c.predicate} ${c.label}`,
+          claims: [],
+          weight: c.memberIds.length,
+          statedCount: c.memberIds.length,
+          inferredCount: 0,
+        });
+      }
+      // Also drop any +N more overflow node whose hiddenIds are completely covered by an active combo
+      const allComboMembers = new Set();
+      for (const c of activeCombos) for (const mid of c.memberIds) allComboMembers.add(mid);
+      subgraph.nodes = subgraph.nodes.filter((n) => !n.isOverflow || !(n.hiddenIds || []).every((hid) => allComboMembers.has(hid)));
+      const afterIds = new Set(subgraph.nodes.map((n) => n.id));
+      subgraph.edges = subgraph.edges.filter((e) => afterIds.has(e.from) && afterIds.has(e.to));
+    }
+
+    const width = STAGE_WIDTH;
     const colCounts = [0, 0, 0, 0, 0];
     for (const n of subgraph.nodes) {
-      const km = kindMeta(n.foldedKind || n.targetKind || n.kind);
+      const km = kindMeta(n.foldedKind || n.targetKind || n.neighborKind || n.kind);
       colCounts[Math.max(0, Math.min(4, km.col))]++;
     }
     const maxColLen = Math.max(1, ...colCounts);
-    const height = _state.layout === "layers" ? Math.max(560, (maxColLen - 1) * 70 + 160) : 560;
+    const height = _state.layout === "layers"
+      ? Math.max(620, (maxColLen - 1) * 126 + 210)
+      : Math.max(680, Math.ceil(Math.sqrt(Math.max(1, subgraph.nodes.length))) * 220);
     const tier = zoomTier(_state.zoom);
     const positions = _state.layout === "force"
       ? layoutForceNeighborhood(subgraph.nodes, subgraph.edges, width, height, _state.pinnedPos, _state.layoutPos)
@@ -1892,26 +2640,25 @@
     } else {
       const svg = svgEl("svg", {
         class: "net-svg",
+        width: String(width),
+        height: String(height),
         viewBox: `0 0 ${width} ${height}`,
         role: "img",
         "aria-label": `Graph showing ${subgraph.nodes.length} nodes and ${subgraph.edges.length} edges`,
       });
 
-      const viewportG = svgEl("g", {
-        class: "net-viewport",
-        transform: `translate(${_state.panX},${_state.panY}) scale(${_state.zoom})`,
-      });
+      const viewportG = svgEl("g", { class: "net-viewport" });
 
       // Column headers in Causal Layers mode
       if (_state.layout === "layers") {
         const layerLabels = ["Adversary / Campaign", "Intrusion / Context", "Exposure / Weak Point", "Behaviour / Arsenal", "Defence"];
-        const padX = 104;
+        const padX = Math.min(124, Math.max(108, Math.round(width * 0.096)));
         const colStep = (width - padX * 2) / 4;
         const headerG = svgEl("g", { class: "net-layer-headers", "aria-hidden": "true" });
         layerLabels.forEach((lbl, idx) => {
           headerG.appendChild(svgEl("text", {
             x: String(padX + idx * colStep),
-            y: "24",
+            y: "28",
             "text-anchor": "middle",
             "font-size": "12",
             class: "net-layer-title",
@@ -1929,16 +2676,18 @@
         neighborsById.set(n.id, new Set([n.id]));
       }
 
+      const claimPillsMeta = [];
       const edgeLayer = svgEl("g", { class: "net-edges" });
       for (const edge of subgraph.edges) {
         const p1 = positions.get(edge.from);
         const p2 = positions.get(edge.to);
         if (!p1 || !p2) continue;
         const gs = gradeStyle(edge.grade);
+        const geom = _edgePathData(p1, p2, _state.layout);
         const edgeGroup = svgEl("g", { class: "net-edge-group" });
         const openEdge = (evt) => {
           if (evt && evt.stopPropagation) evt.stopPropagation();
-          if (edge.isOverflowEdge) return;
+          if (edge.isOverflowEdge || edge.isComboEdge) return;
           store.setInspector({
             kind: "edge",
             from: edge.from,
@@ -1949,12 +2698,10 @@
             claims: edge.claims || [],
           });
         };
-        const line = svgEl("line", {
+        const pathEl = svgEl("path", {
           class: `net-edge net-edge-${gs.style}${edge.disputed ? " is-disputed" : ""}${edge.isOverflowEdge ? " is-overflow-edge" : ""}`,
-          x1: String(p1.x),
-          y1: String(p1.y),
-          x2: String(p2.x),
-          y2: String(p2.y),
+          d: geom.d,
+          fill: "none",
           "stroke-dasharray": gs.dasharray,
           "data-edge-id": edge.id,
           "data-grade": edge.grade,
@@ -1967,11 +2714,8 @@
           onclick: openEdge,
           onkeydown: _onActivateKey(openEdge),
         });
-        edgeGroup.appendChild(line);
+        edgeGroup.appendChild(pathEl);
 
-        // Non-color certainty glyph on non-overflow edges at mid & high zoom (and inferred/disputed at low zoom)
-        const mx = Math.round((p1.x + p2.x) / 2);
-        const my = Math.round((p1.y + p2.y) / 2);
         if (!edge.isOverflowEdge && (tier === "mid" || tier === "high" || edge.inferred || edge.disputed)) {
           const badgeText = [
             CKG.gradeGlyph(edge.grade),
@@ -1980,14 +2724,18 @@
           ].filter(Boolean).join(" ");
           if (badgeText) {
             edgeGroup.appendChild(svgEl("text", {
-              x: String(mx),
-              y: String(my - 4),
+              x: String(geom.mx),
+              y: String(geom.my - 4),
               "text-anchor": "middle",
               "font-size": "12",
+              "aria-hidden": "true",
               class: `net-edge-badge${edge.disputed ? " is-disputed" : ""}`,
               text: badgeText,
             }));
           }
+        }
+        if (!edge.isOverflowEdge && !edge.isComboEdge) {
+          claimPillsMeta.push({ edge, geom, gs, openEdge });
         }
         edgeLayer.appendChild(edgeGroup);
 
@@ -1997,6 +2745,10 @@
         if (neighborsById.has(edge.to)) neighborsById.get(edge.to).add(edge.from);
       }
       viewportG.appendChild(edgeLayer);
+      svg.appendChild(viewportG);
+
+      const marqueeRect = svgEl("rect", { class: "net-marquee", hidden: true });
+      svg.appendChild(marqueeRect);
 
       const applySpotlight = (nodeId) => {
         if (!nodeId) {
@@ -2022,12 +2774,18 @@
       };
 
       const selectedSet = new Set(_state.selectedIds);
-      const nodeLayer = svgEl("g", { class: "net-nodes" });
+      const includedIdList = subgraph.nodes.filter((n) => !n.isOverflow && !n.isCluster && !n.isCombo).map((n) => n.id);
+      const dict = (data && data.dict) || {};
+      const cardLayer = el("div", { class: "net-card-layer" });
+
+      let openPopoverEl = null;
       for (const node of subgraph.nodes) {
         const p = positions.get(node.id);
         if (!p) continue;
         const isExpanded = _state.expandedIds.includes(node.id) && !_state.collapsedIds.includes(node.id);
         const isSelected = selectedSet.has(node.id);
+        const isCombo = Boolean(node.isCombo);
+        const isSummary = Boolean(node.isOverflow || node.isCluster || isCombo);
         const activateNode = (evt) => {
           if (evt && evt.stopPropagation) evt.stopPropagation();
           if (node.isOverflow) {
@@ -2053,12 +2811,21 @@
             return;
           }
           _state.selectedIds = [node.id];
-          store.setInspector({ kind: node.kind, id: node.id, label: node.label });
+          if (!isCombo) {
+            store.setInspector({ kind: node.kind, id: node.id, label: node.label });
+          }
           renderGraph(container, ctx);
         };
-        const g = svgEl("g", {
-          class: `net-node net-fam-${node.family}${node.isSeed ? " is-seed" : ""}${node.isOverflow ? " is-overflow" : ""}${node.isCluster ? " is-cluster" : ""}${isSelected ? " is-selected" : ""}${p.pinned ? " is-pinned" : ""}`,
-          transform: `translate(${p.x},${p.y})`,
+
+        const km = kindMeta(node.kind);
+        const { chips, extras } = isSummary ? { chips: [], extras: [] } : _buildCardChips(node, dict);
+        const badges = isCombo
+          ? [_chip(`${node.count || 0}`, "mono is-combo-count")]
+          : _buildCardBadges(node);
+
+        const cardEl = el("div", {
+          class: `net-node net-card net-fam-${node.family}${node.isSeed ? " is-seed" : ""}${node.isOverflow ? " is-overflow" : ""}${node.isCluster ? " is-cluster" : ""}${isCombo ? " is-combo" : ""}${isSelected ? " is-selected" : ""}${p.pinned ? " is-pinned" : ""}`,
+          style: `left: ${Math.round(p.x - CARD_W / 2)}px; top: ${Math.round(p.y - CARD_H / 2)}px; width: ${CARD_W}px;`,
           "data-node-id": node.id,
           "data-kind": node.kind,
           "data-family": node.family,
@@ -2071,7 +2838,7 @@
           onmouseleave: () => applySpotlight(null),
           onfocus: () => applySpotlight(node.id),
           onblur: () => applySpotlight(null),
-          onmousedown: _state.layout === "force" && !node.isOverflow && !node.isCluster
+          onmousedown: _state.layout === "force" && !isSummary
             ? (evt) => {
                 if (!evt || evt.shiftKey) return;
                 if (evt.stopPropagation) evt.stopPropagation();
@@ -2084,10 +2851,10 @@
                   const dx = ((me.clientX || 0) - startX) / Math.max(0.4, _state.zoom);
                   const dy = ((me.clientY || 0) - startY) / Math.max(0.4, _state.zoom);
                   if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
-                  const nx = Math.max(40, Math.min(width - 40, Math.round(origX + dx)));
-                  const ny = Math.max(40, Math.min(height - 40, Math.round(origY + dy)));
+                  const nx = Math.max(CARD_W / 2 + 8, Math.min(width - CARD_W / 2 - 8, Math.round(origX + dx)));
+                  const ny = Math.max(CARD_H / 2 + 8, Math.min(height - CARD_H / 2 - 8, Math.round(origY + dy)));
                   _state.pinnedPos[node.id] = { x: nx, y: ny };
-                  g.setAttribute("transform", `translate(${nx},${ny})`);
+                  cardEl.setAttribute("style", `left: ${Math.round(nx - CARD_W / 2)}px; top: ${Math.round(ny - CARD_H / 2)}px; width: ${CARD_W}px;`);
                 };
                 const onUp = () => {
                   if (typeof root.removeEventListener === "function") {
@@ -2106,79 +2873,237 @@
           onkeydown: _onActivateKey(activateNode),
         });
 
-        g.appendChild(svgEl("circle", {
-          r: node.isSeed ? "18" : (node.isOverflow ? "14" : "13"),
-          class: "net-node-circle",
-        }));
-        g.appendChild(svgEl("text", {
-          y: "4",
-          "text-anchor": "middle",
-          "font-size": "12",
-          class: "net-node-glyph mono",
-          text: node.monogram,
-        }));
+        cardEl.appendChild(el("span", { class: "net-card-stripe", "aria-hidden": "true" }));
+        cardEl.appendChild(el("div", { class: "net-card-head" },
+          el("span", { class: "net-card-mono mono", text: node.monogram }),
+          el("span", { class: "net-card-kind", text: km.label }),
+          badges.length ? el("span", { class: "net-card-badges" }, badges) : null
+        ));
+        cardEl.appendChild(el("div", { class: "net-card-title", text: node.label }));
 
-        if (tier === "low") {
-          g.appendChild(svgEl("text", {
-            y: "28",
-            "text-anchor": "middle",
-            "font-size": "12",
-            class: "net-node-count mono",
-            text: String(node.count || node.degree || 0),
-          }));
-        } else {
-          g.appendChild(svgEl("text", {
-            y: "30",
-            "text-anchor": "middle",
-            "font-size": "12",
-            class: "net-node-label",
-            text: tier === "high" ? _shortLabel(node.label, 30) : _shortLabel(node.label, 20),
-          }));
-          if (tier === "high" && !node.isOverflow && !node.isCluster) {
-            const metaLine = [kindMeta(node.kind).label, node.isKev ? "KEV" : "", node.attackCount ? `${node.attackCount} atk` : ""].filter(Boolean).join(" · ");
-            g.appendChild(svgEl("text", {
-              y: "44",
-              "text-anchor": "middle",
-              "font-size": "12",
-              class: "net-node-meta mono",
-              text: metaLine,
+        if (isCombo) {
+          const gc = node.gradeCounts || _emptyGradeCounts();
+          const totalG = Math.max(1, Object.values(gc).reduce((a, b) => a + (b || 0), 0));
+          const gradeSummary = ["confirmed", "attributed", "claimed", "speculative", "inferred"]
+            .filter((g) => gc[g] > 0)
+            .map((g) => `${gc[g]} ${g}`)
+            .join(", ");
+          const barSegs = ["confirmed", "attributed", "claimed", "speculative", "inferred"]
+            .filter((g) => gc[g] > 0)
+            .map((g) => el("span", {
+              class: `net-combo-seg is-${g}`,
+              style: `width: ${Math.max(4, Math.round((gc[g] / totalG) * 100))}%`,
+              title: `${gc[g]} ${g}`,
             }));
+          cardEl.appendChild(el("div", {
+            class: "net-combo-bar",
+            role: "img",
+            "aria-label": `Evidence distribution: ${gradeSummary || "none"}`,
+          }, barSegs));
+
+          const comboChips = [];
+          for (const sec of (node.topSectors || []).slice(0, 2)) {
+            comboChips.push(_chip(sec.label));
+          }
+          for (const cty of (node.topCountries || []).slice(0, 2)) {
+            comboChips.push(_chip(cty.id, "mono"));
+          }
+          if (comboChips.length) {
+            cardEl.appendChild(el("div", { class: "net-card-chips" }, comboChips));
+          }
+          cardEl.appendChild(el("div", { class: "net-card-foot net-combo-foot" },
+            el("button", {
+              type: "button",
+              class: "net-combo-unpack",
+              "data-combo-id": node.id,
+              text: node.count <= 5 ? `Unpack all (${node.count})` : "Unpack top 5",
+              onclick: (evt) => {
+                if (evt && evt.stopPropagation) evt.stopPropagation();
+                unpackComboSupernode(node.id, 5);
+              },
+              onkeydown: _onActivateKey(() => unpackComboSupernode(node.id, 5)),
+            }),
+            el("button", {
+              type: "button",
+              class: "net-combo-dissolve",
+              "data-combo-id": node.id,
+              text: "Dissolve",
+              onclick: (evt) => {
+                if (evt && evt.stopPropagation) evt.stopPropagation();
+                _dissolveComboSupernode(node.id);
+              },
+              onkeydown: _onActivateKey(() => _dissolveComboSupernode(node.id)),
+            })
+          ));
+        } else if (isSummary) {
+          cardEl.appendChild(el("div", { class: "net-card-chips" },
+            _chip(`${node.count || 0} item${node.count === 1 ? "" : "s"}`, "mono")
+          ));
+        } else {
+          if (chips.length || extras.length) {
+            cardEl.appendChild(el("div", { class: "net-card-chips" },
+              chips,
+              extras.length ? el("span", { class: "net-card-extra" }, extras) : null
+            ));
+          }
+          const footChildren = [];
+          if (node.hasHiddenNeighbors || isExpanded) {
+            const toggleExpand = (evt) => {
+              if (evt && evt.stopPropagation) evt.stopPropagation();
+              _pushUndo();
+              if (isExpanded) {
+                _state.expandedIds = _state.expandedIds.filter((x) => x !== node.id);
+                if (!_state.collapsedIds.includes(node.id)) _state.collapsedIds.push(node.id);
+              } else {
+                _state.collapsedIds = _state.collapsedIds.filter((x) => x !== node.id);
+                if (!_state.expandedIds.includes(node.id)) _state.expandedIds.push(node.id);
+              }
+              renderGraph(container, ctx);
+            };
+            footChildren.push(el("button", {
+              type: "button",
+              class: "net-node-expand",
+              "data-node-id": node.id,
+              "aria-label": isExpanded ? `Collapse ${node.label}` : `Expand ${node.label}`,
+              text: isExpanded ? "−" : "+",
+              onclick: toggleExpand,
+              onkeydown: _onActivateKey(toggleExpand),
+            }));
+          }
+          const nodePorts = getPredicatePorts(index, node.id, {
+            hiddenFamilies: _state.hiddenFamilies,
+            hiddenGrades: _state.hiddenGrades,
+            includedIds: includedIdList,
+          });
+          const portOpen = _state.openPortNodeId === node.id;
+          const togglePort = (evt) => {
+            if (evt && evt.stopPropagation) evt.stopPropagation();
+            _state.openPortNodeId = portOpen ? null : node.id;
+            _state.openPortFacetKey = null;
+            _state.openPortSearch = "";
+            if (!portOpen) _state.openClaimEdgeId = null;
+            renderGraph(container, ctx);
+          };
+          footChildren.push(el("button", {
+            type: "button",
+            class: `net-port-trigger${portOpen ? " is-active" : ""}`,
+            "data-node-id": node.id,
+            "aria-haspopup": "dialog",
+            "aria-expanded": String(portOpen),
+            text: `+ Links (${nodePorts.length})`,
+            onclick: togglePort,
+            onkeydown: _onActivateKey(togglePort),
+          }));
+          cardEl.appendChild(el("div", { class: "net-card-foot" }, footChildren));
+
+          if (portOpen) {
+            openPopoverEl = _renderPortPopover(
+              node,
+              p,
+              index,
+              {
+                hiddenFamilies: _state.hiddenFamilies,
+                hiddenGrades: _state.hiddenGrades,
+                includedIds: includedIdList,
+                onRerender: () => renderGraph(container, ctx),
+              },
+              () => {
+                _state.openPortNodeId = null;
+                _state.openPortFacetKey = null;
+                _state.openPortSearch = "";
+                renderGraph(container, ctx);
+              },
+              (idsToAdd) => {
+                if (!idsToAdd || !idsToAdd.length) return;
+                _pushUndo();
+                _state.seedIds = [...new Set(_state.seedIds.concat(idsToAdd))];
+                _state.openPortNodeId = null;
+                _state.openPortFacetKey = null;
+                _state.openPortSearch = "";
+                renderGraph(container, ctx);
+              },
+              (facet) => {
+                const combo = createComboSupernode(index, node.id, facet.predicate, facet.direction, facet.neighborKind, {
+                  rows: filteredRows,
+                  dict,
+                });
+                if (!combo) return;
+                _pushUndo();
+                _state.combos = _state.combos.filter((c) => c.id !== combo.id).concat(combo);
+                // Ensure members aren't pinned as individual seeds while grouping them
+                const memberSet = new Set(combo.memberIds);
+                _state.seedIds = _state.seedIds.filter((id) => id === node.id || !memberSet.has(id));
+                _state.openPortNodeId = null;
+                _state.openPortFacetKey = null;
+                _state.openPortSearch = "";
+                renderGraph(container, ctx);
+              },
+              width,
+              height
+            );
           }
         }
 
-        if (!node.isOverflow && !node.isCluster && (node.hasHiddenNeighbors || isExpanded)) {
-          const toggleExpand = (evt) => {
-            if (evt && evt.stopPropagation) evt.stopPropagation();
-            _pushUndo();
-            if (isExpanded) {
-              _state.expandedIds = _state.expandedIds.filter((x) => x !== node.id);
-              if (!_state.collapsedIds.includes(node.id)) _state.collapsedIds.push(node.id);
-            } else {
-              _state.collapsedIds = _state.collapsedIds.filter((x) => x !== node.id);
-              if (!_state.expandedIds.includes(node.id)) _state.expandedIds.push(node.id);
-            }
-            renderGraph(container, ctx);
-          };
-          const expBadge = svgEl("g", {
-            class: "net-node-expand",
-            "data-node-id": node.id,
-            role: "button",
-            tabindex: "0",
-            "aria-label": isExpanded ? `Collapse ${node.label}` : `Expand ${node.label}`,
-            transform: "translate(14,-14)",
-            onclick: toggleExpand,
-            onkeydown: _onActivateKey(toggleExpand),
-          });
-          expBadge.appendChild(svgEl("circle", { r: "8", class: "net-expand-bg" }));
-          expBadge.appendChild(svgEl("text", { y: "4", "text-anchor": "middle", "font-size": "12", text: isExpanded ? "−" : "+" }));
-          g.appendChild(expBadge);
-        }
-
-        nodeLayer.appendChild(g);
-        nodeDomById.set(node.id, g);
+        cardLayer.appendChild(cardEl);
+        nodeDomById.set(node.id, cardEl);
       }
-      viewportG.appendChild(nodeLayer);
-      svg.appendChild(viewportG);
+
+      // Render clickable HTML Claim Pills at cubic-bezier edge midpoints
+      let openQuickCardEl = null;
+      for (const item of claimPillsMeta) {
+        const { edge, geom, gs, openEdge } = item;
+        const count = Number.isFinite(edge.weight) && edge.weight > 0
+          ? edge.weight
+          : Math.max(1, (edge.claims || []).length);
+        const pillText = `${gs.glyph} ${edge.verbFwd || edge.predicate} · ${count}${edge.disputed ? " ⚡ disputed" : ""}`;
+        const isQcOpen = _state.openClaimEdgeId === edge.id;
+        const toggleClaimCard = (evt) => {
+          if (evt && evt.stopPropagation) evt.stopPropagation();
+          _state.openClaimEdgeId = isQcOpen ? null : edge.id;
+          if (!isQcOpen) {
+            _state.openPortNodeId = null;
+            _state.openPortFacetKey = null;
+            _state.openPortSearch = "";
+          }
+          renderGraph(container, ctx);
+        };
+        cardLayer.appendChild(el("button", {
+          type: "button",
+          class: `net-claim-pill grade-${gs.grade}${edge.disputed ? " is-disputed" : ""}${edge.inferred ? " is-inferred" : ""}${isQcOpen ? " is-active" : ""}`,
+          style: `left: ${geom.mx}px; top: ${geom.my}px;`,
+          "data-edge-id": edge.id,
+          "data-grade": edge.grade,
+          "data-grade-style": gs.style,
+          "aria-haspopup": "dialog",
+          "aria-expanded": String(isQcOpen),
+          text: pillText,
+          onmousedown: (evt) => { if (evt && evt.stopPropagation) evt.stopPropagation(); },
+          onclick: toggleClaimCard,
+          onkeydown: _onActivateKey(toggleClaimCard),
+        }));
+        if (isQcOpen) {
+          openQuickCardEl = _renderClaimQuickCard(
+            edge,
+            geom.mx,
+            geom.my,
+            () => {
+              _state.openClaimEdgeId = null;
+              renderGraph(container, ctx);
+            },
+            () => openEdge(),
+            width,
+            height
+          );
+        }
+      }
+      if (openPopoverEl) cardLayer.appendChild(openPopoverEl);
+      if (openQuickCardEl) cardLayer.appendChild(openQuickCardEl);
+
+      const stageStyle = () => `width: ${width}px; height: ${height}px; transform: translate(${_state.panX}px, ${_state.panY}px) scale(${_state.zoom}); transform-origin: 0 0;`;
+      const stageInner = el("div", {
+        class: "net-stage-inner",
+        style: stageStyle(),
+      }, svg, cardLayer);
 
       // Corner minimap reflecting viewport rectangle inside graph bounds
       const mmW = 148;
@@ -2196,7 +3121,7 @@
         minimap.appendChild(svgEl("circle", {
           cx: String(p.x),
           cy: String(p.y),
-          r: n.isSeed ? "12" : "8",
+          r: n.isSeed ? "14" : "10",
           class: `net-minimap-dot net-fam-${n.family}`,
         }));
       }
@@ -2213,9 +3138,6 @@
       });
       minimap.appendChild(minimapViewport);
 
-      const marqueeRect = svgEl("rect", { class: "net-marquee", hidden: true });
-      svg.appendChild(marqueeRect);
-
       canvasSection = el("div", {
         class: "net-canvas-wrap card",
         "data-layout": _state.layout,
@@ -2225,7 +3147,7 @@
           const delta = evt && evt.deltaY > 0 ? -0.15 : 0.15;
           _state.zoom = Math.max(0.4, Math.min(2.4, Number((_state.zoom + delta).toFixed(2))));
           const z = Math.max(0.4, _state.zoom);
-          viewportG.setAttribute("transform", `translate(${_state.panX},${_state.panY}) scale(${_state.zoom})`);
+          stageInner.setAttribute("style", stageStyle());
           zoomReadout.textContent = `${Math.round(_state.zoom * 100)}%`;
           canvasSection.setAttribute("data-zoom-tier", zoomTier(_state.zoom));
           minimapViewport.setAttribute("x", String(Math.round((-_state.panX) / z)));
@@ -2234,20 +3156,21 @@
           minimapViewport.setAttribute("height", String(Math.round(height / z)));
         },
         onmousedown: (evt) => {
-          if (!evt || typeof svg.getBoundingClientRect !== "function") return;
-          const rect = svg.getBoundingClientRect();
+          if (!evt || typeof canvasSection.getBoundingClientRect !== "function") return;
+          const rect = canvasSection.getBoundingClientRect();
           if (!rect || !rect.width || !rect.height) return;
-          const toSvgX = (cx) => ((cx - rect.left) / rect.width) * width;
-          const toSvgY = (cy) => ((cy - rect.top) / rect.height) * height;
-          const sx = toSvgX(evt.clientX || 0);
-          const sy = toSvgY(evt.clientY || 0);
+          const z = Math.max(0.4, _state.zoom);
+          const toStageX = (cx) => (cx - rect.left - _state.panX) / z;
+          const toStageY = (cy) => (cy - rect.top - _state.panY) / z;
+          const sx = toStageX(evt.clientX || 0);
+          const sy = toStageY(evt.clientY || 0);
 
           if (evt.shiftKey) {
             // Shift-drag marquee box multi-select
             marqueeRect.hidden = false;
             const onMove = (me) => {
-              const cx = toSvgX(me.clientX || 0);
-              const cy = toSvgY(me.clientY || 0);
+              const cx = toStageX(me.clientX || 0);
+              const cy = toStageY(me.clientY || 0);
               marqueeRect.setAttribute("x", String(Math.min(sx, cx)));
               marqueeRect.setAttribute("y", String(Math.min(sy, cy)));
               marqueeRect.setAttribute("width", String(Math.abs(cx - sx)));
@@ -2259,8 +3182,8 @@
                 root.removeEventListener("mousemove", onMove);
                 root.removeEventListener("mouseup", onUp);
               }
-              const ex = toSvgX(ue.clientX || 0);
-              const ey = toSvgY(ue.clientY || 0);
+              const ex = toStageX(ue.clientX || 0);
+              const ey = toStageY(ue.clientY || 0);
               const x0 = Math.min(sx, ex);
               const x1 = Math.max(sx, ex);
               const y0 = Math.min(sy, ey);
@@ -2271,9 +3194,7 @@
                 if (n.isOverflow || n.isCluster) continue;
                 const p = positions.get(n.id);
                 if (!p) continue;
-                const px = p.x * _state.zoom + _state.panX;
-                const py = p.y * _state.zoom + _state.panY;
-                if (px >= x0 && px <= x1 && py >= y0 && py <= y1) hits.push(n.id);
+                if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) hits.push(n.id);
               }
               if (hits.length) {
                 _state.selectedIds = [...new Set(_state.selectedIds.concat(hits))];
@@ -2286,16 +3207,18 @@
             }
           } else {
             // Background drag pan
+            const startClientX = evt.clientX || 0;
+            const startClientY = evt.clientY || 0;
             const startPanX = _state.panX;
             const startPanY = _state.panY;
             let panned = false;
             const onMove = (me) => {
-              const dx = toSvgX(me.clientX || 0) - sx;
-              const dy = toSvgY(me.clientY || 0) - sy;
+              const dx = (me.clientX || 0) - startClientX;
+              const dy = (me.clientY || 0) - startClientY;
               if (Math.abs(dx) > 3 || Math.abs(dy) > 3) panned = true;
               _state.panX = Math.round(startPanX + dx);
               _state.panY = Math.round(startPanY + dy);
-              viewportG.setAttribute("transform", `translate(${_state.panX},${_state.panY}) scale(${_state.zoom})`);
+              stageInner.setAttribute("style", stageStyle());
             };
             const onUp = () => {
               if (typeof root.removeEventListener === "function") {
@@ -2310,7 +3233,7 @@
             }
           }
         },
-      }, svg, minimap);
+      }, stageInner, minimap);
     }
 
     // Collapsible Accessible Node / Edge Table
@@ -2476,9 +3399,21 @@
     campaign: "Campaign → Attack / Group",
   });
 
-  function resolveSelectionRows(selectedIds, index, allRows, showInferred = false) {
+  function resolveSelectionRows(selectedIds, index, allRows, showInferred = false, combos = _state.combos) {
     const rows = Array.isArray(allRows) ? allRows : [];
-    const ids = (Array.isArray(selectedIds) ? selectedIds : []).filter((id) => index && index.nodes.has(id));
+    const comboMap = new Map();
+    for (const c of Array.isArray(combos) ? combos : []) {
+      if (c && c.id && Array.isArray(c.memberIds)) comboMap.set(c.id, c);
+    }
+    const expanded = [];
+    for (const rawId of Array.isArray(selectedIds) ? selectedIds : []) {
+      if (comboMap.has(rawId)) {
+        for (const mid of comboMap.get(rawId).memberIds) expanded.push(mid);
+      } else {
+        expanded.push(rawId);
+      }
+    }
+    const ids = [...new Set(expanded)].filter((id) => index && index.nodes.has(id));
     if (!ids.length) {
       return { rows, bridges: [], scopeKinds: [] };
     }
@@ -2857,6 +3792,8 @@
     MAX_GRAPH_UNDO,
     MAX_PATH_HOPS,
     MAX_PATH_ROUTES,
+    CARD_W,
+    CARD_H,
     HUB_TRANSIT_EXCLUDED_KINDS,
     FAMILY_META,
     KIND_META,
@@ -2868,6 +3805,9 @@
     pickDefaultSeeds,
     computeDoiScore,
     buildFocalSubgraph,
+    getPredicatePorts,
+    createComboSupernode,
+    unpackComboSupernode,
     findCausalPaths,
     buildPathPresets,
     resolveSelectionRows,

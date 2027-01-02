@@ -4785,6 +4785,445 @@ def test_batch2_query_ai_and_pinboard_fixes(tmp_path):
     assert "BATCH2_QUERY_AI_OK" in out
 
 
+# ------------------------------------------------------------------ Ticket #26: Typed Knowledge Cards, Ports, Combos & Claim Pills
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket26_cycle1_knowledge_cards_and_ports(tmp_path):
+    """Cycle 1: Coordinate-locked stage (.net-stage-inner), non-overlapping HTML Knowledge Cards with kind-specific chips, group meta enrichment, anonymous victim redaction, and Predicate Port Popovers."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+
+    script = f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{net_js}
+
+assert.strictEqual(typeof CKG.Network.getPredicatePorts, "function", "getPredicatePorts exported");
+assert.ok(typeof CKG.Network.CARD_W === "number" && CKG.Network.CARD_W >= 180, "CARD_W exported");
+assert.ok(typeof CKG.Network.CARD_H === "number" && CKG.Network.CARD_H >= 80, "CARD_H exported");
+
+const data = {{
+  meta: {{ last_date: "2026-10-15" }},
+  dict: {{
+    "group/lockbit": "LockBit",
+    "group/lockbit-old": "LockBit 2.0",
+    "sector/healthcare": "Healthcare",
+    "pkg/npm/openssl-shim": "openssl-shim",
+  }},
+  rows: [
+    {{
+      id: "atk-named", date: "2026-10-10", victim: "St. Jude Regional Hospital Network", named: true,
+      victim_grade: "confirmed", sector: "sector/healthcare", country: "US",
+      groups: ["group/lockbit"], group_grade: "attributed", types: ["ransomware"],
+      entry: [], vulns: ["CVE-2025-1111"], vuln_grade: "confirmed",
+      vulns_inferred: [], techniques: ["T1190"], ai_roles: [],
+      later_reported: [], disputed: ["attackedBy"],
+    }},
+    {{
+      id: "atk-anon", date: "2026-10-09", victim: "TOP_SECRET_ANON_CARD", named: false,
+      victim_grade: "claimed", sector: "sector/healthcare", country: "DE",
+      groups: ["group/lockbit"], types: ["ransomware"], entry: [], vulns: ["CVE-2025-1111"],
+      vulns_inferred: [], techniques: [], ai_roles: [], later_reported: [], disputed: [],
+    }},
+  ],
+  entities: {{
+    groups: {{
+      "group/lockbit": {{
+        name: "LockBit", state: "RU", aliases: ["Bitwise Spider", "LockBit 3.0"],
+        first: "2019-09-01", last: "2026-10-10", rebrand_of: ["group/lockbit-old"],
+        cves: {{
+          "CVE-2025-1111": "confirmed",
+          "CVE-2025-1112": "attributed",
+          "CVE-2025-1113": "claimed",
+          "CVE-2025-1114": "claimed",
+          "CVE-2025-1115": "claimed",
+          "CVE-2025-1116": "claimed",
+        }},
+        techniques: ["T1190"], software: ["S0002"],
+      }},
+      "group/lockbit-old": {{ name: "LockBit 2.0", state: "RU" }},
+    }},
+    vulns: {{
+      "CVE-2025-1111": {{ cve: "CVE-2025-1111", cvss: 9.8, epss: 0.94, kev: "2025-02-01", vendor: "Acme", product: "VPN", packages: ["pkg/npm/openssl-shim"] }},
+      "CVE-2025-1112": {{ cve: "CVE-2025-1112", cvss: 8.1, epss: 0.50 }},
+      "CVE-2025-1113": {{ cve: "CVE-2025-1113", cvss: 7.5, epss: 0.25 }},
+      "CVE-2025-1114": {{ cve: "CVE-2025-1114", cvss: 7.0, epss: 0.20 }},
+      "CVE-2025-1115": {{ cve: "CVE-2025-1115", cvss: 6.5, epss: 0.15 }},
+      "CVE-2025-1116": {{ cve: "CVE-2025-1116", cvss: 6.0, epss: 0.10 }},
+    }},
+    packages: {{
+      "pkg/npm/openssl-shim": {{ name: "openssl-shim", ecosystem: "npm", purl: "pkg:npm/openssl-shim@1.2.3", malicious: true, vulns: ["CVE-2025-1111"] }},
+    }},
+    techniques: {{ T1190: {{ id: "T1190", name: "Exploit Public App", tactics: ["initial-access"], mitigations: ["M1048"] }} }},
+    mitigations: {{ M1048: {{ id: "M1048", name: "Application Isolation" }} }},
+    software: {{ S0002: {{ id: "S0002", name: "Mimikatz", kind: "tool" }} }},
+    campaigns: {{}}, weaknesses: {{}}, categories: {{}},
+  }},
+  campaigns: [],
+}};
+
+// 1. Group meta enrichment & pure getPredicatePorts
+const idx = CKG.Network.buildGraphIndex(data, {{ showInferred: false }});
+const grpNode = idx.nodes.get("group/lockbit");
+assert.strictEqual(grpNode.meta.first, "2019-09-01", "group meta enriched with first");
+assert.strictEqual(grpNode.meta.last, "2026-10-10", "group meta enriched with last");
+assert.deepStrictEqual(grpNode.meta.rebrandOf, ["group/lockbit-old"], "group meta enriched with rebrandOf");
+assert.ok(!idx.nodes.has("atk-anon"), "anonymous attack excluded from index");
+
+const ports = CKG.Network.getPredicatePorts(idx, "group/lockbit", {{ includedIds: ["group/lockbit", "CVE-2025-1111"] }});
+const exploitsFacet = ports.find((p) => p.predicate === "exploits" && p.direction === "fwd" && p.neighborKind === "vuln");
+assert.ok(exploitsFacet, "exploits -> vuln facet returned");
+assert.strictEqual(exploitsFacet.totalCount, 6, "exact totalCount = 6");
+assert.strictEqual(exploitsFacet.hiddenCount, 5, "exact hiddenCount = 5");
+assert.strictEqual(exploitsFacet.neighbors[0].id, "CVE-2025-1111", "highest-DOI neighbor sorted first (KEV)");
+
+// 2. Render coordinate-locked stage with HTML Knowledge Cards
+const store = CKG.createStore(data.rows);
+store.setMode("graph", "layers");
+store.setExtra("focus", "group/lockbit");
+const panel = env.doc.getElementById("panel-graph");
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/" }} }};
+CKG.Network.render(panel, ctx);
+
+const stageInner = panel.querySelector(".net-canvas-wrap .net-stage-inner");
+assert.ok(stageInner, ".net-stage-inner rendered inside .net-canvas-wrap");
+assert.ok((stageInner.getAttribute("style") || "").includes("transform: translate("), "stageInner carries coordinate-locked transform");
+assert.ok(stageInner.querySelector("svg.net-svg"), "svg.net-svg inside .net-stage-inner");
+assert.ok(stageInner.querySelector(".net-card-layer"), ".net-card-layer sibling inside .net-stage-inner");
+assert.ok(panel.querySelector("svg.net-minimap"), "minimap preserved inside .net-canvas-wrap");
+assert.ok(panel.querySelector("rect.net-marquee"), "marquee rect preserved inside .net-canvas-wrap");
+
+// Verify HTML Knowledge Cards (div.net-node.net-card) — full titles, no JS 20-char truncation!
+const grpCard = stageInner.querySelector('.net-card-layer .net-card[data-node-id="group/lockbit"]');
+assert.ok(grpCard, "group rendered as HTML .net-card");
+assert.ok(grpCard.textContent.includes("RU"), "group card shows state chip");
+assert.ok(grpCard.textContent.toLowerCase().includes("rebrand"), "group card shows rebrand chip");
+assert.ok(grpCard.textContent.includes("2019-09-01"), "group card carries first-last span for high zoom");
+
+const atkCard = stageInner.querySelector('.net-card-layer .net-card[data-node-id="atk-named"]');
+assert.ok(atkCard, "named attack rendered as HTML .net-card");
+assert.ok(atkCard.querySelector(".net-card-title").textContent.includes("St. Jude Regional Hospital Network"), "full attack title preserved for CSS 2-line clamp");
+assert.ok(!panel.textContent.includes("TOP_SECRET_ANON_CARD"), "anonymous victim never rendered in cards");
+
+const cveCard = stageInner.querySelector('.net-card-layer .net-card[data-node-id="CVE-2025-1111"]');
+assert.ok(cveCard, "CVE rendered as HTML .net-card");
+assert.ok(cveCard.textContent.includes("9.8") && cveCard.textContent.includes("94%"), "CVE card shows CVSS and EPSS%");
+assert.ok(cveCard.textContent.includes("KEV"), "CVE card shows KEV badge");
+
+// Verify non-overlapping layout in Causal Layers mode
+const posLayers = CKG.Network.layoutCausalLayers(
+  [...idx.nodes.values()].map((n) => Object.assign({{}}, n, {{ doi: 2 }})),
+  1280,
+  900
+);
+const layerCoords = [...posLayers.values()];
+for (let i = 0; i < layerCoords.length; i++) {{
+  for (let j = i + 1; j < layerCoords.length; j++) {{
+    const dx = Math.abs(layerCoords[i].x - layerCoords[j].x);
+    const dy = Math.abs(layerCoords[i].y - layerCoords[j].y);
+    assert.ok(dx >= CKG.Network.CARD_W || dy >= CKG.Network.CARD_H, "Causal layer cards must never overlap");
+  }}
+}}
+
+// 3. Predicate Port Popover interaction: open -> select facet -> search -> + Add -> Escape dismiss
+const portTrigger = grpCard.querySelector('.net-port-trigger[data-node-id="group/lockbit"]');
+assert.ok(portTrigger, ".net-port-trigger button rendered on card");
+portTrigger.click();
+
+const popover = panel.querySelector('.net-port-popover[role="dialog"]');
+assert.ok(popover, "clicking .net-port-trigger opens .net-port-popover dialog");
+assert.ok(popover.textContent.includes("exploits") && popover.textContent.includes("6"), "popover lists exploits facet with count 6");
+
+const facetBtn = popover.querySelector('.net-port-facet[data-predicate="exploits"]');
+assert.ok(facetBtn, "exploits facet button present");
+facetBtn.click();
+
+const popover2 = panel.querySelector(".net-port-popover");
+assert.ok(popover2.querySelector(".net-port-add-top5"), "+ Add top 5 by DOI button shown");
+assert.ok(popover2.querySelector(".net-port-create-combo"), "+ Combo (6) button shown when totalCount >= 3");
+
+const searchInput = popover2.querySelector(".net-port-search");
+assert.ok(searchInput, "inline search input rendered inside facet");
+searchInput.value = "1116";
+searchInput.dispatchEvent(new FakeEvent("input", {{ bubbles: true }}));
+const rowsAfterSearch = panel.querySelectorAll(".net-port-neighbor");
+assert.strictEqual(rowsAfterSearch.length, 1, "search filters neighbor rows to CVE-2025-1116");
+assert.ok(rowsAfterSearch[0].textContent.includes("CVE-2025-1116"));
+
+// Escape dismisses popover
+const popNow = panel.querySelector(".net-port-popover");
+popNow.dispatchEvent(new FakeEvent("keydown", {{ key: "Escape", bubbles: true, cancelable: true }}));
+assert.strictEqual(panel.querySelector(".net-port-popover"), null, "Escape dismisses predicate port popover");
+
+console.log("T26_CYCLE1_OK");
+"""
+    out = _run_node(script, tmp_path, "t26_cycle1.js")
+    assert "T26_CYCLE1_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket26_cycle2_combo_supernodes_and_undo(tmp_path):
+    """Cycle 2: createComboSupernode / unpackComboSupernode, double-bordered ∑ combo card with grade-distribution bar, Unpack top 5, Dissolve, Undo/Redo snapshot integration, and Pivot Shelf projection of combo memberIds."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+
+    script = f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{net_js}
+
+assert.strictEqual(typeof CKG.Network.createComboSupernode, "function", "createComboSupernode exported");
+assert.strictEqual(typeof CKG.Network.unpackComboSupernode, "function", "unpackComboSupernode exported");
+
+const cves = {{}};
+const vulns = {{}};
+const rows = [];
+for (let i = 1; i <= 8; i++) {{
+  const id = `CVE-2026-200${{i}}`;
+  const grade = i <= 2 ? "confirmed" : (i <= 5 ? "attributed" : "claimed");
+  cves[id] = grade;
+  vulns[id] = {{ cve: id, cvss: 7.0 + i * 0.2, kev: i === 1 ? "2026-01-10" : null }};
+  rows.push({{
+    id: `atk-${{i}}`, date: `2026-0${{Math.min(9, i)}}-10`, victim: `Hospital ${{i}}`, named: true,
+    victim_grade: grade, sector: i <= 5 ? "sector/healthcare" : "sector/finance",
+    country: i <= 6 ? "US" : "DE", groups: ["group/lockbit"], group_grade: grade,
+    types: ["ransomware"], entry: [], vulns: [id], vuln_grade: grade,
+    vulns_inferred: [], techniques: [], ai_roles: [], later_reported: [], disputed: [],
+  }});
+}}
+// Add an anonymous row that MUST never leak into combo memberIds
+rows.push({{
+  id: "atk-anon-combo", date: "2026-05-01", victim: "ANON_COMBO_SECRET", named: false,
+  victim_grade: "claimed", sector: "sector/healthcare", country: "US",
+  groups: ["group/lockbit"], types: ["ransomware"], entry: [], vulns: [],
+  vulns_inferred: [], techniques: [], ai_roles: [], later_reported: [], disputed: [],
+}});
+
+const data = {{
+  meta: {{ last_date: "2026-10-15" }},
+  world: {{ viewBox: "0 0 100 100", other: [], countries: {{ US: "M0,0 L10,0 L10,10 Z", DE: "M20,0 L30,0 L30,10 Z" }} }},
+  dict: {{ "group/lockbit": "LockBit", "sector/healthcare": "Healthcare", "sector/finance": "Finance" }},
+  rows,
+  entities: {{
+    groups: {{ "group/lockbit": {{ name: "LockBit", cves }} }},
+    vulns, packages: {{}}, techniques: {{}}, mitigations: {{}}, software: {{}}, campaigns: {{}}, weaknesses: {{}}, categories: {{}},
+  }},
+  campaigns: [],
+}};
+
+// 1. Pure createComboSupernode verification
+const idx = CKG.Network.buildGraphIndex(data, {{ showInferred: false }});
+const combo = CKG.Network.createComboSupernode(idx, "group/lockbit", "exploits", "fwd", "vuln", data);
+assert.ok(combo && combo.id && combo.id.startsWith("combo:"), "combo id starts with combo:");
+assert.strictEqual(combo.memberIds.length, 8, "combo collects all 8 CVE members");
+assert.ok(!combo.memberIds.includes("atk-anon-combo"), "anonymous attack never in combo memberIds");
+assert.strictEqual(combo.gradeCounts.confirmed, 2, "gradeCounts.confirmed = 2");
+assert.strictEqual(combo.gradeCounts.attributed, 3, "gradeCounts.attributed = 3");
+assert.strictEqual(combo.gradeCounts.claimed, 3, "gradeCounts.claimed = 3");
+assert.ok(combo.topSectors.some((s) => s.id === "sector/healthcare"), "topSectors populated");
+assert.ok(combo.topCountries.some((c) => c.id === "US"), "topCountries populated");
+
+// Combo selection projects all memberIds into Pivot Shelf via resolveSelectionRows
+const selRes = CKG.Network.resolveSelectionRows([combo.id], idx, data.rows, false, [combo]);
+assert.strictEqual(selRes.rows.length, 8, "selecting combo projects all 8 member rows into Pivot Shelf");
+
+// 2. Interactive creation via Predicate Port Popover -> + Combo (8)
+const store = CKG.createStore(data.rows);
+store.setMode("graph", "layers");
+store.setExtra("focus", "group/lockbit");
+const panel = env.doc.getElementById("panel-graph");
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/" }} }};
+CKG.Network.render(panel, ctx);
+
+panel.querySelector('.net-port-trigger[data-node-id="group/lockbit"]').click();
+panel.querySelector('.net-port-facet[data-predicate="exploits"]').click();
+const createComboBtn = panel.querySelector(".net-port-create-combo");
+assert.ok(createComboBtn && createComboBtn.textContent.includes("8"), "+ Combo (8) button rendered");
+createComboBtn.click();
+
+const comboCard = panel.querySelector(".net-card.is-combo");
+assert.ok(comboCard, "combo supernode card rendered on canvas");
+assert.ok(comboCard.textContent.includes("∑"), "combo card displays ∑ monogram");
+assert.ok(comboCard.querySelector(".net-combo-bar"), "combo card displays inline grade-distribution bar");
+assert.ok(comboCard.querySelector(".net-combo-bar .is-confirmed"), "confirmed bar segment present");
+assert.ok(comboCard.querySelector(".net-combo-bar .is-attributed"), "attributed bar segment present");
+assert.ok(comboCard.querySelector(".net-combo-bar .is-claimed"), "claimed bar segment present");
+assert.ok(comboCard.textContent.includes("Healthcare") || comboCard.textContent.includes("US"), "top sector/country chips rendered");
+
+// Non-seed members hidden from canvas while grouped inside combo
+assert.strictEqual(panel.querySelector('.net-card[data-node-id="CVE-2026-2008"]'), null, "grouped member hidden from canvas");
+
+// Clicking combo card selects it & projects members into Pivot Shelf
+comboCard.click();
+const pivotText = panel.querySelector("#graph-pivot-shelf").textContent;
+assert.ok(pivotText.includes("8 matching attacks"), "clicking combo projects all 8 matching attacks into Pivot Shelf");
+assert.ok(!pivotText.includes("ANON_COMBO_SECRET"), "anonymous victim never leaks in Pivot Shelf");
+
+// 3. Unpack top 5 promotes top 5 DOI members onto canvas & leaves 3 in combo
+panel.querySelector(".net-combo-unpack").click();
+const comboAfterUnpack = panel.querySelector(".net-card.is-combo");
+assert.ok(comboAfterUnpack && comboAfterUnpack.textContent.includes("3"), "3 members remain in combo after Unpack top 5");
+assert.ok(panel.querySelector('.net-card[data-node-id="CVE-2026-2001"]'), "top DOI member (KEV CVE-2026-2001) promoted to canvas");
+
+// Undo restores 8-member combo; Undo again removes combo completely; Redo restores it!
+panel.querySelector(".net-undo").click();
+assert.ok(panel.querySelector(".net-card.is-combo").textContent.includes("8"), "Undo restores 8-member combo");
+panel.querySelector(".net-undo").click();
+assert.strictEqual(panel.querySelector(".net-card.is-combo"), null, "Second Undo removes combo");
+panel.querySelector(".net-redo").click();
+assert.ok(panel.querySelector(".net-card.is-combo"), "Redo restores combo");
+
+// 4. Dissolve removes combo cleanly
+panel.querySelector(".net-combo-dissolve").click();
+assert.strictEqual(panel.querySelector(".net-card.is-combo"), null, "Dissolve removes combo card");
+
+console.log("T26_CYCLE2_OK");
+"""
+    out = _run_node(script, tmp_path, "t26_cycle2.js")
+    assert "T26_CYCLE2_OK" in out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_ticket26_cycle3_claim_pills_and_routed_edges(tmp_path):
+    """Cycle 3: Cubic-bezier SVG <path> edges, HTML Claim Pills at midpoints (with certainty glyph, verb, count, ⚡ disputed), inline Edge Claim Quick-Card (stated vs inferred, sample sources, Open full dossier in Inspector ->, Escape dismiss), and Force-mode card overlap separation."""
+    core_js = (SITE / "core.js").read_text(encoding="utf-8")
+    viz_js = (SITE / "viz.js").read_text(encoding="utf-8")
+    pulse_js = (SITE / "pulse-inspector.js").read_text(encoding="utf-8")
+    net_js = (SITE / "network.js").read_text(encoding="utf-8")
+
+    script = f"""
+const env = createDomEnv();
+buildWorkbenchDom(env.doc);
+{core_js}
+{viz_js}
+{pulse_js}
+{net_js}
+
+const data = {{
+  meta: {{ last_date: "2026-10-15" }},
+  dict: {{
+    "group/lockbit": "LockBit",
+    "sector/healthcare": "Healthcare",
+  }},
+  rows: [
+    {{
+      id: "atk-1", date: "2026-10-10", victim: "Mercy Health", named: true,
+      victim_grade: "confirmed", sector: "sector/healthcare", country: "US",
+      groups: ["group/lockbit"], group_grade: "attributed", types: ["ransomware"],
+      entry: [], vulns: ["CVE-2025-4001"], vuln_grade: "confirmed",
+      vulns_inferred: ["CVE-2025-4002"], techniques: ["T1190"], ai_roles: [],
+      later_reported: [], disputed: ["attackedBy"],
+    }},
+    {{
+      id: "atk-2", date: "2026-10-08", victim: "Valley Clinic", named: true,
+      victim_grade: "claimed", sector: "sector/healthcare", country: "US",
+      groups: ["group/lockbit"], group_grade: "claimed", types: ["ransomware"],
+      entry: [], vulns: ["CVE-2025-4001"], vuln_grade: "claimed",
+      vulns_inferred: ["CVE-2025-4001"], techniques: [], ai_roles: [],
+      later_reported: [], disputed: [],
+    }},
+  ],
+  entities: {{
+    groups: {{
+      "group/lockbit": {{
+        name: "LockBit",
+        cves: {{ "CVE-2025-4001": "confirmed" }},
+        techniques: ["T1190"],
+      }},
+    }},
+    vulns: {{
+      "CVE-2025-4001": {{ cve: "CVE-2025-4001", cvss: 9.8, kev: "2025-02-01" }},
+      "CVE-2025-4002": {{ cve: "CVE-2025-4002", cvss: 7.5 }},
+    }},
+    packages: {{}},
+    techniques: {{ T1190: {{ id: "T1190", name: "Exploit Public App", mitigations: ["M1048"] }} }},
+    mitigations: {{ M1048: {{ id: "M1048", name: "Application Isolation" }} }},
+    software: {{}}, campaigns: {{}}, weaknesses: {{}}, categories: {{}},
+  }},
+  campaigns: [],
+}};
+
+const store = CKG.createStore(data.rows);
+store.setShowInferred(true);
+store.setMode("graph", "layers");
+store.setExtra("focus", "group/lockbit");
+const panel = env.doc.getElementById("panel-graph");
+const ctx = {{ store, getData: () => data, cfg: {{ data: "data/" }} }};
+CKG.Network.render(panel, ctx);
+
+// 1. Cubic-bezier <path> edges inside .net-edges with preserved attributes
+const paths = panel.querySelectorAll(".net-edges path.net-edge");
+assert.ok(paths.length >= 3, "cubic-bezier <path> edges rendered");
+for (const p of paths) {{
+  const d = p.getAttribute("d") || "";
+  assert.ok(d.startsWith("M ") && d.includes(" C "), `edge path must use cubic bezier M ... C ..., got: ${{d}}`);
+}}
+const inferredPath = panel.querySelector('.net-edges path.net-edge[data-grade="inferred"]');
+assert.ok(inferredPath && inferredPath.getAttribute("stroke-dasharray") === "7 4", "inferred path keeps 7 4 dasharray");
+
+// 2. HTML Claim Pills inside .net-card-layer
+const pills = panel.querySelectorAll(".net-card-layer .net-claim-pill");
+assert.ok(pills.length >= 3, "HTML .net-claim-pill elements rendered at edge midpoints");
+
+const exploitsPill = panel.querySelector('.net-claim-pill[data-edge-id="group/lockbit|exploits|CVE-2025-4001"]');
+assert.ok(exploitsPill, "exploits Claim Pill present for LockBit -> CVE-2025-4001");
+assert.ok(exploitsPill.textContent.includes("●") && exploitsPill.textContent.includes("exploits") && exploitsPill.textContent.includes("4"), "pill shows certainty glyph, verb, and exact claim count (1 ref + 2 stated + 1 inferred = 4)");
+
+const disputedPill = panel.querySelector('.net-claim-pill[data-edge-id="atk-1|attackedBy|group/lockbit"]');
+assert.ok(disputedPill && disputedPill.textContent.includes("⚡ disputed"), "disputed edge pill displays ⚡ disputed badge");
+
+// 3. Clicking pill toggles inline Edge Claim Quick-Card
+exploitsPill.click();
+const quickCard = panel.querySelector('.net-claim-quickcard[role="dialog"]');
+assert.ok(quickCard, "clicking Claim Pill opens inline .net-claim-quickcard");
+assert.ok(quickCard.textContent.includes("3 stated") && quickCard.textContent.includes("◇ 1 inferred"), "quick-card separates stated vs ◇ inferred claim counts");
+assert.ok(quickCard.textContent.includes("Reference mapping") || quickCard.textContent.includes("Stated incident link"), "quick-card shows sample source names");
+
+// "Open full dossier in Inspector →" button opens edge inspector
+const openBtn = quickCard.querySelector(".net-claim-open-inspector");
+assert.ok(openBtn, "Open full dossier in Inspector button rendered");
+openBtn.click();
+const ins = store.getState().inspectorTarget;
+assert.ok(ins && ins.kind === "edge" && ins.from === "group/lockbit" && ins.to === "CVE-2025-4001", "quick-card button opens edge dossier in Inspector");
+
+// Escape dismisses quick-card
+const qcNow = panel.querySelector(".net-claim-quickcard");
+qcNow.dispatchEvent(new FakeEvent("keydown", {{ key: "Escape", bubbles: true, cancelable: true }}));
+assert.strictEqual(panel.querySelector(".net-claim-quickcard"), null, "Escape dismisses Edge Claim Quick-Card");
+
+// 4. Force-mode non-overlapping overlap separation pass
+const manyNodes = Array.from({{ length: 8 }}, (_, i) => ({{ id: `n${{i}}`, isSeed: i === 0, label: `Node ${{i}}` }}));
+const manyEdges = manyNodes.slice(1).map((n) => ({{ from: "n0", to: n.id }}));
+const forcePos = CKG.Network.layoutForceNeighborhood(manyNodes, manyEdges, 1280, 900, {{}}, {{}});
+const pts = [...forcePos.values()];
+for (let i = 0; i < pts.length; i++) {{
+  for (let j = i + 1; j < pts.length; j++) {{
+    const dx = Math.abs(pts[i].x - pts[j].x);
+    const dy = Math.abs(pts[i].y - pts[j].y);
+    assert.ok(dx >= CKG.Network.CARD_W || dy >= CKG.Network.CARD_H, `force layout cards must not overlap (dx=${{dx}}, dy=${{dy}})`);
+  }}
+}}
+
+console.log("T26_CYCLE3_OK");
+"""
+    out = _run_node(script, tmp_path, "t26_cycle3.js")
+    assert "T26_CYCLE3_OK" in out
+
+
+
+
+
 
 
 
